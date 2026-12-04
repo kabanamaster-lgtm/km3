@@ -4703,8 +4703,8 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                                   if (t.isShort && _youtubeEmbedController != null) {
                                     final seconds = value / 1000.0;
                                     await _youtubeEmbedController!.runJavaScript('player.seekTo($seconds, true);');
-                                  } else if (_vc?.value.isInitialized == true) {
-                                    await _vc!.seekTo(Duration(milliseconds: value.round()));
+                                  } else {
+                                    await _newPipeChannel.invokeMethod('seekNative', {'positionMs': value.round()});
                                   }
                                 }
                                 if (mounted) setState(() {
