@@ -4881,7 +4881,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
 
     final lyricStart = _syncedLyrics.isEmpty
         ? 0
-        : _activeLyricIndex.clamp(0, _syncedLyrics.length - 1);
+        : _activeLyricIndex.clamp(0, _syncedLyrics.length - 1).toInt();
     final visibleLyrics = _syncedLyrics.skip(lyricStart).take(4).toList();
     final lyricsCard = Container(
       padding: const EdgeInsets.all(14),
