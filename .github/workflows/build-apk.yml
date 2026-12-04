@@ -29,6 +29,15 @@ jobs:
           channel: stable
           cache: true
 
+      - name: Generate missing Android project files
+        run: |
+          mkdir -p /tmp/km-android-backup
+          cp android/app/src/main/AndroidManifest.xml /tmp/km-android-backup/AndroidManifest.xml
+          cp android/app/src/main/kotlin/com/example/km_app/MainActivity.kt /tmp/km-android-backup/MainActivity.kt
+          flutter create --platforms=android --project-name km_app --org com.example .
+          cp /tmp/km-android-backup/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
+          cp /tmp/km-android-backup/MainActivity.kt android/app/src/main/kotlin/com/example/km_app/MainActivity.kt
+          
       - name: Flutter version
         run: flutter --version
 
