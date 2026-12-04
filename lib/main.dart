@@ -2041,8 +2041,7 @@ class _HomeScreenState extends State<HomeScreen>
       return;
     }
     if (previousTab == 3) {
-      await _tvScreenKey.currentState?.stopPlayback();
-      // Music is intentionally not resumed: its player was closed on TV entry.
+      await _tvScreenKey.currentState?.deactivateForTab();
       _musicWasPlayingBeforeTv = false;
     }
   }
@@ -5262,6 +5261,10 @@ class _KMTvScreenState extends State<KMTvScreen> {
     await _closeMiniPlayer();
   }
 
+  Future<void> deactivateForTab() async {
+    if (_fullScreen) await _returnToChannels();
+  }
+
     int _preferredChannelIndex() {
     String normalise(String value) =>
         value.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
@@ -5294,21 +5297,14 @@ Future<void> activateForTab() async {
       final controller = _player!;
       if (controller.value.isInitialized) {
         if (!controller.value.isPlaying) await controller.play();
-        final tvDevice = MediaQuery.of(context).size.width > 700;
-        if (tvDevice && !_fullScreen) {
-          setState(() { _fullScreen = true; _controls = true; });
-          _openFullscreenRoute(true);
-          await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-          await SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
-          _revealControls(focusPlay: true);
-        }
-        if (mounted) setState(() {});
+        if (mounted) setState(() { _fullScreen = false; _controls = false; });
+        await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
         widget.onStateChanged?.call();
         return;
       }
     }
     final preferred = _preferredChannelIndex();
-    await _playChannel(preferred, fullscreen: true);
+    await _playChannel(preferred, fullscreen: false);
   }
   Widget buildSharedMiniPlayer(bool tv) {
     final channel = _channels[_selected];
@@ -5781,7 +5777,7 @@ Future<void> activateForTab() async {
       await controller.play();
       if (!mounted) return;
       setState(() => _starting = false); widget.onStateChanged?.call();
-      if (useFullscreen) { _revealControls(focusPlay: true); } else { _scheduleHide(); }
+      _controls = false;
     } catch (_) {
       if (_player == controller) _player = null;
       await controller.dispose();
@@ -6013,7 +6009,7 @@ Future<void> activateForTab() async {
           child: Builder(builder: (context) {
             final focused = Focus.of(context).hasFocus;
             return InkWell(
-              onTap: () => _playChannel(index, fullscreen: tv),
+              onTap: () => _playChannel(index, fullscreen: false),
               borderRadius: BorderRadius.circular(14),
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 140),
@@ -6091,11 +6087,10 @@ Future<void> activateForTab() async {
         InkWell(
           onTap: () async {
             if (tv) {
-              setState(() { _fullScreen = true; _controls = true; });
+              setState(() { _fullScreen = true; _controls = false; });
               await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
               await SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
               _openFullscreenRoute(true);
-              _revealControls(focusPlay: true);
             } else if (ready) {
               if (controller!.value.isPlaying) { await controller.pause(); }
               else { await controller.play(); }
@@ -6164,11 +6159,10 @@ Future<void> activateForTab() async {
           if (tv)
             TextButton.icon(
               onPressed: () async {
-                setState(() { _fullScreen = true; _controls = true; });
+                setState(() { _fullScreen = true; _controls = false; });
                 await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
                 await SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
                 _openFullscreenRoute(true);
-                _revealControls(focusPlay: true);
               },
               icon: const Icon(Icons.open_in_full_rounded, size: 16),
               label: const Text('Ecrã inteiro'),
@@ -6200,7 +6194,7 @@ Future<void> activateForTab() async {
           ((now.toUtc().difference(current.start).inSeconds /
             current.stop.difference(current.start).inSeconds).clamp(0.0, 1.0));
         return InkWell(
-          onTap: () => _playChannel(_channels.indexOf(channel), fullscreen: tv),
+          onTap: () => _playChannel(_channels.indexOf(channel), fullscreen: false),
           borderRadius: BorderRadius.circular(15),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
@@ -6253,23 +6247,20 @@ Future<void> activateForTab() async {
       if (event is KeyDownEvent) {
         final key = event.logicalKey;
         if (key == LogicalKeyboardKey.arrowRight) {
-          if (!_controls) { _changeChannel(1); return KeyEventResult.handled; }
+          _changeChannel(1); return KeyEventResult.handled;
         }
         if (key == LogicalKeyboardKey.arrowLeft) {
-          if (!_controls) { _changeChannel(-1); return KeyEventResult.handled; }
+          _changeChannel(-1); return KeyEventResult.handled;
         }
-        if (key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.arrowDown) {
-          _revealControls(focusPlay: true); return KeyEventResult.handled;
-        }
-        if (key == LogicalKeyboardKey.select || key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.numpadEnter || key == LogicalKeyboardKey.gameButtonA || key == LogicalKeyboardKey.space) {
-          if (!_controls) { _revealControls(focusPlay: true); return KeyEventResult.handled; }
-          if (ready) { playing ? c!.pause() : c!.play(); }
-          _revealControls(); return KeyEventResult.handled;
+        if (key == LogicalKeyboardKey.select || key == LogicalKeyboardKey.enter ||
+            key == LogicalKeyboardKey.numpadEnter || key == LogicalKeyboardKey.gameButtonA ||
+            key == LogicalKeyboardKey.space) {
+          return KeyEventResult.handled;
         }
         if (key == LogicalKeyboardKey.escape || key == LogicalKeyboardKey.goBack || key == LogicalKeyboardKey.browserBack) { _returnToChannels(); return KeyEventResult.handled; }
       }
       return KeyEventResult.ignored;
-    }, child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: _revealControls, child: Stack(fit: StackFit.expand, children: [
+    }, child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () {}, child: Stack(fit: StackFit.expand, children: [
       if (ready) Positioned.fill(
         child: ClipRect(
           child: FittedBox(
@@ -6283,7 +6274,7 @@ Future<void> activateForTab() async {
         ),
       ) else const Center(child: CircularProgressIndicator(color: kBluePrimary)),
       if (_starting) const Center(child: CircularProgressIndicator(color: kBluePrimary)),
-      if (_controls) Container(
+      if (_controls && !tv) Container(
         decoration: BoxDecoration(
           gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
             colors: [Colors.black.withOpacity(0.62), Colors.transparent, Colors.black.withOpacity(0.70)],
