@@ -46,6 +46,9 @@ jobs:
       - name: Get dependencies
         run: flutter pub get
 
+      - name: Generate the in-app KM logo asset
+        run: python3 tools/generate_launcher_icon.py
+
       - name: Generate KM launcher icons
         run: dart run flutter_launcher_icons
 
