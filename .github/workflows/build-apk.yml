@@ -9,6 +9,7 @@ on:
       - tv-close-music-player-20261204
       - km-launcher-icon-black-20261204
       - km-newpipe-test-20261204
+      - km-youtube-embed-test-20261204
 
 permissions:
   contents: read
