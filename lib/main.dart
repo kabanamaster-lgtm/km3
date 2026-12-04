@@ -1901,10 +1901,18 @@ class _HomeScreenState extends State<HomeScreen>
   void _startLyricsTicker() {
     _lyricsTicker?.cancel();
     _lyricsTicker = Timer.periodic(const Duration(milliseconds: 180), (_) {
-      if (!mounted || !_lyricsEnabled || !_youtubeEmbedReady || _syncedLyrics.isEmpty) return;
-      final seconds = _youtubeEmbedPositionMs / 1000.0;
+      if (!mounted || !_lyricsEnabled || _syncedLyrics.isEmpty) return;
+      final seconds = _cur?.isShort == true
+          ? _youtubeEmbedPositionMs / 1000.0
+          : (_vc?.value.position.inMilliseconds ?? 0) / 1000.0;
       var index = -1;
-      for (var i = 0; i < _syncedLyrics.length; i++) { if (_syncedLyrics[i].timeSeconds <= seconds + 0.08) index = i; else break; }
+      for (var i = 0; i < _syncedLyrics.length; i++) {
+        if (_syncedLyrics[i].timeSeconds <= seconds + 0.08) {
+          index = i;
+        } else {
+          break;
+        }
+      }
       if (index != _activeLyricIndex) setState(() => _activeLyricIndex = index);
     });
   }
@@ -2690,6 +2698,28 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
+  Future<String?> _resolveYoutubeExplodeStreamUrl(
+      String videoId, {
+        yt.VideoQuality maxQuality = yt.VideoQuality.high720,
+      }) async {
+    final manifest = await _yt.videos.streamsClient.getManifest(videoId)
+        .timeout(const Duration(seconds: 8));
+    final muxed = manifest.muxed
+        .where((stream) => stream.videoQuality.index <= maxQuality.index)
+        .toList()
+      ..sortByVideoQuality();
+    final hlsStreams = manifest.streams
+        .whereType<yt.HlsMuxedStreamInfo>()
+        .where((stream) =>
+            stream.videoQuality.index <= yt.VideoQuality.high720.index)
+        .toList()
+      ..sortByVideoQuality();
+    final url = muxed.isNotEmpty
+        ? muxed.first.url.toString()
+        : (hlsStreams.isNotEmpty ? hlsStreams.first.url.toString() : '');
+    return url.isEmpty ? null : url;
+  }
+
   Future<String?> _resolveStreamUrlInternal(KMTrack t,
       {bool forceRefresh = false,
       yt.VideoQuality maxQuality = yt.VideoQuality.high720}) async {
@@ -2725,8 +2755,8 @@ class _HomeScreenState extends State<HomeScreen>
     _streamCacheAt.remove(vid);
 
     // NewPipe Extractor é a primeira opção para obter uma stream reproduzível.
-    // Pedimos HLS adaptativo na tentativa principal; no fallback baixo para
-    // 480p e preferimos um ficheiro muxed compatível com o player KM.
+    // Para música/VOD preferimos um stream muxed direto (áudio + vídeo),
+    // evitando manifests HLS de live que podem não servir para videoclipes.
     try {
       final maxHeight = maxQuality == yt.VideoQuality.medium480 ? 480 : 1080;
       final extracted = await _newPipeChannel.invokeMapMethod<String, dynamic>(
@@ -2734,7 +2764,7 @@ class _HomeScreenState extends State<HomeScreen>
         {
           'videoId': vid,
           'maxHeight': maxHeight,
-          'preferHls': maxHeight > 480,
+          'preferHls': false,
         },
       ).timeout(const Duration(seconds: 12));
       final newPipeUrl = (extracted?['url'] ?? '').toString().trim();
@@ -2750,29 +2780,11 @@ class _HomeScreenState extends State<HomeScreen>
     }
 
     try {
-      final manifest = await _yt.videos.streamsClient.getManifest(vid)
-          .timeout(const Duration(seconds: 8));
-      // Preferir primeiro o stream muxed direto: áudio e vídeo chegam juntos
-      // e o ExoPlayer pode começar sem abrir uma playlist HLS adicional.
-      // HLS continua disponível como fallback quando não existe muxed compatível.
-      final muxed = manifest.muxed
-          .where((stream) =>
-              stream.videoQuality.index <= maxQuality.index)
-          .toList()
-        ..sortByVideoQuality();
-      final hlsStreams = manifest.streams
-          .whereType<yt.HlsMuxedStreamInfo>()
-          .where((stream) =>
-              stream.videoQuality.index <= yt.VideoQuality.high720.index)
-          .toList()
-        ..sortByVideoQuality();
-      // Preferir HLS quando o YouTube disponibiliza uma playlist adaptativa:
-      // o leitor pode ajustar a qualidade à largura de banda e reduzir paragens.
-      // Se não existir HLS compatível, usar o stream muxed progressivo até 720p.
-      final url = hlsStreams.isNotEmpty
-          ? hlsStreams.first.url.toString()
-          : (muxed.isNotEmpty ? muxed.first.url.toString() : '');
-      if (url.isEmpty) return null;
+      final url = await _resolveYoutubeExplodeStreamUrl(
+        vid,
+        maxQuality: maxQuality,
+      );
+      if (url == null || url.isEmpty) return null;
       _streamCache[vid] = url;
       _streamCacheAt[vid] = DateTime.now();
       return url;
@@ -2784,7 +2796,7 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   void _prefetchNext(List<KMTrack> list, int idx) {
-    // Antecipar apenas a pesquisa NewPipe das próximas faixas; nunca extrair streams.
+    // Antecipar a pesquisa e a resolução da próxima faixa para reduzir a espera.
     if (list.isEmpty) return;
     final upcoming = list.skip(idx + 1).take(2).toList();
     unawaited(() async {
@@ -2801,6 +2813,7 @@ class _HomeScreenState extends State<HomeScreen>
             next.youtubeVideoId = ids.first;
             _idCache[key] = ids.first;
             unawaited(_savePlaybackCache());
+            unawaited(_resolveStreamUrl(next));
           }
         } catch (_) {}
       }
@@ -3003,6 +3016,11 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
 
       replacement = VideoPlayerController.networkUrl(
         Uri.parse(url),
+        httpHeaders: const {
+          'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36',
+          'Referer': 'https://www.youtube.com/',
+          'Origin': 'https://www.youtube.com',
+        },
         videoPlayerOptions: VideoPlayerOptions(
           allowBackgroundPlayback: false,
         ),
@@ -3042,6 +3060,8 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
     _musicWasPlayingBeforeTv = false;
     final seq = ++_playSeq;
     _bufferingRecoveryTimer?.cancel();
+    _bufferRecoveryUsed = false;
+    _bufferRecoveryRunning = false;
     _advancingOnEnd = false;
     final track = list[idx];
     _lyricsTicker?.cancel();
@@ -3087,12 +3107,12 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
       List<String> ids = <String>[];
       if (cachedId != null && cachedId.isNotEmpty) ids.add(cachedId);
       if (ids.isEmpty) {
-        ids = await _findMatchingVideoIdsWithNewPipe(track, broadSearch: false)
-            .timeout(const Duration(seconds: 12), onTimeout: () => <String>[]);
+        ids = await _findMatchingVideoIds(track, broadSearch: false)
+            .timeout(const Duration(seconds: 18), onTimeout: () => <String>[]);
       }
       if (ids.isEmpty) {
-        ids = await _findMatchingVideoIdsWithNewPipe(track, broadSearch: true)
-            .timeout(const Duration(seconds: 12), onTimeout: () => <String>[]);
+        ids = await _findMatchingVideoIds(track, broadSearch: true)
+            .timeout(const Duration(seconds: 18), onTimeout: () => <String>[]);
       }
       if (!mounted || seq != _playSeq) return;
       if (ids.isEmpty) {
@@ -3104,26 +3124,92 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
       _idCache[queryKey] = ids.first;
       unawaited(_savePlaybackCache());
 
-      // Música: teste sem qualquer leitor dentro da KM. Entrega a reprodução
-      // diretamente à aplicação oficial do YouTube instalada no Android/TV.
       if (!track.isShort) {
-        final uri = Uri.https('www.youtube.com', '/watch', {'v': ids.first});
-        final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
-        if (!opened) {
-          throw StateError('Não foi possível abrir o vídeo na aplicação YouTube.');
+        Object? lastError;
+        var started = false;
+
+        for (final videoId in ids.take(5)) {
+          if (!mounted || seq != _playSeq) return;
+          track.youtubeVideoId = videoId;
+          _idCache[queryKey] = videoId;
+
+          final streamUrl = await _resolveStreamUrl(track)
+              .timeout(const Duration(seconds: 18), onTimeout: () => null);
+
+          for (var sourceIndex = 0; sourceIndex < 2; sourceIndex++) {
+            String? url;
+            if (sourceIndex == 0) {
+              url = streamUrl;
+            } else {
+              // Segunda tentativa: resolver o mesmo vídeo com youtube_explode
+              // se o URL do NewPipe não iniciar no leitor nativo.
+              try {
+                url = await _resolveYoutubeExplodeStreamUrl(videoId)
+                    .timeout(const Duration(seconds: 12), onTimeout: () => null);
+              } catch (_) {
+                url = null;
+              }
+            }
+            if (url == null || url.isEmpty || !mounted || seq != _playSeq) {
+              continue;
+            }
+
+            VideoPlayerController? controller;
+            try {
+              controller = VideoPlayerController.networkUrl(
+                Uri.parse(url),
+                httpHeaders: const {
+                  'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36',
+                  'Referer': 'https://www.youtube.com/',
+                  'Origin': 'https://www.youtube.com',
+                },
+                videoPlayerOptions: VideoPlayerOptions(
+                  allowBackgroundPlayback: false,
+                ),
+              );
+              _vc = controller;
+              await controller.initialize().timeout(const Duration(seconds: 22));
+              if (!mounted || seq != _playSeq || _vc != controller) {
+                await controller.dispose();
+                return;
+              }
+              if (!controller.value.isInitialized || controller.value.hasError) {
+                throw StateError(controller.value.errorDescription ?? 'O vídeo não iniciou.');
+              }
+              await controller.setLooping(false);
+              await controller.setVolume(1);
+              _watchPlaybackController(controller, track, seq);
+              await controller.play();
+              if (!mounted || seq != _playSeq) return;
+              setState(() {
+                _youtubeEmbedReady = false;
+                _youtubeEmbedPlaying = false;
+                _youtubeEmbedBuffering = false;
+                _loadingPlayer = false;
+              });
+              started = true;
+              break;
+            } catch (error) {
+              lastError = error;
+              if (controller != null) {
+                if (_vc == controller) _vc = null;
+                await controller.dispose();
+              }
+            }
+          }
+          if (started) break;
         }
-        if (!mounted || seq != _playSeq) return;
-        setState(() {
-          _youtubeEmbedReady = false;
-          _youtubeEmbedPlaying = false;
-          _youtubeEmbedBuffering = false;
-          _loadingPlayer = false;
-        });
+
+        if (!started) {
+          throw StateError(
+            lastError?.toString() ??
+                'Não foi possível reproduzir nenhum dos vídeos encontrados.',
+          );
+        }
         _prefetchNext(_queue, _qIdx);
         return;
       }
 
-      // Shorts continuam a usar o leitor incorporado nesta fase de teste.
       await _prepareYoutubeEmbed(ids.first, seq, loop: true);
     } catch (error) {
       if (mounted && seq == _playSeq) {
@@ -4238,7 +4324,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                 switchOutCurve: Curves.easeInCubic,
                 transitionBuilder: (child, animation) =>
                     FadeTransition(opacity: animation, child: child),
-                child: _youtubeEmbedController != null
+                child: t.isShort && _youtubeEmbedController != null
                     ? Focus(
                         key: ValueKey<String>('km-youtube-embed-${_youtubeEmbedVideoId ?? ''}'),
                         focusNode: _videoFocusNode,
@@ -4264,7 +4350,21 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                           child: WebViewWidget(controller: _youtubeEmbedController!),
                         ),
                       )
-                    : Container(
+                    : (!t.isShort && _vc?.value.isInitialized == true)
+                        ? Container(
+                            key: ValueKey<String>('km-native-video-${t.youtubeVideoId ?? t.favKey}'),
+                            color: Colors.black,
+                            alignment: Alignment.center,
+                            child: Center(
+                              child: AspectRatio(
+                                aspectRatio: _vc!.value.aspectRatio > 0
+                                    ? _vc!.value.aspectRatio
+                                    : 16 / 9,
+                                child: VideoPlayer(_vc!),
+                              ),
+                            ),
+                          )
+                        : Container(
                         key: const ValueKey<String>('km-direct-video-loading'),
                         color: const Color(0xFF050505),
                         child: Center(
@@ -4287,18 +4387,12 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                                   style: TextStyle(color: Colors.white70, fontSize: 12),
                                 ),
                               ] else ...[
-                                const Icon(Icons.open_in_new_rounded, color: kBlueSoft, size: 30),
-                                const SizedBox(height: 11),
+                                const Icon(Icons.play_circle_outline_rounded, color: kBlueSoft, size: 30),
+                                const SizedBox(height: 8),
                                 const Text(
-                                  'A reprodução abriu na aplicação YouTube',
+                                  'Não foi possível iniciar este vídeo. Tenta novamente.',
                                   textAlign: TextAlign.center,
-                                  style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w600),
-                                ),
-                                const SizedBox(height: 5),
-                                const Text(
-                                  'Usa os controlos do YouTube. Regressa à KM para escolher outra música.',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(color: Colors.white54, fontSize: 10.5),
+                                  style: TextStyle(color: Colors.white70, fontSize: 12),
                                 ),
                               ],
                             ],
@@ -4523,10 +4617,21 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                                 visualDensity: VisualDensity.compact,
                                 tooltip: playing ? 'Pausa' : 'Reproduzir',
                                 onPressed: () async {
-                                  if (_youtubeEmbedPlaying) {
-                                    await _youtubeEmbedController?.runJavaScript('player.pauseVideo();');
+                                  if (t.isShort) {
+                                    if (_youtubeEmbedPlaying) {
+                                      await _youtubeEmbedController?.runJavaScript('player.pauseVideo();');
+                                    } else {
+                                      await _youtubeEmbedController?.runJavaScript('player.playVideo();');
+                                    }
                                   } else {
-                                    await _youtubeEmbedController?.runJavaScript('player.playVideo();');
+                                    final controller = _vc;
+                                    if (controller != null && controller.value.isInitialized) {
+                                      if (controller.value.isPlaying) {
+                                        await controller.pause();
+                                      } else {
+                                        await controller.play();
+                                      }
+                                    }
                                   }
                                   if (mounted) setState(() {});
                                 },
@@ -4566,9 +4671,13 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                                 _dragMs = value;
                               }),
                               onChangeEnd: (value) async {
-                                if (_youtubeEmbedController != null && ready) {
-                                  final seconds = value / 1000.0;
-                                  await _youtubeEmbedController!.runJavaScript('player.seekTo($seconds, true);');
+                                if (ready) {
+                                  if (t.isShort && _youtubeEmbedController != null) {
+                                    final seconds = value / 1000.0;
+                                    await _youtubeEmbedController!.runJavaScript('player.seekTo($seconds, true);');
+                                  } else if (_vc?.value.isInitialized == true) {
+                                    await _vc!.seekTo(Duration(milliseconds: value.round()));
+                                  }
                                 }
                                 if (mounted) setState(() {
                                   _dragging = false;
@@ -4778,7 +4887,8 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
   Widget _playerView(BuildContext ctx, bool tv, bool ready, int durMs,
       double maxMs, double posMs) {
     final t = _cur!;
-    final playing = ready && _youtubeEmbedPlaying;
+    final playing = ready &&
+        (t.isShort ? _youtubeEmbedPlaying : (_vc?.value.isPlaying ?? false));
     final col = _activeCollection;
 
     return Padding(
@@ -4843,7 +4953,8 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
   Widget _miniPlayer(bool tv, bool ready, int durMs, double maxMs, double posMs,
       double ar) {
     final t = _cur!;
-    final playing = ready && _youtubeEmbedPlaying;
+    final playing = ready &&
+        (t.isShort ? _youtubeEmbedPlaying : (_vc?.value.isPlaying ?? false));
     final progress = maxMs > 0 ? (posMs / maxMs).clamp(0.0, 1.0) : 0.0;
     return Padding(
       padding: EdgeInsets.fromLTRB(tv ? 24 : 10, 2, tv ? 24 : 10, tv ? 5 : 3),
@@ -4876,9 +4987,13 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                           child: SizedBox(
                             width: tv ? 62 : 52,
                             height: tv ? 42 : 34,
-                            child: !_loadingPlayer && _youtubeEmbedController != null
-                                ? WebViewWidget(controller: _youtubeEmbedController!)
-                                : CachedNetworkImage(imageUrl: t.coverUrl, fit: BoxFit.cover, memCacheWidth: 180, memCacheHeight: 180, fadeInDuration: const Duration(milliseconds: 80)),
+                            child: CachedNetworkImage(
+                              imageUrl: t.coverUrl,
+                              fit: BoxFit.cover,
+                              memCacheWidth: 180,
+                              memCacheHeight: 180,
+                              fadeInDuration: const Duration(milliseconds: 80),
+                            ),
                           ),
                         ),
                         const SizedBox(width: 9),
@@ -4923,10 +5038,21 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                           onPressed: !ready
                               ? null
                               : () async {
-                                  if (_youtubeEmbedPlaying) {
-                                    await _youtubeEmbedController?.runJavaScript('player.pauseVideo();');
+                                  if (t.isShort) {
+                                    if (_youtubeEmbedPlaying) {
+                                      await _youtubeEmbedController?.runJavaScript('player.pauseVideo();');
+                                    } else {
+                                      await _youtubeEmbedController?.runJavaScript('player.playVideo();');
+                                    }
                                   } else {
-                                    await _youtubeEmbedController?.runJavaScript('player.playVideo();');
+                                    final controller = _vc;
+                                    if (controller != null && controller.value.isInitialized) {
+                                      if (controller.value.isPlaying) {
+                                        await controller.pause();
+                                      } else {
+                                        await controller.play();
+                                      }
+                                    }
                                   }
                                   if (mounted) setState(() {});
                                 },
@@ -4967,12 +5093,18 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
   @override
   Widget build(BuildContext context) {
     final tv = MediaQuery.of(context).size.width > 700;
-    final ready = _youtubeEmbedReady;
+    final ready = _cur?.isShort == true
+        ? _youtubeEmbedReady
+        : (_vc?.value.isInitialized == true);
     final ar = _cur != null ? _mediaAspectRatio(_cur!, ready) : (16 / 9);
-    final durMs = _youtubeEmbedDurationMs.round();
+    final durMs = _cur?.isShort == true
+        ? _youtubeEmbedDurationMs.round()
+        : (_vc?.value.duration.inMilliseconds ?? 0);
     final maxMs = durMs > 0 ? durMs.toDouble() : 1.0;
-    final posMs = (_dragging ? _dragMs : _youtubeEmbedPositionMs)
-        .clamp(0.0, maxMs);
+    final currentPositionMs = _cur?.isShort == true
+        ? _youtubeEmbedPositionMs
+        : (_vc?.value.position.inMilliseconds.toDouble() ?? 0.0);
+    final posMs = (_dragging ? _dragMs : currentPositionMs).clamp(0.0, maxMs);
 
     final featuredTrack = _spotlightTracks.isNotEmpty
         ? _spotlightTracks[_spotlightPage.clamp(0, _spotlightTracks.length - 1)]
