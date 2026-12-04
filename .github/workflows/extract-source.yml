@@ -1,0 +1,35 @@
+
+name: Extract stable KM source
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract source archive
+        run: |
+          set -e
+          ZIP_FILE="kmapptv-6400080b9e2cd8afa7b2b7d348e034863a4966f5.zip"
+          mkdir -p /tmp/km-source
+          unzip -q "$ZIP_FILE" -d /tmp/km-source
+          SOURCE_DIR=$(find /tmp/km-source -name pubspec.yaml -printf '%h\n' | head -n 1)
+          test -n "$SOURCE_DIR"
+          rm -rf "$SOURCE_DIR/.git" "$SOURCE_DIR/.github"
+          cp -a "$SOURCE_DIR"/. .
+          rm -f "$ZIP_FILE"
+
+      - name: Commit extracted source
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Restore stable KM source" || exit 0
+          git push
