@@ -3186,6 +3186,10 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
               _watchPlaybackController(controller, track, seq);
               await controller.play();
               if (!mounted || seq != _playSeq) return;
+              if (sourceIndex == 1) {
+                _streamCache[videoId] = url;
+                _streamCacheAt[videoId] = DateTime.now();
+              }
               setState(() {
                 _youtubeEmbedReady = false;
                 _youtubeEmbedPlaying = false;
@@ -4356,16 +4360,43 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                         ),
                       )
                     : (!t.isShort && _vc?.value.isInitialized == true)
-                        ? Container(
+                        ? Focus(
                             key: ValueKey<String>('km-native-video-${t.youtubeVideoId ?? t.favKey}'),
-                            color: Colors.black,
-                            alignment: Alignment.center,
-                            child: Center(
-                              child: AspectRatio(
-                                aspectRatio: _vc!.value.aspectRatio > 0
-                                    ? _vc!.value.aspectRatio
-                                    : 16 / 9,
-                                child: VideoPlayer(_vc!),
+                            focusNode: _videoFocusNode,
+                            autofocus: horizontal,
+                            onKeyEvent: (_, event) {
+                              if (event is KeyDownEvent &&
+                                  (event.logicalKey == LogicalKeyboardKey.select ||
+                                   event.logicalKey == LogicalKeyboardKey.enter ||
+                                   event.logicalKey == LogicalKeyboardKey.numpadEnter ||
+                                   event.logicalKey == LogicalKeyboardKey.gameButtonA ||
+                                   event.logicalKey == LogicalKeyboardKey.space)) {
+                                setState(() => _playerControlsVisible = true);
+                                WidgetsBinding.instance.addPostFrameCallback((_) {
+                                  if (mounted && _playerControlsVisible) {
+                                    _playerControlsFocusNode.requestFocus();
+                                  }
+                                });
+                                return KeyEventResult.handled;
+                              }
+                              return KeyEventResult.ignored;
+                            },
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () => setState(
+                                () => _playerControlsVisible = !_playerControlsVisible,
+                              ),
+                              child: Container(
+                                color: Colors.black,
+                                alignment: Alignment.center,
+                                child: Center(
+                                  child: AspectRatio(
+                                    aspectRatio: _vc!.value.aspectRatio > 0
+                                        ? _vc!.value.aspectRatio
+                                        : 16 / 9,
+                                    child: VideoPlayer(_vc!),
+                                  ),
+                                ),
                               ),
                             ),
                           )
