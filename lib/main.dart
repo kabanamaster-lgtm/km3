@@ -2904,7 +2904,7 @@ class _HomeScreenState extends State<HomeScreen>
     try {
       final streams = await _newPipeChannel.invokeMapMethod<String, dynamic>(
         'extractYouTubeStreams',
-        {'videoId': track.youtubeVideoId, 'maxHeight': 1080},
+        {'videoId': track.youtubeVideoId, 'maxHeight': 2160},
       ).timeout(const Duration(seconds: 18));
       final videoUrl = (streams?['videoUrl'] ?? '').toString().trim();
       if (!videoUrl.startsWith('http')) {
@@ -4499,7 +4499,12 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                               onTap: () => setState(() => _playerControlsVisible = !_playerControlsVisible),
                               child: Stack(fit: StackFit.expand, children: [
                                 if (_musicVideoMode)
-                                  const AndroidView(viewType: 'km.exoplayer/player')
+                                  Center(
+                                    child: AspectRatio(
+                                      aspectRatio: 16 / 9,
+                                      child: const AndroidView(viewType: 'km.exoplayer/player'),
+                                    ),
+                                  )
                                 else
                                   Center(
                                     child: AspectRatio(
@@ -4874,13 +4879,71 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
       ),
     );
 
+    final lyricStart = _syncedLyrics.isEmpty
+        ? 0
+        : _activeLyricIndex.clamp(0, _syncedLyrics.length - 1);
+    final visibleLyrics = _syncedLyrics.skip(lyricStart).take(4).toList();
+    final lyricsCard = Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: kCardDark.withOpacity(0.96),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: kBlueSoft.withOpacity(0.24)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(children: [
+            Icon(Icons.lyrics_rounded, color: kBlueSoft, size: 18),
+            SizedBox(width: 8),
+            Expanded(child: Text('Letras sincronizadas',
+              style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800,
+                fontSize: 13))),
+          ]),
+          const SizedBox(height: 12),
+          Expanded(
+            child: _lyricsLoading
+                ? const Center(child: CircularProgressIndicator(color: kBluePrimary))
+                : _syncedLyrics.isEmpty
+                    ? const Center(child: Text(
+                        'Não há letras sincronizadas disponíveis para esta versão.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: Colors.white60, height: 1.5, fontSize: 12),
+                      ))
+                    : Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          for (var i = 0; i < visibleLyrics.length; i++)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 7),
+                              child: Text(
+                                visibleLyrics[i].text,
+                                textAlign: TextAlign.center,
+                                maxLines: 3,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: i == 0 ? Colors.white : Colors.white54,
+                                  fontSize: horizontal ? (i == 0 ? 21 : 15) : (i == 0 ? 17 : 12),
+                                  fontWeight: i == 0 ? FontWeight.w800 : FontWeight.w500,
+                                  height: 1.35,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+          ),
+        ],
+      ),
+    );
+    final secondaryCard = _lyricsEnabled && !t.isShort ? lyricsCard : relatedCard;
+
     if (horizontal) {
       return Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Expanded(flex: t.isShort ? 7 : 8, child: playerCard),
           const SizedBox(width: 8),
-          Expanded(flex: t.isShort ? 6 : 5, child: relatedCard),
+          Expanded(flex: t.isShort ? 6 : 5, child: secondaryCard),
         ],
       );
     }
@@ -4889,7 +4952,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
       children: [
         Expanded(flex: t.isShort ? 6 : 5, child: playerCard),
         const SizedBox(height: 10),
-        Expanded(flex: 5, child: relatedCard),
+        Expanded(flex: 5, child: secondaryCard),
       ],
     );
   }
@@ -4937,6 +5000,25 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                         fontWeight: FontWeight.w700)),
               ),
               if (!t.isShort && ready) ...[
+                _CardBtn(
+                  radius: 18,
+                  active: _lyricsEnabled,
+                  onTap: _toggleLyrics,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+                    decoration: BoxDecoration(
+                      color: _lyricsEnabled ? kBlueDeep.withOpacity(0.55) : kCardDark,
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(Icons.lyrics_rounded, color: kBlueSoft, size: 16),
+                      const SizedBox(width: 5),
+                      const Text('Letra', style: TextStyle(color: Colors.white,
+                        fontSize: 11, fontWeight: FontWeight.w700)),
+                    ]),
+                  ),
+                ),
+                const SizedBox(width: 7),
                 _CardBtn(
                   radius: 18,
                   active: _musicVideoMode,
