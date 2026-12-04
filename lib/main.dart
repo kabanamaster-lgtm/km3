@@ -720,6 +720,7 @@ class _HomeScreenState extends State<HomeScreen>
   final Map<String, Map<String, dynamic>> _nativeAudioCache = {};
   Map<String, dynamic>? _currentAudioStream;
   bool _musicVideoMode = false;
+  bool _musicVideoFullscreen = false;
   WebViewController? _youtubeEmbedController;
   String? _youtubeEmbedVideoId;
   List<String> _youtubeEmbedCandidates = [];
@@ -2946,6 +2947,60 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
+  Future<void> _openMusicVideoFullscreen() async {
+    if (!mounted || !_musicVideoMode || _musicVideoFullscreen) return;
+    setState(() => _musicVideoFullscreen = true);
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
+    try {
+      await Navigator.of(context).push<void>(
+        PageRouteBuilder<void>(
+          opaque: true,
+          transitionDuration: const Duration(milliseconds: 160),
+          reverseTransitionDuration: const Duration(milliseconds: 130),
+          pageBuilder: (routeContext, animation, secondaryAnimation) => Scaffold(
+            backgroundColor: Colors.black,
+            body: SafeArea(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  const AndroidView(viewType: 'km.exoplayer/player'),
+                  Positioned(
+                    top: 8, left: 16, right: 16,
+                    child: Row(children: [
+                      Expanded(child: Text(
+                        _cur == null ? 'KM' : _cur!.title,
+                        maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: Colors.white, fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          shadows: [Shadow(color: Colors.black, blurRadius: 8)]),
+                      )),
+                      Material(
+                        color: const Color(0xCC101010),
+                        shape: const CircleBorder(),
+                        child: IconButton(
+                          autofocus: true,
+                          tooltip: 'Voltar ao leitor',
+                          onPressed: () => Navigator.of(routeContext).maybePop(),
+                          icon: const Icon(Icons.fullscreen_exit_rounded,
+                            color: Colors.white, size: 28),
+                        ),
+                      ),
+                    ]),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          transitionsBuilder: (_, animation, secondaryAnimation, child) =>
+              FadeTransition(opacity: animation, child: child),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _musicVideoFullscreen = false);
+    }
+  }
+
   Future<void> _musicPauseOrResume() async {
     if (_nativePlaying) {
       await _newPipeChannel.invokeMethod('pauseNative');
@@ -3262,6 +3317,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
       _dragMs = 0;
       _lyricsEnabled = false;
       _musicVideoMode = false;
+      _musicVideoFullscreen = false;
       _currentAudioStream = null;
       _youtubeEmbedController = null;
       _youtubeEmbedVideoId = null;
@@ -4426,6 +4482,100 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
   Widget _splitPlayerBody(BuildContext ctx, KMTrack t, bool playing, bool ready,
       int durMs, double maxMs, double posMs, {required bool horizontal}) {
     final ar = _mediaAspectRatio(t, ready);
+    final lyricStart = _syncedLyrics.isEmpty ? 0
+        : _activeLyricIndex.clamp(0, _syncedLyrics.length - 1).toInt();
+    final lyricOffset = (lyricStart - 1).clamp(0, _syncedLyrics.length);
+    final visibleLyrics = _syncedLyrics.skip(lyricOffset).take(5).toList();
+    final activeLyricVisibleIndex = lyricStart - lyricOffset;
+    final lyricsOverlay = Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft, end: Alignment.bottomRight,
+          colors: [Color(0xFF260B16), Color(0xFF10070C), Color(0xFF030303)],
+        ),
+      ),
+      child: Stack(children: [
+        Positioned(
+          top: -90, right: -70,
+          child: IgnorePointer(child: Container(
+            width: 260, height: 260,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: RadialGradient(
+                colors: [kBluePrimary.withOpacity(0.22), Colors.transparent],
+              ),
+            ),
+          )),
+        ),
+        Positioned.fill(
+          child: Focus(
+            autofocus: horizontal,
+            canRequestFocus: true,
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: horizontal ? 24 : 18,
+                vertical: horizontal ? 22 : 16,
+              ),
+              child: Column(children: [
+                Row(children: [
+                  const Icon(Icons.lyrics_rounded, color: kBlueSoft, size: 19),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(t.title, maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white,
+                      fontWeight: FontWeight.w800, fontSize: 13))),
+                ]),
+                const SizedBox(height: 4),
+                Align(alignment: Alignment.centerLeft,
+                  child: Text(t.artist, maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white54, fontSize: 10))),
+                const SizedBox(height: 12),
+                Expanded(child: Center(
+                  child: _lyricsLoading
+                    ? const CircularProgressIndicator(color: kBlueSoft)
+                    : _syncedLyrics.isEmpty
+                      ? const Text(
+                          'Não há letras sincronizadas disponíveis para esta versão.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: Colors.white70, height: 1.5, fontSize: 13))
+                      : Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            for (var i = 0; i < visibleLyrics.length; i++)
+                              Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 7),
+                                child: AnimatedDefaultTextStyle(
+                                  duration: const Duration(milliseconds: 220),
+                                  curve: Curves.easeOut,
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    color: i == activeLyricVisibleIndex ? Colors.white
+                                      : Colors.white.withOpacity(
+                                          i == activeLyricVisibleIndex - 1 ||
+                                          i == activeLyricVisibleIndex + 1 ? 0.62 : 0.34),
+                                    fontSize: horizontal
+                                      ? (i == activeLyricVisibleIndex ? 23 : 15)
+                                      : (i == activeLyricVisibleIndex ? 19 : 12),
+                                    fontWeight: i == activeLyricVisibleIndex
+                                      ? FontWeight.w900 : FontWeight.w500,
+                                    height: 1.35,
+                                    shadows: const [Shadow(color: Colors.black87, blurRadius: 12)],
+                                  ),
+                                  child: Text(visibleLyrics[i].text,
+                                    maxLines: 2, overflow: TextOverflow.ellipsis),
+                                ),
+                              ),
+                          ],
+                        ),
+                )),
+              ]),
+            ),
+          ),
+        ),
+      ]),
+    );
     final playerCard = ClipRRect(
       borderRadius: BorderRadius.circular(18),
       child: LayoutBuilder(
@@ -4476,7 +4626,12 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                           child: WebViewWidget(controller: _youtubeEmbedController!),
                         ),
                       )
-                    : (!t.isShort)
+                    : (!t.isShort && _lyricsEnabled)
+                        ? Container(
+                            key: const ValueKey<String>('km-lyrics-media-hidden'),
+                            color: Colors.black,
+                          )
+                        : (!t.isShort)
                         ? Focus(
                             key: ValueKey<String>('km-native-video-${t.youtubeVideoId ?? t.favKey}'),
                             focusNode: _videoFocusNode,
@@ -4486,25 +4641,37 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                                   (event.logicalKey == LogicalKeyboardKey.select || event.logicalKey == LogicalKeyboardKey.enter ||
                                    event.logicalKey == LogicalKeyboardKey.numpadEnter || event.logicalKey == LogicalKeyboardKey.gameButtonA ||
                                    event.logicalKey == LogicalKeyboardKey.space)) {
-                                setState(() => _playerControlsVisible = true);
-                                WidgetsBinding.instance.addPostFrameCallback((_) {
-                                  if (mounted && _playerControlsVisible) _playerControlsFocusNode.requestFocus();
-                                });
+                                if (_musicVideoMode && !_lyricsEnabled) {
+                                  unawaited(_openMusicVideoFullscreen());
+                                } else {
+                                  setState(() => _playerControlsVisible = true);
+                                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                                    if (mounted && _playerControlsVisible) _playerControlsFocusNode.requestFocus();
+                                  });
+                                }
                                 return KeyEventResult.handled;
                               }
                               return KeyEventResult.ignored;
                             },
                             child: GestureDetector(
                               behavior: HitTestBehavior.opaque,
-                              onTap: () => setState(() => _playerControlsVisible = !_playerControlsVisible),
+                              onTap: () {
+                                if (_musicVideoMode && !_lyricsEnabled) {
+                                  unawaited(_openMusicVideoFullscreen());
+                                } else {
+                                  setState(() => _playerControlsVisible = !_playerControlsVisible);
+                                }
+                              },
                               child: Stack(fit: StackFit.expand, children: [
-                                if (_musicVideoMode)
+                                if (_musicVideoMode && !_musicVideoFullscreen)
                                   Center(
                                     child: AspectRatio(
                                       aspectRatio: 16 / 9,
                                       child: const AndroidView(viewType: 'km.exoplayer/player'),
                                     ),
                                   )
+                                else if (_musicVideoMode)
+                                  const ColoredBox(color: Colors.black)
                                 else
                                   Center(
                                     child: AspectRatio(
@@ -4569,6 +4736,8 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                         ),
                       ),
               ),
+              if (_lyricsEnabled && !t.isShort)
+                Positioned.fill(child: lyricsOverlay),
               if (ready)
                 Positioned.fill(
                   child: IgnorePointer(
@@ -4581,7 +4750,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                   ),
                 ),
         
-      if (_playerControlsVisible && ready)
+      if (_playerControlsVisible && ready && !_lyricsEnabled)
                 Positioned(
                   left: 8,
                   right: 8,
@@ -4879,63 +5048,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
       ),
     );
 
-    final lyricStart = _syncedLyrics.isEmpty
-        ? 0
-        : _activeLyricIndex.clamp(0, _syncedLyrics.length - 1).toInt();
-    final visibleLyrics = _syncedLyrics.skip(lyricStart).take(4).toList();
-    final lyricsCard = Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: kCardDark.withOpacity(0.96),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: kBlueSoft.withOpacity(0.24)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Row(children: [
-            Icon(Icons.lyrics_rounded, color: kBlueSoft, size: 18),
-            SizedBox(width: 8),
-            Expanded(child: Text('Letras sincronizadas',
-              style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800,
-                fontSize: 13))),
-          ]),
-          const SizedBox(height: 12),
-          Expanded(
-            child: _lyricsLoading
-                ? const Center(child: CircularProgressIndicator(color: kBluePrimary))
-                : _syncedLyrics.isEmpty
-                    ? const Center(child: Text(
-                        'Não há letras sincronizadas disponíveis para esta versão.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: Colors.white60, height: 1.5, fontSize: 12),
-                      ))
-                    : Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          for (var i = 0; i < visibleLyrics.length; i++)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 7),
-                              child: Text(
-                                visibleLyrics[i].text,
-                                textAlign: TextAlign.center,
-                                maxLines: 3,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: i == 0 ? Colors.white : Colors.white54,
-                                  fontSize: horizontal ? (i == 0 ? 21 : 15) : (i == 0 ? 17 : 12),
-                                  fontWeight: i == 0 ? FontWeight.w800 : FontWeight.w500,
-                                  height: 1.35,
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-          ),
-        ],
-      ),
-    );
-    final secondaryCard = _lyricsEnabled && !t.isShort ? lyricsCard : relatedCard;
+    final secondaryCard = relatedCard;
 
     if (horizontal) {
       return Row(
