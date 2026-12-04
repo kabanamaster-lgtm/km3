@@ -49,6 +49,7 @@ jobs:
       - name: Install icon generator dependency
         run: python3 -m pip install --user Pillow
 
+      # Build the pure-black, white-KM installation artwork.
       - name: Generate the in-app KM logo asset
         run: python3 tools/generate_launcher_icon.py
 
