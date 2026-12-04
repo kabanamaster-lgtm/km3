@@ -2796,26 +2796,31 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   void _prefetchNext(List<KMTrack> list, int idx) {
-    // Antecipar a pesquisa e a resolução da próxima faixa para reduzir a espera.
+    // Antecipar pesquisa e URL de stream das duas faixas seguintes.
     if (list.isEmpty) return;
     final upcoming = list.skip(idx + 1).take(2).toList();
     unawaited(() async {
       for (final next in upcoming) {
         if (!mounted) return;
-        if ((next.youtubeVideoId ?? '').isNotEmpty) continue;
-        final key = '${next.title.toLowerCase().trim()}__${next.artist.toLowerCase().trim()}';
-        final cached = _idCache[key];
-        if (cached != null && cached.isNotEmpty) { next.youtubeVideoId = cached; continue; }
-        try {
-          final ids = await _findMatchingVideoIdsWithNewPipe(next, broadSearch: false)
-              .timeout(const Duration(seconds: 10), onTimeout: () => <String>[]);
-          if (ids.isNotEmpty) {
-            next.youtubeVideoId = ids.first;
-            _idCache[key] = ids.first;
-            unawaited(_savePlaybackCache());
-            unawaited(_resolveStreamUrl(next));
-          }
-        } catch (_) {}
+        final key =
+            '${next.title.toLowerCase().trim()}__${next.artist.toLowerCase().trim()}';
+        var videoId = next.youtubeVideoId;
+        if (videoId == null || videoId.isEmpty) {
+          videoId = _idCache[key];
+        }
+        if (videoId == null || videoId.isEmpty) {
+          try {
+            final ids = await _findMatchingVideoIds(next, broadSearch: false)
+                .timeout(const Duration(seconds: 14), onTimeout: () => <String>[]);
+            if (ids.isNotEmpty) videoId = ids.first;
+          } catch (_) {}
+        }
+        if (videoId == null || videoId.isEmpty) continue;
+        next.youtubeVideoId = videoId;
+        _idCache[key] = videoId;
+        unawaited(_savePlaybackCache());
+        // A cache evita repetir a extração quando o utilizador avançar.
+        unawaited(_resolveStreamUrl(next));
       }
     }());
   }
