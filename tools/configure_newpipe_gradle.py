@@ -121,5 +121,50 @@ else:
     text = re.sub(r"jvmTarget\s*=\s*['\"]1[0-9]['\"]",
                   "jvmTarget = '17'", text)
 
+# Rhino (used by NewPipe Extractor) contains an optional JavaBeans adapter.
+# Android does not provide java.beans; suppress only these optional references
+# so R8 can finish while leaving all other missing-class checks enabled.
+rules_file = root / "app" / "proguard-rules.pro"
+rules = rules_file.read_text() if rules_file.exists() else ""
+java_beans_rule = "-dontwarn java.beans.**"
+if java_beans_rule not in rules:
+    rules = rules.rstrip() + ("\n" if rules.strip() else "") + java_beans_rule + "\n"
+rules_file.write_text(rules)
+
+# Ensure the generated release build actually consumes the rules file.
+def matching_brace(source, open_pos):
+    depth = 0
+    for index in range(open_pos, len(source)):
+        if source[index] == "{":
+            depth += 1
+        elif source[index] == "}":
+            depth -= 1
+            if depth == 0:
+                return index
+    return -1
+
+build_types = re.search(r"\bbuildTypes\s*\{", text)
+if not build_types:
+    raise SystemExit("Could not locate android buildTypes block for R8 rules")
+build_open = text.find("{", build_types.start())
+build_close = matching_brace(text, build_open)
+if build_close < 0:
+    raise SystemExit("Malformed android buildTypes block")
+release_match = re.search(r"\brelease\s*\{", text[build_open + 1:build_close])
+if not release_match:
+    raise SystemExit("Could not locate release buildType for R8 rules")
+release_open = build_open + 1 + release_match.end() - 1
+release_close = matching_brace(text, release_open)
+if release_close < 0 or release_close > build_close:
+    raise SystemExit("Malformed release buildType block")
+release_body = text[release_open + 1:release_close]
+if "proguard-rules.pro" not in release_body:
+    proguard_line = (
+        '\n            proguardFiles("proguard-rules.pro")'
+        if kotlin_dsl else
+        "\n            proguardFiles 'proguard-rules.pro'"
+    )
+    text = text[:release_open + 1] + proguard_line + text[release_open + 1:]
+
 app_gradle.write_text(text)
-print("Configured JitPack, NewPipe Extractor 0.27.1 and core library desugaring.")
+print("Configured JitPack, NewPipe Extractor, Java 17, desugaring and targeted R8 JavaBeans rule.")
