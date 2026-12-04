@@ -5,6 +5,7 @@ SIZE = 1024
 OUT = Path("assets/km_app_icon.png")
 OUT.parent.mkdir(parents=True, exist_ok=True)
 
+# Pillow is installed by the build workflow before this script runs.
 # Match the in-app _logoBadge: pure black circular badge, white KM lettering,
 # and a restrained cool-blue rim/glow. Keep the circle comfortably inside
 # the square so Android's circular and squircle masks never crop the mark.
