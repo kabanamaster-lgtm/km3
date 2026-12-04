@@ -10,6 +10,7 @@ on:
       - km-launcher-icon-black-20261204
       - km-newpipe-test-20261204
       - km-youtube-embed-test-20261204
+      - km-audio-first-test-20261204
 
 permissions:
   contents: read

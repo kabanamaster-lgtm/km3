@@ -68,6 +68,36 @@ internal object NewPipeExtractorBridge {
     }
 
 
+    fun extractYouTubeAudioStream(videoId: String, result: MethodChannel.Result) {
+        Thread {
+            try {
+                ensureInitialized()
+                val info = StreamInfo.getInfo("https://www.youtube.com/watch?v=$videoId")
+                val audioStreams = info.getAudioStreams()
+                    .filter { it.getContent().startsWith("http") }
+                val selected = audioStreams.firstOrNull {
+                    it.getFormat()?.getMimeType()?.contains("mp4", ignoreCase = true) == true
+                } ?: audioStreams.firstOrNull()
+                    ?: throw IllegalStateException("NewPipe não encontrou um stream de áudio compatível.")
+
+                val data = mapOf(
+                    "audioUrl" to selected.getContent(),
+                    "audioMimeType" to (selected.getFormat()?.getMimeType() ?: ""),
+                    "durationSeconds" to info.getDuration()
+                )
+                mainHandler.post { result.success(data) }
+            } catch (error: Throwable) {
+                mainHandler.post {
+                    result.error(
+                        "NEWPIPE_AUDIO_FAILED",
+                        error.message ?: "NewPipe audio extraction failed",
+                        null
+                    )
+                }
+            }
+        }.start()
+    }
+
     fun extractYouTubeStreams(videoId: String, maxHeight: Int, result: MethodChannel.Result) {
         Thread {
             try {
