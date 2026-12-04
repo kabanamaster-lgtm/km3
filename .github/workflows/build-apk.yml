@@ -8,6 +8,7 @@ on:
       - km-music-only-v1
       - tv-close-music-player-20261204
       - km-launcher-icon-black-20261204
+      - km-newpipe-test-20261204
 
 permissions:
   contents: read
@@ -36,9 +37,12 @@ jobs:
           mkdir -p /tmp/km-android-backup
           cp android/app/src/main/AndroidManifest.xml /tmp/km-android-backup/AndroidManifest.xml
           cp android/app/src/main/kotlin/com/example/km_app/MainActivity.kt /tmp/km-android-backup/MainActivity.kt
+          cp android/app/src/main/kotlin/com/example/km_app/NewPipeExtractorBridge.kt /tmp/km-android-backup/NewPipeExtractorBridge.kt
           flutter create --platforms=android --project-name km_app --org com.example .
           cp /tmp/km-android-backup/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
           cp /tmp/km-android-backup/MainActivity.kt android/app/src/main/kotlin/com/example/km_app/MainActivity.kt
+          cp /tmp/km-android-backup/NewPipeExtractorBridge.kt android/app/src/main/kotlin/com/example/km_app/NewPipeExtractorBridge.kt
+          python3 tools/configure_newpipe_gradle.py
           
       - name: Flutter version
         run: flutter --version

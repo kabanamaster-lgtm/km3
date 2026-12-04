@@ -1,0 +1,185 @@
+package com.example.km_app
+
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import io.flutter.plugin.common.MethodChannel
+import org.schabi.newpipe.extractor.NewPipe
+import org.schabi.newpipe.extractor.downloader.Downloader
+import org.schabi.newpipe.extractor.downloader.Request
+import org.schabi.newpipe.extractor.downloader.Response
+import org.schabi.newpipe.extractor.search.SearchExtractor
+import org.schabi.newpipe.extractor.services.youtube.YoutubeService
+import org.schabi.newpipe.extractor.stream.StreamInfo
+import org.schabi.newpipe.extractor.stream.StreamInfoItem
+import java.net.HttpURLConnection
+import java.net.URL
+
+internal object NewPipeExtractorBridge {
+    private val mainHandler = Handler(Looper.getMainLooper())
+    @Volatile private var initialized = false
+
+    private fun ensureInitialized() {
+        if (initialized) return
+        synchronized(this) {
+            if (!initialized) {
+                NewPipe.init(KMExtractorDownloader())
+                initialized = true
+            }
+        }
+    }
+
+    fun searchYouTube(query: String, result: MethodChannel.Result) {
+        Thread {
+            try {
+                ensureInitialized()
+                val service = NewPipe.getService("YouTube") as YoutubeService
+                val queryHandler = service.getSearchQHFactory().fromQuery(query)
+                val extractor: SearchExtractor = service.getSearchExtractor(queryHandler)
+                extractor.fetchPage()
+
+                val items = extractor.getInitialPage().getItems()
+                    .filterIsInstance<StreamInfoItem>()
+                    .take(20)
+                val output = items.mapNotNull { item ->
+                    val url = item.getUrl()
+                    val id = Uri.parse(url).getQueryParameter("v")
+                        ?: Regex("""(?:youtu\.be/|/shorts/)([A-Za-z0-9_-]{6,})""")
+                            .find(url)?.groupValues?.getOrNull(1)
+                    if (id.isNullOrBlank()) null else mapOf(
+                        "id" to id,
+                        "title" to item.getName(),
+                        "uploader" to item.getUploaderName(),
+                        "url" to url
+                    )
+                }
+                mainHandler.post { result.success(output) }
+            } catch (error: Throwable) {
+                mainHandler.post {
+                    result.error(
+                        "NEWPIPE_SEARCH_FAILED",
+                        error.message ?: "NewPipe search failed",
+                        null
+                    )
+                }
+            }
+        }.start()
+    }
+
+    fun extractYouTubeStream(
+        videoId: String,
+        maxHeight: Int,
+        preferHls: Boolean,
+        result: MethodChannel.Result
+    ) {
+        Thread {
+            try {
+                ensureInitialized()
+                val videoUrl = "https://www.youtube.com/watch?v=$videoId"
+                val info = StreamInfo.getInfo(videoUrl)
+
+                val hlsUrl = try {
+                    info.getHlsUrl().orEmpty()
+                } catch (_: Throwable) {
+                    ""
+                }
+                if (preferHls && hlsUrl.startsWith("https://")) {
+                    mainHandler.post {
+                        result.success(mapOf(
+                            "url" to hlsUrl,
+                            "resolution" to "adaptive",
+                            "type" to "hls"
+                        ))
+                    }
+                    return@Thread
+                }
+
+                val muxed = info.getVideoStreams()
+                    .filter { !it.isVideoOnly() && it.getContent().startsWith("http") }
+                val compatible = muxed.filter {
+                    val height = it.getHeight()
+                    height > 0 && height <= maxHeight
+                }
+                val selected = (if (compatible.isNotEmpty()) compatible else muxed)
+                    .maxByOrNull { it.getHeight() }
+
+                if (selected != null) {
+                    mainHandler.post {
+                        result.success(mapOf(
+                            "url" to selected.getContent(),
+                            "resolution" to selected.getResolution(),
+                            "type" to "muxed"
+                        ))
+                    }
+                    return@Thread
+                }
+
+                if (hlsUrl.startsWith("https://")) {
+                    mainHandler.post {
+                        result.success(mapOf(
+                            "url" to hlsUrl,
+                            "resolution" to "adaptive",
+                            "type" to "hls"
+                        ))
+                    }
+                } else {
+                    mainHandler.post {
+                        result.error(
+                            "NEWPIPE_NO_PLAYABLE_STREAM",
+                            "No HLS or muxed stream was returned by NewPipe",
+                            null
+                        )
+                    }
+                }
+            } catch (error: Throwable) {
+                mainHandler.post {
+                    result.error(
+                        "NEWPIPE_EXTRACT_FAILED",
+                        error.message ?: "NewPipe stream extraction failed",
+                        null
+                    )
+                }
+            }
+        }.start()
+    }
+
+    private class KMExtractorDownloader : Downloader() {
+        override fun execute(request: Request): Response {
+            val connection = URL(request.url()).openConnection() as HttpURLConnection
+            connection.requestMethod = request.httpMethod()
+            connection.connectTimeout = 15000
+            connection.readTimeout = 20000
+            connection.instanceFollowRedirects = true
+
+            request.headers().forEach { (name, values) ->
+                if (values.isNotEmpty()) {
+                    connection.setRequestProperty(name, values.joinToString(","))
+                }
+            }
+
+            val payload = request.dataToSend()
+            if (payload != null && payload.isNotEmpty()) {
+                connection.doOutput = true
+                connection.outputStream.use { it.write(payload) }
+            }
+
+            return try {
+                val status = connection.responseCode
+                val stream = if (status >= 400) connection.errorStream else connection.inputStream
+                val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+                val headers = connection.headerFields.entries
+                    .filter { it.key != null && it.value != null }
+                    .associate { it.key!! to it.value!! }
+                Response(
+                    status,
+                    connection.responseMessage ?: "",
+                    headers,
+                    body,
+                    connection.url.toString()
+                )
+            } finally {
+                connection.disconnect()
+            }
+        }
+    }
+}
