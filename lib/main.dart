@@ -6156,18 +6156,7 @@ Future<void> activateForTab() async {
             Text(current?.title ?? 'Emissão em direto', maxLines: 1, overflow: TextOverflow.ellipsis,
               style: const TextStyle(color: Colors.white60, fontSize: 10)),
           ])),
-          if (tv)
-            TextButton.icon(
-              onPressed: () async {
-                setState(() { _fullScreen = true; _controls = false; });
-                await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-                await SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
-                _openFullscreenRoute(true);
-              },
-              icon: const Icon(Icons.open_in_full_rounded, size: 16),
-              label: const Text('Ecrã inteiro'),
-              style: TextButton.styleFrom(foregroundColor: kBlueSoft),
-            ),
+
         ]),
       ],
     );
