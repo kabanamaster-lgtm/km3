@@ -5340,7 +5340,7 @@ Future<void> activateForTab() async {
                   const Text('EM DIRETO · KM TV', style: TextStyle(color: kBlueSoft, fontSize: 9, fontWeight: FontWeight.w800, letterSpacing: .6)),
                 ])),
                 IconButton(tooltip: 'Pausar/Reproduzir', onPressed: !ready ? null : () { controller!.value.isPlaying ? controller.pause() : controller.play(); }, icon: Icon(ready && controller!.value.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.white, size: 25)),
-                IconButton(tooltip: 'Fechar leitor', onPressed: stopPlayback, icon: const Icon(Icons.close_rounded, color: Colors.white60, size: 20)),
+                if (!tv) IconButton(tooltip: 'Fechar leitor', onPressed: stopPlayback, icon: const Icon(Icons.close_rounded, color: Colors.white60, size: 20)),
               ]),
             ),
           ),
@@ -6127,7 +6127,7 @@ Future<void> activateForTab() async {
                     child: const Text('EM DIRETO', style: TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w900, letterSpacing: 0.6)),
                   ),
                 ),
-                Positioned(
+                if (!tv) Positioned(
                   right: 12, top: 10,
                   child: IconButton(
                     tooltip: 'Fechar reprodução',
