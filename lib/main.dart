@@ -3103,12 +3103,36 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
       track.youtubeVideoId = ids.first;
       _idCache[queryKey] = ids.first;
       unawaited(_savePlaybackCache());
-      await _prepareYoutubeEmbed(ids.first, seq, loop: track.isShort);
-      if (!track.isShort) _prefetchNext(_queue, _qIdx);
+
+      // Música: teste sem qualquer leitor dentro da KM. Entrega a reprodução
+      // diretamente à aplicação oficial do YouTube instalada no Android/TV.
+      if (!track.isShort) {
+        final uri = Uri.https('www.youtube.com', '/watch', {'v': ids.first});
+        final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+        if (!opened) {
+          throw StateError('Não foi possível abrir o vídeo na aplicação YouTube.');
+        }
+        if (!mounted || seq != _playSeq) return;
+        setState(() {
+          _youtubeEmbedReady = false;
+          _youtubeEmbedPlaying = false;
+          _youtubeEmbedBuffering = false;
+          _loadingPlayer = false;
+        });
+        _prefetchNext(_queue, _qIdx);
+        return;
+      }
+
+      // Shorts continuam a usar o leitor incorporado nesta fase de teste.
+      await _prepareYoutubeEmbed(ids.first, seq, loop: true);
     } catch (error) {
       if (mounted && seq == _playSeq) {
+        setState(() {
+          _youtubeEmbedBuffering = false;
+          _loadingPlayer = false;
+        });
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(error is StateError ? error.message : 'Não foi possível abrir o vídeo incorporado do YouTube.'),
+          content: Text(error is StateError ? error.message : 'Não foi possível abrir o vídeo do YouTube.'),
           duration: const Duration(seconds: 4),
         ));
       }
@@ -4247,25 +4271,36 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const SizedBox(
-                                width: 21,
-                                height: 21,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: kBlueSoft,
+                              if (_loadingPlayer) ...[
+                                const SizedBox(
+                                  width: 21,
+                                  height: 21,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: kBlueSoft,
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(height: 11),
-                              Text(
-                                'A carregar os teus conteúdos…',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  color: Colors.white.withOpacity(0.62),
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w500,
-                                  letterSpacing: 0.15,
+                                const SizedBox(height: 11),
+                                const Text(
+                                  'A procurar no YouTube…',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(color: Colors.white70, fontSize: 12),
                                 ),
-                              ),
+                              ] else ...[
+                                const Icon(Icons.open_in_new_rounded, color: kBlueSoft, size: 30),
+                                const SizedBox(height: 11),
+                                const Text(
+                                  'A reprodução abriu na aplicação YouTube',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w600),
+                                ),
+                                const SizedBox(height: 5),
+                                const Text(
+                                  'Usa os controlos do YouTube. Regressa à KM para escolher outra música.',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(color: Colors.white54, fontSize: 10.5),
+                                ),
+                              ],
                             ],
                           ),
                         ),
