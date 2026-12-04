@@ -7,6 +7,7 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        flutterEngine.platformViewsController.registry.registerViewFactory("km.exoplayer/player", KMExoPlayerViewFactory())
 
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
@@ -21,6 +22,12 @@ class MainActivity : FlutterActivity() {
                         NewPipeExtractorBridge.searchYouTube(query, result)
                     }
                 }
+                "extractYouTubeStreams" -> {
+                    val id = call.argument<String>("videoId")?.trim().orEmpty()
+                    val height = call.argument<Int>("maxHeight") ?: 1080
+                    if (id.isEmpty()) result.error("INVALID_VIDEO_ID", "Missing YouTube video ID", null)
+                    else NewPipeExtractorBridge.extractYouTubeStreams(id, height, result)
+                }
                 "extractYouTubeStream" -> {
                     val videoId = call.argument<String>("videoId")?.trim().orEmpty()
                     val maxHeight = call.argument<Int>("maxHeight") ?: 1080
@@ -33,6 +40,12 @@ class MainActivity : FlutterActivity() {
                         )
                     }
                 }
+                "playNative" -> result.success(KMNativePlayer.play(this, call.arguments as? Map<*, *>))
+                "nativeState" -> result.success(KMNativePlayer.state())
+                "pauseNative" -> { KMNativePlayer.pause(); result.success(true) }
+                "resumeNative" -> { KMNativePlayer.resume(); result.success(true) }
+                "seekNative" -> { KMNativePlayer.seek(call.argument<Number>("positionMs")?.toLong() ?: 0L); result.success(true) }
+                "stopNative" -> { KMNativePlayer.stop(); result.success(true) }
                 else -> result.notImplemented()
             }
         }

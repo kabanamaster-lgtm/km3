@@ -166,5 +166,12 @@ if "proguard-rules.pro" not in release_body:
     )
     text = text[:release_open + 1] + proguard_line + text[release_open + 1:]
 
+if "com.google.android.exoplayer:exoplayer:2.19.1" not in text:
+    match = re.search(r"dependencies\s*\{", text)
+    if not match:
+        raise SystemExit("Could not locate dependencies block for ExoPlayer")
+    dependency_line = 'implementation("com.google.android.exoplayer:exoplayer:2.19.1")' if kotlin_dsl else 'implementation "com.google.android.exoplayer:exoplayer:2.19.1"'
+    text = text[:match.end()] + "\n    " + dependency_line + "\n" + text[match.end():]
+
 app_gradle.write_text(text)
 print("Configured JitPack, NewPipe Extractor, Java 17, desugaring and targeted R8 JavaBeans rule.")

@@ -712,7 +712,10 @@ class _HomeScreenState extends State<HomeScreen>
   double _dragMs = 0;
   int _tab = 0;
 
-  VideoPlayerController? _vc; // Mantido apenas para compatibilidade com o código antigo de recuperação.
+  VideoPlayerController? _vc; // Legacy player retained for TV channels and Shorts.
+  Timer? _nativeStateTimer;
+  bool _nativeReady = false, _nativePlaying = false, _nativeBuffering = false;
+  double _nativePositionMs = 0, _nativeDurationMs = 0;
   WebViewController? _youtubeEmbedController;
   String? _youtubeEmbedVideoId;
   List<String> _youtubeEmbedCandidates = [];
@@ -1904,7 +1907,7 @@ class _HomeScreenState extends State<HomeScreen>
       if (!mounted || !_lyricsEnabled || _syncedLyrics.isEmpty) return;
       final seconds = _cur?.isShort == true
           ? _youtubeEmbedPositionMs / 1000.0
-          : (_vc?.value.position.inMilliseconds ?? 0) / 1000.0;
+          : _nativePositionMs / 1000.0;
       var index = -1;
       for (var i = 0; i < _syncedLyrics.length; i++) {
         if (_syncedLyrics[i].timeSeconds <= seconds + 0.08) {
@@ -2524,15 +2527,17 @@ class _HomeScreenState extends State<HomeScreen>
     if (!artistInTitle && !artistInChannel &&
         !candidateTitle.contains(wantedArtist)) return -1000;
 
-    final officialVideo = RegExp(
-      r'official music video|official video|music video|video oficial|videoclip oficial',
-    ).hasMatch(rawTitle);
+    final officialVideo = RegExp(r'official music video|official video|music video|video oficial|videoclip oficial').hasMatch(rawTitle);
+    final officialAudio = RegExp(r'official audio|audio oficial').hasMatch(rawTitle);
+    final officialLyrics = RegExp(r'official lyrics|official lyric video|letra oficial').hasMatch(rawTitle);
     // Pontuar o videoclipe oficial acima de qualquer outro tipo de publicação.
     var score = titleExact ? 75 : (titleRatio * 58).round();
     if (artistInTitle) score += 22;
     if (artistInChannel) score += 35;
     if (vevoChannel) score += 24;
-    if (officialVideo) score += 45;
+    if (officialVideo) score += 55;
+    if (officialAudio) score += 45;
+    if (officialLyrics) score += 35;
     if (!officialChannelEvidence && artistInTitle) score -= 18;
     if (rawTitle.contains('4k') || rawTitle.contains('hd')) score += 2;
     return score;
@@ -2553,8 +2558,8 @@ class _HomeScreenState extends State<HomeScreen>
         ? ['$artist $title official short', '$artist $title short']
         : [
             '$artist $title official music video',
-            '$artist $title official video',
-            '$artist $title music video',
+            '$artist $title official audio',
+            '$artist $title official lyrics',
             '$artist $title',
           ];
     final selectedQueries = broadSearch ? queries : queries.take(2).toList();
@@ -2582,6 +2587,8 @@ class _HomeScreenState extends State<HomeScreen>
         final id = (item['id'] ?? '').toString().trim();
         final candidateTitle = _cleanQuery((item['title'] ?? '').toString());
         final uploader = _cleanQuery((item['uploader'] ?? '').toString());
+        final durationSeconds = (item['durationSeconds'] as num?)?.toInt() ?? 0;
+        if (durationSeconds <= 0 || durationSeconds > 600) { order++; continue; }
         if (id.isEmpty || candidateTitle.isEmpty) {
           order++;
           continue;
@@ -2597,10 +2604,10 @@ class _HomeScreenState extends State<HomeScreen>
         var score = candidateTitle == title ? 85 : 65;
         if (artistInTitle) score += 22;
         if (artistInUploader) score += 35;
-        if (RegExp(r'official music video|official video|music video|video oficial')
-            .hasMatch(candidateTitle)) {
-          score += 30;
-        }
+        if (RegExp(r'official music video|official video|music video|video oficial').hasMatch(candidateTitle)) score += 55;
+        if (RegExp(r'official audio|audio oficial').hasMatch(candidateTitle)) score += 45;
+        if (RegExp(r'official lyrics|official lyric video|letra oficial').hasMatch(candidateTitle)) score += 35;
+        if (RegExp(r'podcast|interview|movie|film|trailer|reaction|cover|karaoke|live|concert|compilation').hasMatch(candidateTitle)) score -= 100;
         final previous = ranked[id];
         final adjusted = score + (previous == null ? 0 : 7);
         if (previous == null || adjusted > previous.key) {
@@ -2795,6 +2802,70 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
+
+  void _startNativeStatePolling() {
+    _nativeStateTimer?.cancel();
+    _nativeStateTimer = Timer.periodic(const Duration(milliseconds: 350), (_) async {
+      if (!mounted || _cur?.isShort == true) return;
+      try {
+        final s = await _newPipeChannel.invokeMapMethod<String, dynamic>('nativeState');
+        if (s == null || !mounted) return;
+        final ready = s['ready'] == true;
+        setState(() {
+          _nativeReady = ready;
+          _nativePlaying = s['playing'] == true;
+          _nativeBuffering = s['buffering'] == true;
+          _nativePositionMs = (s['positionMs'] as num?)?.toDouble() ?? 0;
+          _nativeDurationMs = (s['durationMs'] as num?)?.toDouble() ?? 0;
+          if (ready) _loadingPlayer = false;
+        });
+        if (s['ended'] == true && !_advancingOnEnd && _qIdx >= 0 && _qIdx + 1 < _queue.length) {
+          _advancingOnEnd = true;
+          final q = _queue; final next = _qIdx + 1; final title = _qTitle;
+          scheduleMicrotask(() { if (mounted) _playAt(q, next, title: title); });
+        }
+      } catch (_) {}
+    });
+  }
+
+  Future<bool> _playWithNewPipeExo(String videoId, int seq) async {
+    final streams = await _newPipeChannel.invokeMapMethod<String, dynamic>(
+      'extractYouTubeStreams', {'videoId': videoId, 'maxHeight': 1080},
+    ).timeout(const Duration(seconds: 22));
+    final videoUrl = (streams?['videoUrl'] ?? '').toString().trim();
+    final audioUrl = (streams?['audioUrl'] ?? '').toString().trim();
+    if (!videoUrl.startsWith('http') || !mounted || seq != _playSeq) return false;
+    await _newPipeChannel.invokeMethod('playNative', {
+      'videoUrl': videoUrl, 'audioUrl': audioUrl,
+      'videoMimeType': (streams?['videoMimeType'] ?? '').toString(),
+      'audioMimeType': (streams?['audioMimeType'] ?? '').toString(),
+    }).timeout(const Duration(seconds: 8));
+    if (!mounted || seq != _playSeq) return false;
+    _startNativeStatePolling();
+    for (var i = 0; i < 48; i++) {
+      if (!mounted || seq != _playSeq) return false;
+      final s = await _newPipeChannel.invokeMapMethod<String, dynamic>('nativeState');
+      if (s?['ready'] == true) {
+        if (mounted && seq == _playSeq) setState(() {
+          _nativeReady = true; _nativePlaying = s?['playing'] == true;
+          _nativeBuffering = false;
+          _nativePositionMs = (s?['positionMs'] as num?)?.toDouble() ?? 0;
+          _nativeDurationMs = (s?['durationMs'] as num?)?.toDouble() ?? 0;
+          _loadingPlayer = false;
+        });
+        return true;
+      }
+      if ((s?['error'] ?? '').toString().isNotEmpty) return false;
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    }
+    return false;
+  }
+
+  Future<void> _nativePauseOrResume() async {
+    await _newPipeChannel.invokeMethod(_nativePlaying ? 'pauseNative' : 'resumeNative');
+    if (mounted) setState(() {});
+  }
+
   void _prefetchNext(List<KMTrack> list, int idx) {
     // Antecipar pesquisa e URL de stream das duas faixas seguintes.
     if (list.isEmpty) return;
@@ -2819,8 +2890,7 @@ class _HomeScreenState extends State<HomeScreen>
         next.youtubeVideoId = videoId;
         _idCache[key] = videoId;
         unawaited(_savePlaybackCache());
-        // A cache evita repetir a extração quando o utilizador avançar.
-        unawaited(_resolveStreamUrl(next));
+        // Keep the selected video ID cached; stream extraction happens in native ExoPlayer.
       }
     }());
   }
@@ -3062,6 +3132,10 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
     if (idx < 0 || idx >= list.length) return;
     final keepShuffle = identical(list, _queue) && _queueShuffled;
     await _tvScreenKey.currentState?.stopPlayback();
+    _nativeStateTimer?.cancel();
+    try { await _newPipeChannel.invokeMethod('stopNative'); } catch (_) {}
+    _nativeReady = false; _nativePlaying = false; _nativeBuffering = true;
+    _nativePositionMs = 0; _nativeDurationMs = 0;
     _musicWasPlayingBeforeTv = false;
     final seq = ++_playSeq;
     _bufferingRecoveryTimer?.cancel();
@@ -3132,93 +3206,21 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
       if (!track.isShort) {
         Object? lastError;
         var started = false;
-
-        for (final videoId in ids.take(5)) {
+        for (final videoId in ids.take(8)) {
           if (!mounted || seq != _playSeq) return;
           track.youtubeVideoId = videoId;
           _idCache[queryKey] = videoId;
-
-          final streamUrl = await _resolveStreamUrl(track)
-              .timeout(const Duration(seconds: 18), onTimeout: () => null);
-
-          for (var sourceIndex = 0; sourceIndex < 2; sourceIndex++) {
-            String? url;
-            if (sourceIndex == 0) {
-              url = streamUrl;
-            } else {
-              // Segunda tentativa: resolver o mesmo vídeo com youtube_explode
-              // se o URL do NewPipe não iniciar no leitor nativo.
-              try {
-                url = await _resolveYoutubeExplodeStreamUrl(videoId)
-                    .timeout(const Duration(seconds: 12), onTimeout: () => null);
-              } catch (_) {
-                url = null;
-              }
-            }
-            if (url == null || url.isEmpty || !mounted || seq != _playSeq) {
-              continue;
-            }
-
-            VideoPlayerController? controller;
-            try {
-              controller = VideoPlayerController.networkUrl(
-                Uri.parse(url),
-                httpHeaders: const {
-                  'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36',
-                  'Referer': 'https://www.youtube.com/',
-                  'Origin': 'https://www.youtube.com',
-                },
-                videoPlayerOptions: VideoPlayerOptions(
-                  allowBackgroundPlayback: false,
-                ),
-              );
-              _vc = controller;
-              await controller.initialize().timeout(const Duration(seconds: 22));
-              if (!mounted || seq != _playSeq || _vc != controller) {
-                await controller.dispose();
-                return;
-              }
-              if (!controller.value.isInitialized || controller.value.hasError) {
-                throw StateError(controller.value.errorDescription ?? 'O vídeo não iniciou.');
-              }
-              await controller.setLooping(false);
-              await controller.setVolume(1);
-              _watchPlaybackController(controller, track, seq);
-              await controller.play();
-              if (!mounted || seq != _playSeq) return;
-              if (sourceIndex == 1) {
-                _streamCache[videoId] = url;
-                _streamCacheAt[videoId] = DateTime.now();
-              }
-              setState(() {
-                _youtubeEmbedReady = false;
-                _youtubeEmbedPlaying = false;
-                _youtubeEmbedBuffering = false;
-                _loadingPlayer = false;
-              });
-              started = true;
-              break;
-            } catch (error) {
-              lastError = error;
-              if (controller != null) {
-                if (_vc == controller) _vc = null;
-                await controller.dispose();
-              }
-            }
-          }
-          if (started) break;
+          try {
+            started = await _playWithNewPipeExo(videoId, seq);
+            if (started) break;
+            final state = await _newPipeChannel.invokeMapMethod<String, dynamic>('nativeState');
+            lastError = state?['error'] ?? 'ExoPlayer não iniciou este resultado.';
+          } catch (error) { lastError = error; }
         }
-
-        if (!started) {
-          throw StateError(
-            lastError?.toString() ??
-                'Não foi possível reproduzir nenhum dos vídeos encontrados.',
-          );
-        }
+        if (!started) throw StateError(lastError?.toString() ?? 'Não foi encontrada uma versão oficial ou correspondente reproduzível.');
         _prefetchNext(_queue, _qIdx);
         return;
       }
-
       await _prepareYoutubeEmbed(ids.first, seq, loop: true);
     } catch (error) {
       if (mounted && seq == _playSeq) {
@@ -3238,6 +3240,8 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
 
   void _closePlayer() {
     _playSeq++;
+    _nativeStateTimer?.cancel(); _nativeStateTimer = null;
+    unawaited(_newPipeChannel.invokeMethod('stopNative').catchError((_) {}));
     _bufferingRecoveryTimer?.cancel();
     _bufferingRecoveryTimer = null;
     _youtubeEmbedController = null;
@@ -3282,6 +3286,8 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
 
   @override
   void dispose() {
+    _nativeStateTimer?.cancel();
+    unawaited(_newPipeChannel.invokeMethod('stopNative').catchError((_) {}));
     _bufferingRecoveryTimer?.cancel();
     _bufferingRecoveryTimer = null;
     _lyricsTicker?.cancel();
@@ -4359,23 +4365,19 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                           child: WebViewWidget(controller: _youtubeEmbedController!),
                         ),
                       )
-                    : (!t.isShort && _vc?.value.isInitialized == true)
+                    : (!t.isShort)
                         ? Focus(
                             key: ValueKey<String>('km-native-video-${t.youtubeVideoId ?? t.favKey}'),
                             focusNode: _videoFocusNode,
                             autofocus: horizontal,
                             onKeyEvent: (_, event) {
                               if (event is KeyDownEvent &&
-                                  (event.logicalKey == LogicalKeyboardKey.select ||
-                                   event.logicalKey == LogicalKeyboardKey.enter ||
-                                   event.logicalKey == LogicalKeyboardKey.numpadEnter ||
-                                   event.logicalKey == LogicalKeyboardKey.gameButtonA ||
+                                  (event.logicalKey == LogicalKeyboardKey.select || event.logicalKey == LogicalKeyboardKey.enter ||
+                                   event.logicalKey == LogicalKeyboardKey.numpadEnter || event.logicalKey == LogicalKeyboardKey.gameButtonA ||
                                    event.logicalKey == LogicalKeyboardKey.space)) {
                                 setState(() => _playerControlsVisible = true);
                                 WidgetsBinding.instance.addPostFrameCallback((_) {
-                                  if (mounted && _playerControlsVisible) {
-                                    _playerControlsFocusNode.requestFocus();
-                                  }
+                                  if (mounted && _playerControlsVisible) _playerControlsFocusNode.requestFocus();
                                 });
                                 return KeyEventResult.handled;
                               }
@@ -4383,21 +4385,18 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                             },
                             child: GestureDetector(
                               behavior: HitTestBehavior.opaque,
-                              onTap: () => setState(
-                                () => _playerControlsVisible = !_playerControlsVisible,
-                              ),
-                              child: Container(
-                                color: Colors.black,
-                                alignment: Alignment.center,
-                                child: Center(
-                                  child: AspectRatio(
-                                    aspectRatio: _vc!.value.aspectRatio > 0
-                                        ? _vc!.value.aspectRatio
-                                        : 16 / 9,
-                                    child: VideoPlayer(_vc!),
+                              onTap: () => setState(() => _playerControlsVisible = !_playerControlsVisible),
+                              child: Stack(fit: StackFit.expand, children: [
+                                const AndroidView(viewType: 'km.exoplayer/player', creationParamsCodec: StandardMessageCodec()),
+                                if (_loadingPlayer || !_nativeReady)
+                                  Container(color: const Color(0xFF050505), alignment: Alignment.center,
+                                    child: const Column(mainAxisSize: MainAxisSize.min, children: [
+                                      SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 2.4, color: kBlueSoft)),
+                                      SizedBox(height: 12),
+                                      Text('A preparar reprodução...', style: TextStyle(color: Colors.white70, fontSize: 12)),
+                                    ]),
                                   ),
-                                ),
-                              ),
+                              ]),
                             ),
                           )
                         : Container(
@@ -4660,14 +4659,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                                       await _youtubeEmbedController?.runJavaScript('player.playVideo();');
                                     }
                                   } else {
-                                    final controller = _vc;
-                                    if (controller != null && controller.value.isInitialized) {
-                                      if (controller.value.isPlaying) {
-                                        await controller.pause();
-                                      } else {
-                                        await controller.play();
-                                      }
-                                    }
+                                    await _nativePauseOrResume();
                                   }
                                   if (mounted) setState(() {});
                                 },
@@ -4924,7 +4916,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
       double maxMs, double posMs) {
     final t = _cur!;
     final playing = ready &&
-        (t.isShort ? _youtubeEmbedPlaying : (_vc?.value.isPlaying ?? false));
+        (t.isShort ? _youtubeEmbedPlaying : _nativePlaying);
     final col = _activeCollection;
 
     return Padding(
@@ -5129,17 +5121,15 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
   @override
   Widget build(BuildContext context) {
     final tv = MediaQuery.of(context).size.width > 700;
-    final ready = _cur?.isShort == true
-        ? _youtubeEmbedReady
-        : (_vc?.value.isInitialized == true);
+    final ready = _cur?.isShort == true ? _youtubeEmbedReady : _nativeReady;
     final ar = _cur != null ? _mediaAspectRatio(_cur!, ready) : (16 / 9);
     final durMs = _cur?.isShort == true
         ? _youtubeEmbedDurationMs.round()
-        : (_vc?.value.duration.inMilliseconds ?? 0);
+        : _nativeDurationMs.round();
     final maxMs = durMs > 0 ? durMs.toDouble() : 1.0;
     final currentPositionMs = _cur?.isShort == true
         ? _youtubeEmbedPositionMs
-        : (_vc?.value.position.inMilliseconds.toDouble() ?? 0.0);
+        : _nativePositionMs;
     final posMs = (_dragging ? _dragMs : currentPositionMs).clamp(0.0, maxMs);
 
     final featuredTrack = _spotlightTracks.isNotEmpty

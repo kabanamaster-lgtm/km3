@@ -50,6 +50,7 @@ internal object NewPipeExtractorBridge {
                         "id" to id,
                         "title" to item.getName(),
                         "uploader" to item.getUploaderName(),
+                        "durationSeconds" to item.getDuration(),
                         "url" to url
                     )
                 }
@@ -62,6 +63,36 @@ internal object NewPipeExtractorBridge {
                         null
                     )
                 }
+            }
+        }.start()
+    }
+
+
+    fun extractYouTubeStreams(videoId: String, maxHeight: Int, result: MethodChannel.Result) {
+        Thread {
+            try {
+                ensureInitialized()
+                val info = StreamInfo.getInfo("https://www.youtube.com/watch?v=$videoId")
+                val audios = info.getAudioStreams().filter { it.getContent().startsWith("http") }
+                val videoOnly = info.getVideoOnlyStreams().filter {
+                    it.getContent().startsWith("http") && it.getHeight() > 0 && it.getHeight() <= maxHeight
+                }.maxByOrNull { it.getHeight() }
+                val muxedList = info.getVideoStreams().filter { !it.isVideoOnly() && it.getContent().startsWith("http") }
+                val muxed = muxedList.filter { it.getHeight() > 0 && it.getHeight() <= maxHeight }
+                    .maxByOrNull { it.getHeight() } ?: muxedList.maxByOrNull { it.getHeight() }
+                val audio = audios.firstOrNull()
+                val data = if (videoOnly != null && audio != null) mapOf(
+                    "videoUrl" to videoOnly.getContent(), "audioUrl" to audio.getContent(),
+                    "videoMimeType" to (videoOnly.getFormat()?.getMimeType() ?: ""),
+                    "audioMimeType" to (audio.getFormat()?.getMimeType() ?: ""), "mode" to "separate"
+                ) else if (muxed != null) mapOf(
+                    "videoUrl" to muxed.getContent(), "audioUrl" to "",
+                    "videoMimeType" to (muxed.getFormat()?.getMimeType() ?: ""),
+                    "audioMimeType" to "", "mode" to "muxed"
+                ) else throw IllegalStateException("NewPipe não encontrou streams compatíveis.")
+                mainHandler.post { result.success(data) }
+            } catch (e: Throwable) {
+                mainHandler.post { result.error("NEWPIPE_STREAMS_FAILED", e.message ?: "NewPipe stream extraction failed", null) }
             }
         }.start()
     }
