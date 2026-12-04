@@ -2028,12 +2028,10 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   void _pauseMusicForTv() {
-    final controller = _vc;
-    if (controller != null && controller.value.isPlaying) {
-      _musicWasPlayingBeforeTv = true;
-      unawaited(controller.pause());
-    }
-    if (mounted) setState(() { if (_cur != null) _minimized = true; });
+    // A TV playback session replaces music playback completely.
+    // Dispose the music controller and clear its queue/player UI.
+    _musicWasPlayingBeforeTv = false;
+    _closePlayer();
   }
 
   Future<void> _syncPlaybackForTab(int idx, int previousTab) async {
@@ -2044,12 +2042,8 @@ class _HomeScreenState extends State<HomeScreen>
     }
     if (previousTab == 3) {
       await _tvScreenKey.currentState?.stopPlayback();
-      final shouldResumeMusic = _musicWasPlayingBeforeTv;
+      // Music is intentionally not resumed: its player was closed on TV entry.
       _musicWasPlayingBeforeTv = false;
-      final controller = _vc;
-      if (shouldResumeMusic && controller != null && mounted) {
-        try { await controller.play(); } catch (_) {}
-      }
     }
   }
 
