@@ -4485,7 +4485,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
     final ar = _mediaAspectRatio(t, ready);
     final lyricStart = _syncedLyrics.isEmpty ? 0
         : _activeLyricIndex.clamp(0, _syncedLyrics.length - 1).toInt();
-    final lyricOffset = (lyricStart - 1).clamp(0, _syncedLyrics.length);
+    final lyricOffset = (lyricStart - 1).clamp(0, _syncedLyrics.length).toInt();
     final visibleLyrics = _syncedLyrics.skip(lyricOffset).take(5).toList();
     final activeLyricVisibleIndex = lyricStart - lyricOffset;
     final lyricsOverlay = Container(
