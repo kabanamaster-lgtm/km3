@@ -5337,7 +5337,7 @@ Future<void> activateForTab() async {
                 Expanded(child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(channel.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12)),
                   const SizedBox(height: 2),
-                  const Text('EM DIRETO · KM TV', style: TextStyle(color: kBlueSoft, fontSize: 9, fontWeight: FontWeight.w800, letterSpacing: .6)),
+                  const Text('KM TV', style: TextStyle(color: kBlueSoft, fontSize: 9, fontWeight: FontWeight.w800, letterSpacing: .6)),
                 ])),
                 IconButton(tooltip: 'Pausar/Reproduzir', onPressed: !ready ? null : () { controller!.value.isPlaying ? controller.pause() : controller.play(); }, icon: Icon(ready && controller!.value.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.white, size: 25)),
                 if (!tv) IconButton(tooltip: 'Fechar leitor', onPressed: stopPlayback, icon: const Icon(Icons.close_rounded, color: Colors.white60, size: 20)),
@@ -5357,8 +5357,13 @@ Future<void> activateForTab() async {
   // Só canais nacionais portugueses; exclui rádios, áudio e canais estrangeiros.
   bool _isPortugueseTvChannel(String name, String group, String url, String tvgId) {
     final n = name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
-    // Apenas TVI, CNN Portugal e restantes canais da família TVI.
-    return n.startsWith('tvi') || n.startsWith('cnnportugal') || n == 'cnnpt';
+    // Lista de canais portugueses de televisão. A fonte M3U continua a ser
+    // a origem dos endereços; não inventamos URLs nem aceitamos rádios.
+    return n.startsWith('rtp1') || n.startsWith('rtp2') ||
+        n.startsWith('rtp3') || n.startsWith('rtpnoticias') ||
+        n.startsWith('sic') || n.startsWith('tvi') ||
+        n.startsWith('cnnportugal') || n == 'cnnpt' ||
+        n.startsWith('cmtv') || n == 'now' || n.startsWith('nowcanal');
   }
 
 
@@ -5431,14 +5436,20 @@ Future<void> activateForTab() async {
           name = null; id = null; logo = null; group = null;
         }
       }
-      // Prioridade editorial: primeiro o grupo TVI, depois RTP.
-      // CNN Portugal só entra se a própria fonte M3U fornecer
-      // uma transmissão que passe a validação técnica abaixo.
+      // Ordenar os canais portugueses sem testar previamente o stream.
+      // Alguns servidores rejeitam pedidos Range/HEAD mesmo quando o vídeo
+      // funciona no player; a validação prévia escondia canais válidos.
       int priority(_KMTvChannel channel) {
         final n = channel.name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
-        if (n == 'tvi' || n == 'tvihd') return 0;
-        if (n.startsWith('cnnportugal') || n == 'cnnpt') return 1;
-        return 2;
+        if (n.startsWith('rtp1')) return 0;
+        if (n.startsWith('rtp2')) return 1;
+        if (n.startsWith('rtp3') || n.startsWith('rtpnoticias')) return 2;
+        if (n == 'sic' || n.startsWith('sicnoticias')) return 3;
+        if (n == 'tvi' || n == 'tvihd') return 4;
+        if (n.startsWith('cnnportugal') || n == 'cnnpt') return 5;
+        if (n.startsWith('cmtv')) return 6;
+        if (n == 'now' || n.startsWith('nowcanal')) return 7;
+        return 8;
       }
 
       channels.sort((a, b) {
@@ -5446,25 +5457,16 @@ Future<void> activateForTab() async {
         return p != 0 ? p : a.name.toLowerCase().compareTo(b.name.toLowerCase());
       });
 
-      // Não mostrar entradas que sejam páginas web, streams mortos ou respostas
-      // HTML de portais. Testar um pequeno intervalo do stream antes de o listar.
-      final candidates = channels.take(80).toList();
-      final playableChannels = <_KMTvChannel>[];
-      // Validar em lotes até obter o máximo de 35 canais apresentados.
-      // Evita testar dezenas de streams desnecessários e acelera o arranque.
-      for (var start = 0;
-          start < candidates.length && playableChannels.length < 35;
-          start += 10) {
-        final batch = candidates.skip(start).take(10).toList();
-        final checks = await Future.wait(batch.map(_isPlayableStream));
-        for (var i = 0; i < batch.length; i++) {
-          if (checks[i]) playableChannels.add(batch[i]);
-        }
+      // Manter URLs diferentes do mesmo canal (por exemplo, HD/SD), mas
+      // eliminar entradas rigorosamente duplicadas da playlist.
+      final uniqueChannels = <String, _KMTvChannel>{};
+      for (final channel in channels) {
+        final key = '${channel.name.toLowerCase().trim()}__${channel.url.trim()}';
+        uniqueChannels.putIfAbsent(key, () => channel);
       }
       channels
         ..clear()
-        ..addAll(playableChannels);
-      if (channels.length > 35) channels.removeRange(35, channels.length);
+        ..addAll(uniqueChannels.values.take(35));
       if (!mounted) return;
       setState(() {
         _channels..clear()..addAll(channels);
@@ -5753,7 +5755,6 @@ Future<void> activateForTab() async {
 
   Future<void> _playChannel(int index, {bool fullscreen = true}) async {
     if (index < 0 || index >= _channels.length) return;
-    final failedChannel = _channels[index];
     widget.onPlaybackStarted?.call();
     final previous = _player;
     final isTvDevice = MediaQuery.of(context).size.width > 700;
@@ -5768,7 +5769,14 @@ Future<void> activateForTab() async {
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     }
     _player = null; await previous?.dispose();
-    final controller = VideoPlayerController.networkUrl(Uri.parse(_channels[index].url), videoPlayerOptions: VideoPlayerOptions(allowBackgroundPlayback: false));
+    final controller = VideoPlayerController.networkUrl(
+      Uri.parse(_channels[index].url),
+      httpHeaders: const {
+        'User-Agent': 'Mozilla/5.0 (Linux; Android 10; Android TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        'Accept': '*/*',
+      },
+      videoPlayerOptions: VideoPlayerOptions(allowBackgroundPlayback: false),
+    );
     _player = controller;
     try {
       await controller.initialize().timeout(const Duration(seconds: 35));
@@ -5783,11 +5791,15 @@ Future<void> activateForTab() async {
       await controller.dispose();
       if (mounted) {
         setState(() {
-          _channels.removeWhere((channel) => identical(channel, failedChannel));
-          _selected = -1;
+          // Uma falha temporária não deve apagar o canal da lista.
+          _selected = index;
           _starting = false;
-          _message = 'A transmissão deixou de estar disponível e o canal foi ocultado.';
+          _message = 'Não foi possível iniciar este canal. A fonte pode estar temporariamente indisponível.';
         });
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Não foi possível iniciar este canal. Podes tentar novamente ou abrir o serviço oficial.'),
+          duration: Duration(seconds: 5),
+        ));
         widget.onStateChanged?.call();
       }
     }
@@ -5801,8 +5813,8 @@ Future<void> activateForTab() async {
     if (name.contains('cmtv') || name.contains('cm tv')) return 'https://www.cm-tv.pt/';
     if (name == 'now' || name.contains('now canal')) return 'https://www.nowcanal.pt/';
     if (name.contains('rtp')) {
-      if (RegExp(r'rtp\\s*2').hasMatch(name)) return 'https://www.rtp.pt/play/direto/rtp2';
-      if (RegExp(r'rtp\\s*3').hasMatch(name)) return 'https://www.rtp.pt/play/direto/rtp3';
+      if (RegExp(r'rtp\s*2').hasMatch(name)) return 'https://www.rtp.pt/play/direto/rtp2';
+      if (RegExp(r'rtp\s*3').hasMatch(name)) return 'https://www.rtp.pt/play/direto/rtp3';
       return 'https://www.rtp.pt/play/direto/rtp1';
     }
     return 'https://www.rtp.pt/play/';
@@ -6119,14 +6131,6 @@ Future<void> activateForTab() async {
                   )
                 else
                   const Center(child: Icon(Icons.live_tv_rounded, color: Colors.white54, size: 42)),
-                Positioned(
-                  left: 12, top: 12,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                    decoration: BoxDecoration(color: const Color(0xCCB20D2D), borderRadius: BorderRadius.circular(6)),
-                    child: const Text('EM DIRETO', style: TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w900, letterSpacing: 0.6)),
-                  ),
-                ),
                 if (!tv) Positioned(
                   right: 12, top: 10,
                   child: IconButton(
@@ -6156,7 +6160,50 @@ Future<void> activateForTab() async {
             Text(current?.title ?? 'Emissão em direto', maxLines: 1, overflow: TextOverflow.ellipsis,
               style: const TextStyle(color: Colors.white60, fontSize: 10)),
           ])),
-
+          IconButton(
+            tooltip: 'Canal anterior',
+            onPressed: _channels.length < 2 ? null : () => _playChannel((_selected - 1 + _channels.length) % _channels.length, fullscreen: false),
+            icon: const Icon(Icons.skip_previous_rounded, color: Colors.white),
+          ),
+          IconButton(
+            tooltip: ready && controller!.value.isPlaying ? 'Pausar' : 'Reproduzir',
+            onPressed: !ready ? null : () async {
+              if (controller!.value.isPlaying) await controller.pause(); else await controller.play();
+              if (mounted) setState(() {});
+            },
+            icon: Icon(ready && controller!.value.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.white),
+          ),
+          IconButton(
+            tooltip: 'Canal seguinte',
+            onPressed: _channels.length < 2 ? null : () => _playChannel((_selected + 1) % _channels.length, fullscreen: false),
+            icon: const Icon(Icons.skip_next_rounded, color: Colors.white),
+          ),
+          IconButton(
+            tooltip: _muted ? 'Ativar som' : 'Silenciar',
+            onPressed: !ready ? null : () async {
+              _muted = !_muted;
+              await controller!.setVolume(_muted ? 0 : 1);
+              if (mounted) setState(() {});
+            },
+            icon: Icon(_muted ? Icons.volume_off_rounded : Icons.volume_up_rounded, color: Colors.white),
+          ),
+          IconButton(
+            tooltip: 'Ecrã inteiro',
+            onPressed: () async {
+              setState(() { _fullScreen = true; _controls = false; });
+              await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+              if (tv) {
+                await SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+              }
+              _openFullscreenRoute(tv);
+            },
+            icon: const Icon(Icons.fullscreen_rounded, color: Colors.white),
+          ),
+          if (!tv) IconButton(
+            tooltip: 'Fechar reprodução',
+            onPressed: _closeMiniPlayer,
+            icon: const Icon(Icons.close_rounded, color: Colors.white60),
+          ),
         ]),
       ],
     );
@@ -6235,18 +6282,25 @@ Future<void> activateForTab() async {
     return Focus(autofocus: true, onKeyEvent: (_, event) {
       if (event is KeyDownEvent) {
         final key = event.logicalKey;
-        if (key == LogicalKeyboardKey.arrowRight) {
-          _changeChannel(1); return KeyEventResult.handled;
-        }
-        if (key == LogicalKeyboardKey.arrowLeft) {
-          _changeChannel(-1); return KeyEventResult.handled;
-        }
-        if (key == LogicalKeyboardKey.select || key == LogicalKeyboardKey.enter ||
-            key == LogicalKeyboardKey.numpadEnter || key == LogicalKeyboardKey.gameButtonA ||
-            key == LogicalKeyboardKey.space) {
+        if (key == LogicalKeyboardKey.escape || key == LogicalKeyboardKey.goBack || key == LogicalKeyboardKey.browserBack) {
+          _returnToChannels();
           return KeyEventResult.handled;
         }
-        if (key == LogicalKeyboardKey.escape || key == LogicalKeyboardKey.goBack || key == LogicalKeyboardKey.browserBack) { _returnToChannels(); return KeyEventResult.handled; }
+        if (!_controls && key == LogicalKeyboardKey.arrowRight) {
+          _changeChannel(1);
+          return KeyEventResult.handled;
+        }
+        if (!_controls && key == LogicalKeyboardKey.arrowLeft) {
+          _changeChannel(-1);
+          return KeyEventResult.handled;
+        }
+        if (!_controls) {
+          // No primeiro OK/seta, mostrar os controlos e colocar o foco em
+          // Reproduzir/Pausa. Com os controlos visíveis, as setas navegam
+          // normalmente entre botões em vez de trocar logo de canal.
+          _revealControls(focusPlay: true);
+          return KeyEventResult.handled;
+        }
       }
       return KeyEventResult.ignored;
     }, child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () {}, child: Stack(fit: StackFit.expand, children: [
@@ -6263,7 +6317,7 @@ Future<void> activateForTab() async {
         ),
       ) else const Center(child: CircularProgressIndicator(color: kBluePrimary)),
       if (_starting) const Center(child: CircularProgressIndicator(color: kBluePrimary)),
-      if (_controls && !tv) Container(
+      if (_controls) Container(
         decoration: BoxDecoration(
           gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
             colors: [Colors.black.withOpacity(0.62), Colors.transparent, Colors.black.withOpacity(0.70)],
@@ -6274,7 +6328,7 @@ Future<void> activateForTab() async {
           IconButton(onPressed: _returnToChannels, icon: const Icon(Icons.arrow_back, color: Colors.white, size: 28)), const SizedBox(width: 8),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(channel.name, style: TextStyle(color: Colors.white, fontSize: tv ? 22 : 17, fontWeight: FontWeight.w900)),
-            if (current != null) Text('EM DIRETO · ${current.title}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+            if (current != null) Text(current.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 12)),
           ])),
           IconButton(onPressed: () => _changeChannel(-1), icon: const Icon(Icons.skip_previous, color: Colors.white)),
           IconButton(onPressed: () => _changeChannel(1), icon: const Icon(Icons.skip_next_rounded, color: Colors.white)),
@@ -6332,11 +6386,23 @@ Future<void> activateForTab() async {
             Text(_message!, textAlign: TextAlign.center,
               style: const TextStyle(color: Colors.white, fontSize: 12)),
             const SizedBox(height: 8),
-            TextButton.icon(
-              onPressed: _loadChannels,
-              icon: const Icon(Icons.refresh_rounded, size: 16),
-              label: const Text('Tentar novamente'),
-              style: TextButton.styleFrom(foregroundColor: kBluePrimary),
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 10,
+              children: [
+                TextButton.icon(
+                  onPressed: () => _playChannel(_selected),
+                  icon: const Icon(Icons.refresh_rounded, size: 16),
+                  label: const Text('Tentar novamente'),
+                  style: TextButton.styleFrom(foregroundColor: kBluePrimary),
+                ),
+                TextButton.icon(
+                  onPressed: _openOfficialService,
+                  icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                  label: const Text('Serviço oficial'),
+                  style: TextButton.styleFrom(foregroundColor: Colors.white70),
+                ),
+              ],
             ),
           ]),
         ),
