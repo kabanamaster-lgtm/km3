@@ -46,6 +46,9 @@ jobs:
       - name: Get dependencies
         run: flutter pub get
 
+      - name: Install icon generator dependency
+        run: python3 -m pip install --user Pillow
+
       - name: Generate the in-app KM logo asset
         run: python3 tools/generate_launcher_icon.py
 
