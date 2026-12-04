@@ -61,15 +61,22 @@ desugar = (
 )
 if "NewPipeExtractor:v0.27.1" not in text or "desugar_jdk_libs_nio" not in text:
     match = re.search(r"dependencies\s*\{", text)
-    if not match:
-        raise SystemExit("Could not locate app dependencies block")
-    insert_at = match.end()
-    additions = ""
+    additions = []
     if "NewPipeExtractor:v0.27.1" not in text:
-        additions += "\n    " + dependency
+        additions.append(dependency)
     if "desugar_jdk_libs_nio" not in text:
-        additions += "\n    " + desugar
-    text = text[:insert_at] + additions + text[insert_at:]
+        additions.append(desugar)
+
+    if match:
+        # Some Flutter templates already provide a dependencies block.
+        insert_at = match.end()
+        block = "\n    " + "\n    ".join(additions) + "\n"
+        text = text[:insert_at] + block + text[insert_at:]
+    else:
+        # Some Flutter templates omit dependencies entirely. A top-level
+        # Gradle dependencies block is valid; create it rather than failing.
+        block = "\ndependencies {\n    " + "\n    ".join(additions) + "\n}\n"
+        text = text.rstrip() + block
 
 compile_match = re.search(r"compileOptions\s*\{", text)
 if not compile_match:
