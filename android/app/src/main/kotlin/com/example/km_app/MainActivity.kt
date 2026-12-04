@@ -22,6 +22,11 @@ class MainActivity : FlutterActivity() {
                         NewPipeExtractorBridge.searchYouTube(query, result)
                     }
                 }
+                "extractYouTubeAudio" -> {
+                    val id = call.argument<String>("videoId")?.trim().orEmpty()
+                    if (id.isEmpty()) result.error("INVALID_VIDEO_ID", "Missing YouTube video ID", null)
+                    else NewPipeExtractorBridge.extractYouTubeAudio(id, result)
+                }
                 "extractYouTubeStreams" -> {
                     val id = call.argument<String>("videoId")?.trim().orEmpty()
                     val height = call.argument<Int>("maxHeight") ?: 1080
@@ -40,6 +45,7 @@ class MainActivity : FlutterActivity() {
                         )
                     }
                 }
+                "playAudioNative" -> result.success(KMNativePlayer.playAudio(this, call.arguments as? Map<*, *>))
                 "playNative" -> result.success(KMNativePlayer.play(this, call.arguments as? Map<*, *>))
                 "nativeState" -> result.success(KMNativePlayer.state())
                 "pauseNative" -> { KMNativePlayer.pause(); result.success(true) }
