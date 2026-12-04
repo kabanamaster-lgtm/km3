@@ -2949,6 +2949,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   Future<void> _openMusicVideoFullscreen() async {
     if (!mounted || !_musicVideoMode || _musicVideoFullscreen) return;
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     setState(() => _musicVideoFullscreen = true);
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted) return;
@@ -2960,36 +2961,34 @@ class _HomeScreenState extends State<HomeScreen>
           reverseTransitionDuration: const Duration(milliseconds: 130),
           pageBuilder: (routeContext, animation, secondaryAnimation) => Scaffold(
             backgroundColor: Colors.black,
-            body: SafeArea(
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  const AndroidView(viewType: 'km.exoplayer/player'),
-                  Positioned(
-                    top: 8, left: 16, right: 16,
-                    child: Row(children: [
-                      Expanded(child: Text(
-                        _cur == null ? 'KM' : _cur!.title,
-                        maxLines: 1, overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: Colors.white, fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                          shadows: [Shadow(color: Colors.black, blurRadius: 8)]),
-                      )),
-                      Material(
-                        color: const Color(0xCC101010),
-                        shape: const CircleBorder(),
-                        child: IconButton(
-                          autofocus: true,
-                          tooltip: 'Voltar ao leitor',
-                          onPressed: () => Navigator.of(routeContext).maybePop(),
-                          icon: const Icon(Icons.fullscreen_exit_rounded,
-                            color: Colors.white, size: 28),
-                        ),
+            body: Stack(
+              fit: StackFit.expand,
+              children: [
+                const AndroidView(viewType: 'km.exoplayer/player'),
+                Positioned(
+                  top: 8, left: 16, right: 16,
+                  child: Row(children: [
+                    Expanded(child: Text(
+                      _cur == null ? 'KM' : _cur!.title,
+                      maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white, fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        shadows: [Shadow(color: Colors.black, blurRadius: 8)]),
+                    )),
+                    Material(
+                      color: const Color(0xCC101010),
+                      shape: const CircleBorder(),
+                      child: IconButton(
+                        autofocus: true,
+                        tooltip: 'Voltar ao leitor',
+                        onPressed: () => Navigator.of(routeContext).maybePop(),
+                        icon: const Icon(Icons.fullscreen_exit_rounded,
+                          color: Colors.white, size: 28),
                       ),
-                    ]),
-                  ),
-                ],
-              ),
+                    ),
+                  ]),
+                ),
+              ],
             ),
           ),
           transitionsBuilder: (_, animation, secondaryAnimation, child) =>
@@ -2997,6 +2996,8 @@ class _HomeScreenState extends State<HomeScreen>
         ),
       );
     } finally {
+      await SystemChrome.setEnabledSystemUIMode(
+        SystemUiMode.manual, overlays: SystemUiOverlay.values);
       if (mounted) setState(() => _musicVideoFullscreen = false);
     }
   }
