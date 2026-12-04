@@ -716,6 +716,7 @@ class _HomeScreenState extends State<HomeScreen>
   Timer? _nativeStateTimer;
   bool _nativeReady = false, _nativePlaying = false, _nativeBuffering = false;
   double _nativePositionMs = 0, _nativeDurationMs = 0;
+  final Map<String, Map<String, dynamic>> _nativeStreamCache = {};
   WebViewController? _youtubeEmbedController;
   String? _youtubeEmbedVideoId;
   List<String> _youtubeEmbedCandidates = [];
@@ -2496,9 +2497,9 @@ class _HomeScreenState extends State<HomeScreen>
     if (wantedTitle.isEmpty || candidateTitle.isEmpty) return -1000;
 
     // Nunca selecionar vídeos de letras, lyric channels, covers ou uploads de fãs.
-    if (RegExp(r'\b(lyrics?|lyric video|audio only|visualizer|reaction|fan.?made|fan edit|cover|karaoke|nightcore|slowed|reverb|sped up|live|concert|compilation|tutorial)\b')
+    if (RegExp(r'\b(audio only|visualizer|reaction|fan.?made|fan edit|cover|karaoke|nightcore|slowed|reverb|sped up|live|concert|compilation|tutorial)\b')
         .hasMatch(rawTitle) ||
-        RegExp(r'\b(lyrics?|lyric|fan.?made|fan edit|cover|karaoke|nightcore|slowed|reverb|sped up|reaction)\b')
+        RegExp(r'\b(fan.?made|fan edit|cover|karaoke|nightcore|slowed|reverb|sped up|reaction)\b')
             .hasMatch(rawAuthor)) return -1000;
 
     final titleWords = wantedTitle.split(' ').where((w) => w.length > 1).toSet();
@@ -2647,8 +2648,8 @@ class _HomeScreenState extends State<HomeScreen>
         ? ['$artist $title official short', '$artist $title short']
         : [
             '$artist $title official music video',
-            '$artist $title official video',
-            '$artist $title music video',
+            '$artist $title official audio',
+            '$artist $title official lyrics',
             '$artist $title',
           ];
     // Primeiro procurar apenas nas duas variantes mais específicas. As
@@ -2829,7 +2830,7 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<bool> _playWithNewPipeExo(String videoId, int seq) async {
-    final streams = await _newPipeChannel.invokeMapMethod<String, dynamic>(
+    final streams = _nativeStreamCache.remove(videoId) ?? await _newPipeChannel.invokeMapMethod<String, dynamic>(
       'extractYouTubeStreams', {'videoId': videoId, 'maxHeight': 1080},
     ).timeout(const Duration(seconds: 22));
     final videoUrl = (streams?['videoUrl'] ?? '').toString().trim();
@@ -3185,10 +3186,9 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
           ? track.youtubeVideoId!.trim() : _idCache[queryKey];
       List<String> ids = <String>[];
       if (cachedId != null && cachedId.isNotEmpty) ids.add(cachedId);
-      if (ids.isEmpty) {
-        ids = await _findMatchingVideoIds(track, broadSearch: false)
-            .timeout(const Duration(seconds: 18), onTimeout: () => <String>[]);
-      }
+      final quickMatches = await _findMatchingVideoIds(track, broadSearch: false)
+          .timeout(const Duration(seconds: 14), onTimeout: () => <String>[]);
+      for (final id in quickMatches) { if (!ids.contains(id)) ids.add(id); }
       if (ids.isEmpty) {
         ids = await _findMatchingVideoIds(track, broadSearch: true)
             .timeout(const Duration(seconds: 18), onTimeout: () => <String>[]);
