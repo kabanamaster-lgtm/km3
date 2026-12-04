@@ -104,7 +104,7 @@ internal object NewPipeExtractorBridge {
                 val muxedList = info.getVideoStreams().filter { !it.isVideoOnly() && it.getContent().startsWith("http") }
                 val muxed = muxedList.filter { it.getHeight() > 0 && it.getHeight() <= maxHeight }
                     .maxByOrNull { it.getHeight() } ?: muxedList.maxByOrNull { it.getHeight() }
-                val audio = audios.firstOrNull()
+                val audio = audios.maxByOrNull { it.getAverageBitrate() }
                 val data = if (videoOnly != null && audio != null) mapOf(
                     "videoUrl" to videoOnly.getContent(), "audioUrl" to audio.getContent(),
                     "videoMimeType" to (videoOnly.getFormat()?.getMimeType() ?: ""),
