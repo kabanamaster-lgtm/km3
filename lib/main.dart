@@ -2862,8 +2862,14 @@ class _HomeScreenState extends State<HomeScreen>
     return false;
   }
 
-  Future<void> _nativePauseOrResume() async {
-    await _newPipeChannel.invokeMethod(_nativePlaying ? 'pauseNative' : 'resumeNative');
+  Future<void> _musicPauseOrResume() async {
+    final controller = _vc;
+    if (controller == null || !controller.value.isInitialized) return;
+    if (controller.value.isPlaying) {
+      await controller.pause();
+    } else {
+      await controller.play();
+    }
     if (mounted) setState(() {});
   }
 
@@ -2891,7 +2897,9 @@ class _HomeScreenState extends State<HomeScreen>
         next.youtubeVideoId = videoId;
         _idCache[key] = videoId;
         unawaited(_savePlaybackCache());
-        // Keep the selected video ID cached; stream extraction happens in native ExoPlayer.
+        // Warm the next track's stream so playback can start with less delay.
+        unawaited(_resolveStreamUrl(next, maxQuality: yt.VideoQuality.high1080)
+            .catchError((_) => null));
       }
     }());
   }
@@ -3134,8 +3142,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
     final keepShuffle = identical(list, _queue) && _queueShuffled;
     await _tvScreenKey.currentState?.stopPlayback();
     _nativeStateTimer?.cancel();
-    try { await _newPipeChannel.invokeMethod('stopNative'); } catch (_) {}
-    _nativeReady = false; _nativePlaying = false; _nativeBuffering = true;
+    _nativeReady = false; _nativePlaying = false; _nativeBuffering = false;
     _nativePositionMs = 0; _nativeDurationMs = 0;
     _musicWasPlayingBeforeTv = false;
     final seq = ++_playSeq;
@@ -3210,14 +3217,54 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
           if (!mounted || seq != _playSeq) return;
           track.youtubeVideoId = videoId;
           _idCache[queryKey] = videoId;
+          VideoPlayerController? candidateController;
           try {
-            started = await _playWithNewPipeExo(videoId, seq);
-            if (started) break;
-            final state = await _newPipeChannel.invokeMapMethod<String, dynamic>('nativeState');
-            lastError = state?['error'] ?? 'ExoPlayer não iniciou este resultado.';
-          } catch (error) { lastError = error; }
+            final streamUrl = await _resolveStreamUrl(
+              track,
+              maxQuality: yt.VideoQuality.high1080,
+            ).timeout(const Duration(seconds: 16));
+            if (streamUrl == null || streamUrl.isEmpty) {
+              throw StateError('Não foi possível obter o vídeo deste resultado.');
+            }
+            candidateController = VideoPlayerController.networkUrl(
+              Uri.parse(streamUrl),
+              httpHeaders: const {
+                'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36',
+                'Referer': 'https://www.youtube.com/',
+                'Origin': 'https://www.youtube.com',
+              },
+              videoPlayerOptions: VideoPlayerOptions(
+                allowBackgroundPlayback: false,
+              ),
+            );
+            await candidateController.initialize().timeout(
+              const Duration(seconds: 22),
+            );
+            if (!mounted || seq != _playSeq) {
+              await candidateController.dispose();
+              return;
+            }
+            await candidateController.setVolume(1.0);
+            await candidateController.setLooping(false);
+            _vc = candidateController;
+            _watchPlaybackController(candidateController, track, seq);
+            await candidateController.play();
+            if (!mounted || seq != _playSeq) return;
+            setState(() => _loadingPlayer = false);
+            started = true;
+            break;
+          } catch (error) {
+            lastError = error;
+            if (candidateController != null) {
+              if (identical(_vc, candidateController)) _vc = null;
+              try { await candidateController.dispose(); } catch (_) {}
+            }
+          }
         }
-        if (!started) throw StateError(lastError?.toString() ?? 'Não foi encontrada uma versão oficial ou correspondente reproduzível.');
+        if (!started) {
+          throw StateError(lastError?.toString() ??
+            'Não foi encontrada uma versão oficial ou correspondente reproduzível.');
+        }
         _prefetchNext(_queue, _qIdx);
         return;
       }
@@ -4387,8 +4434,15 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                               behavior: HitTestBehavior.opaque,
                               onTap: () => setState(() => _playerControlsVisible = !_playerControlsVisible),
                               child: Stack(fit: StackFit.expand, children: [
-                                const AndroidView(viewType: 'km.exoplayer/player', creationParamsCodec: StandardMessageCodec()),
-                                if (_loadingPlayer || !_nativeReady)
+                                if (_vc != null && _vc!.value.isInitialized)
+                                  Center(
+                                    child: AspectRatio(
+                                      aspectRatio: _vc!.value.aspectRatio > 0
+                                          ? _vc!.value.aspectRatio : 16 / 9,
+                                      child: VideoPlayer(_vc!),
+                                    ),
+                                  ),
+                                if (_loadingPlayer || _vc == null || !_vc!.value.isInitialized)
                                   Container(color: const Color(0xFF050505), alignment: Alignment.center,
                                     child: const Column(mainAxisSize: MainAxisSize.min, children: [
                                       SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 2.4, color: kBlueSoft)),
@@ -4435,15 +4489,6 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                         ),
                       ),
               ),
-              if (_lyricsEnabled && ready)
-                Positioned.fill(
-                  child: IgnorePointer(
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 420),
-                      color: Colors.black.withOpacity(0.30),
-                    ),
-                  ),
-                ),
               if (ready)
                 Positioned.fill(
                   child: IgnorePointer(
@@ -4456,130 +4501,6 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                   ),
                 ),
         
-      if (_lyricsEnabled && ready && _activeLyricIndex >= 0 &&
-          _syncedLyrics.isNotEmpty)
-        Positioned.fill(
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(18),
-            child: IgnorePointer(
-              child: AnimatedOpacity(
-                opacity: 1,
-                duration: const Duration(milliseconds: 260),
-                child: Container(
-                  width: double.infinity,
-                  height: double.infinity,
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Colors.black.withOpacity(0.12),
-                        Colors.black.withOpacity(0.34),
-                        Colors.black.withOpacity(0.78),
-                      ],
-                      stops: const [0, 0.48, 1],
-                    ),
-                  ),
-                  child: Align(
-                    alignment: Alignment.center,
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(
-                        maxWidth: constraints.maxWidth * 0.92,
-                        maxHeight: constraints.maxHeight * 0.54,
-                      ),
-                      child: AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 420),
-                        switchInCurve: Curves.easeOutCubic,
-                        switchOutCurve: Curves.easeInCubic,
-                        transitionBuilder: (child, animation) =>
-                            FadeTransition(opacity: animation, child: child),
-                        child: SizedBox(
-                          key: ValueKey<int>(_activeLyricIndex),
-                          width: double.infinity,
-                          child: ShaderMask(
-                            blendMode: BlendMode.dstIn,
-                            shaderCallback: (bounds) => const LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [
-                                Colors.transparent,
-                                Colors.white,
-                                Colors.white,
-                                Colors.transparent,
-                              ],
-                              stops: [0.0, 0.22, 0.78, 1.0],
-                            ).createShader(bounds),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                if (_activeLyricIndex > 0)
-                                  Padding(
-                                    padding: const EdgeInsets.only(bottom: 9),
-                                    child: Text(
-                                      _syncedLyrics[_activeLyricIndex - 1].text,
-                                      textAlign: TextAlign.center,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: Colors.white.withOpacity(0.48),
-                                        fontSize: horizontal ? 15.5 : 13.5,
-                                        height: 1.15,
-                                        fontWeight: FontWeight.w600,
-                                        shadows: const [
-                                          Shadow(color: Colors.black, blurRadius: 4),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                Text(
-                                  _syncedLyrics[_activeLyricIndex].text,
-                                  textAlign: TextAlign.center,
-                                  maxLines: 2,
-                                  softWrap: true,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: horizontal ? 23.4 : 19.8,
-                                    height: 1.16,
-                                    fontWeight: FontWeight.w800,
-                                    shadows: const [
-                                      Shadow(color: Colors.black, blurRadius: 4),
-                                    ],
-                                  ),
-                                ),
-                                if (_activeLyricIndex + 1 < _syncedLyrics.length)
-                                  Padding(
-                                    padding: const EdgeInsets.only(top: 9),
-                                    child: Text(
-                                      _syncedLyrics[_activeLyricIndex + 1].text,
-                                      textAlign: TextAlign.center,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: Colors.white.withOpacity(0.48),
-                                        fontSize: horizontal ? 15.5 : 13.5,
-                                        height: 1.15,
-                                        fontWeight: FontWeight.w600,
-                                        shadows: const [
-                                          Shadow(color: Colors.black, blurRadius: 4),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
       if (_playerControlsVisible && ready)
                 Positioned(
                   left: 8,
@@ -4659,7 +4580,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                                       await _youtubeEmbedController?.runJavaScript('player.playVideo();');
                                     }
                                   } else {
-                                    await _nativePauseOrResume();
+                                    await _musicPauseOrResume();
                                   }
                                   if (mounted) setState(() {});
                                 },
@@ -4704,7 +4625,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                                     final seconds = value / 1000.0;
                                     await _youtubeEmbedController!.runJavaScript('player.seekTo($seconds, true);');
                                   } else {
-                                    await _newPipeChannel.invokeMethod('seekNative', {'positionMs': value.round()});
+                                    await _vc?.seekTo(Duration(milliseconds: value.round()));
                                   }
                                 }
                                 if (mounted) setState(() {
@@ -4757,20 +4678,6 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                         fontSize: 12.5)),
               ),
 
-              _CardBtn(
-                radius: 18, active: _lyricsEnabled, onTap: _toggleLyrics,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: _lyricsEnabled ? kBlueDeep.withOpacity(0.55) : Colors.white.withOpacity(0.045),
-                    borderRadius: BorderRadius.circular(18)),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(Icons.lyrics_rounded, color: _lyricsEnabled ? kBlueSoft : Colors.white70, size: 15),
-                    const SizedBox(width: 4),
-                    Text(_lyricsEnabled ? 'Letra ativa' : 'Letra', style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700)),
-                  ]),
-                ),
-              ),
               if (_queue.length > 2)
                 _CardBtn(
                   radius: 18,
@@ -4916,7 +4823,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
       double maxMs, double posMs) {
     final t = _cur!;
     final playing = ready &&
-        (t.isShort ? _youtubeEmbedPlaying : _nativePlaying);
+        (t.isShort ? _youtubeEmbedPlaying : (_vc?.value.isPlaying == true));
     final col = _activeCollection;
 
     return Padding(
@@ -5121,15 +5028,18 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
   @override
   Widget build(BuildContext context) {
     final tv = MediaQuery.of(context).size.width > 700;
-    final ready = _cur?.isShort == true ? _youtubeEmbedReady : _nativeReady;
+    final musicValue = _vc?.value;
+    final ready = _cur?.isShort == true
+        ? _youtubeEmbedReady
+        : (musicValue?.isInitialized == true);
     final ar = _cur != null ? _mediaAspectRatio(_cur!, ready) : (16 / 9);
     final durMs = _cur?.isShort == true
         ? _youtubeEmbedDurationMs.round()
-        : _nativeDurationMs.round();
+        : (musicValue?.duration.inMilliseconds ?? 0);
     final maxMs = durMs > 0 ? durMs.toDouble() : 1.0;
     final currentPositionMs = _cur?.isShort == true
         ? _youtubeEmbedPositionMs
-        : _nativePositionMs;
+        : (musicValue?.position.inMilliseconds.toDouble() ?? 0.0);
     final posMs = (_dragging ? _dragMs : currentPositionMs).clamp(0.0, maxMs);
 
     final featuredTrack = _spotlightTracks.isNotEmpty
