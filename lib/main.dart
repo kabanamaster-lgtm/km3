@@ -4234,7 +4234,11 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                           }
                           return KeyEventResult.ignored;
                         },
-                        child: WebViewWidget(controller: _youtubeEmbedController!),
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => setState(() => _playerControlsVisible = !_playerControlsVisible),
+                          child: WebViewWidget(controller: _youtubeEmbedController!),
+                        ),
                       )
                     : Container(
                         key: const ValueKey<String>('km-direct-video-loading'),
@@ -4837,15 +4841,8 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                           child: SizedBox(
                             width: tv ? 62 : 52,
                             height: tv ? 42 : 34,
-                            child: !_loadingPlayer && ready
-                                ? FittedBox(
-                                    fit: BoxFit.cover,
-                                    child: SizedBox(
-                                      width: ar * 44,
-                                      height: 44,
-                                      child: WebViewWidget(controller: _youtubeEmbedController!),
-                                    ),
-                                  )
+                            child: !_loadingPlayer && _youtubeEmbedController != null
+                                ? WebViewWidget(controller: _youtubeEmbedController!)
                                 : CachedNetworkImage(imageUrl: t.coverUrl, fit: BoxFit.cover, memCacheWidth: 180, memCacheHeight: 180, fadeInDuration: const Duration(milliseconds: 80)),
                           ),
                         ),
