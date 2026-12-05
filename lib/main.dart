@@ -7353,7 +7353,11 @@ Future<void> activateForTab() async {
   Future<bool> _onBack() async { if (_fullScreen) { await _returnToChannels(); return false; } return true; }
   void _scheduleHide() {
     _hideTimer?.cancel();
-    _hideTimer = Timer(const Duration(seconds: 5), () { if (mounted && _fullScreen && _tvNativePlaying) setState(() => _controls = false); });
+    _hideTimer = Timer(const Duration(seconds: 5), () {
+      if (mounted && _fullScreen && (_tvNativePlaying || _webChannelMode)) {
+        setState(() => _controls = false);
+      }
+    });
   }
   void _revealControls({bool focusPlay = false}) {
     if (!_controls) setState(() => _controls = true);
