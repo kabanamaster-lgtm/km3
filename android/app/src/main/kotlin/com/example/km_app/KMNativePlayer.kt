@@ -4,6 +4,7 @@ import android.graphics.Color
 import android.view.View
 import android.widget.FrameLayout
 import com.google.android.exoplayer2.C
+import com.google.android.exoplayer2.audio.AudioAttributes
 import com.google.android.exoplayer2.ExoPlayer
 import com.google.android.exoplayer2.DefaultLoadControl
 import com.google.android.exoplayer2.MediaItem
@@ -42,7 +43,15 @@ internal object KMNativePlayer {
         val p = ExoPlayer.Builder(ctx.applicationContext)
             .setLoadControl(loadControl)
             .setMediaSourceFactory(factory)
+            .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
+        p.setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                .build(),
+            true
+        )
         p.repeatMode = Player.REPEAT_MODE_OFF
         p.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
@@ -91,7 +100,12 @@ internal object KMNativePlayer {
         if (start > 0) p.seekTo(start)
         val shouldPlay = args["playWhenReady"] as? Boolean ?: true
         p.playWhenReady = shouldPlay
-        if (shouldPlay) p.play() else p.pause()
+        if (shouldPlay) {
+            p.play()
+            KMPlaybackService.start(ctx.applicationContext,
+                args["title"]?.toString() ?: "KM Music",
+                args["artist"]?.toString() ?: "")
+        } else p.pause()
         return true
     }
 
@@ -117,10 +131,18 @@ internal object KMNativePlayer {
         if (start > 0) p.seekTo(start)
         val shouldPlay = args["playWhenReady"] as? Boolean ?: true
         p.playWhenReady = shouldPlay
-        if (shouldPlay) p.play() else p.pause()
+        if (shouldPlay) {
+            p.play()
+            KMPlaybackService.start(ctx.applicationContext,
+                args["title"]?.toString() ?: "KM Music",
+                args["artist"]?.toString() ?: "")
+        } else p.pause()
         views.forEach { it.player = p }
         return true
     }
+
+    @Synchronized fun isPlaying(): Boolean = exoPlayer?.isPlaying == true
+    @Synchronized fun positionMs(): Long = exoPlayer?.currentPosition ?: 0L
 
     @Synchronized fun state(): Map<String, Any?> {
         val p = exoPlayer ?: return mapOf(

@@ -706,13 +706,15 @@ class _HomeScreenState extends State<HomeScreen>
   bool _searching = false;
   bool _loadingPlayer = false;
   bool _advancingOnEnd = false;
+  bool _nextPrefetchNearEndTriggered = false;
+  bool _relatedQueuePreparing = false;
+  bool _relatedQueuePrepared = false;
   bool _dragging = false;
   bool _minimized = false;
   bool _playerControlsVisible = false;
   Timer? _playerControlsHideTimer;
   bool _miniPlayerControlsVisible = true;
   Timer? _miniPlayerControlsHideTimer;
-  bool _tapVideoFullscreenEnabled = true;
   bool _backArmed = false;
   bool _musicWasPlayingBeforeTv = false;
   Timer? _backResetTimer;
@@ -813,10 +815,6 @@ class _HomeScreenState extends State<HomeScreen>
     final hasCachedData = s.isNotEmpty;
     if (hasCachedData && mounted) {
       setState(() {
-        _tapVideoFullscreenEnabled =
-            s['tapVideoFullscreenEnabled'] is bool
-                ? s['tapVideoFullscreenEnabled'] as bool
-                : true;
         _favTracks
           ..clear()
           ..addAll(((s['favTracks'] as List?) ?? [])
@@ -1645,7 +1643,6 @@ class _HomeScreenState extends State<HomeScreen>
     var checking = false;
     var updateAvailable = false;
     var status = 'Verifica se existe uma versão mais recente da KM.';
-    var tapVideoFullscreenEnabled = _tapVideoFullscreenEnabled;
     String? releaseUrl;
 
     await showDialog<void>(
@@ -1684,22 +1681,6 @@ class _HomeScreenState extends State<HomeScreen>
                   style: TextStyle(color: Colors.white38, fontSize: 11, height: 1.4),
                 ),
                 const SizedBox(height: 12),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  dense: true,
-                  activeColor: kBluePrimary,
-                  title: const Text('Ecrã inteiro ao tocar no vídeo',
-                    style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700)),
-                  subtitle: const Text(
-                    'Abre o vídeo em ecrã completo. Ao voltar, mantém a reprodução no mesmo ponto.',
-                    style: TextStyle(color: Colors.white54, fontSize: 10, height: 1.35)),
-                  value: tapVideoFullscreenEnabled,
-                  onChanged: (value) {
-                    setDialogState(() => tapVideoFullscreenEnabled = value);
-                    if (mounted) setState(() => _tapVideoFullscreenEnabled = value);
-                    unawaited(_cache.write({'tapVideoFullscreenEnabled': value}));
-                  },
-                ),
               ],
             ),
           ),
@@ -3062,6 +3043,7 @@ class _HomeScreenState extends State<HomeScreen>
         final buffering = s['buffering'] == true;
         final wantsPlayback = s['playWhenReady'] == true;
         final positionMs = (s['positionMs'] as num?)?.toDouble() ?? 0;
+        final durationMs = (s['durationMs'] as num?)?.toDouble() ?? 0;
         setState(() {
           _nativeReady = ready;
           _nativePlaying = s['playing'] == true;
@@ -3070,6 +3052,17 @@ class _HomeScreenState extends State<HomeScreen>
           _nativeDurationMs = (s['durationMs'] as num?)?.toDouble() ?? 0;
           if (ready) _loadingPlayer = false;
         });
+        if (ready && durationMs > 0 &&
+            durationMs - positionMs <= 30000 &&
+            !_nextPrefetchNearEndTriggered) {
+          _nextPrefetchNearEndTriggered = true;
+          if (_qIdx >= 0 && _qIdx + 1 < _queue.length) {
+            _prefetchNext(_queue, _qIdx);
+          } else if (_queue.length == 1 && _cur != null &&
+              !_relatedQueuePreparing && !_relatedQueuePrepared) {
+            unawaited(_continueWithRelated(_cur!, _playSeq, startPlayback: false));
+          }
+        }
         if (!buffering || !wantsPlayback) {
           _nativeBufferingSince = null;
         } else {
@@ -3085,13 +3078,89 @@ class _HomeScreenState extends State<HomeScreen>
             }
           }
         }
-        if (s['ended'] == true && !_advancingOnEnd && _qIdx >= 0 && _qIdx + 1 < _queue.length) {
-          _advancingOnEnd = true;
-          final q = _queue; final next = _qIdx + 1; final title = _qTitle;
-          scheduleMicrotask(() { if (mounted) _playAt(q, next, title: title); });
+        if (s['ended'] == true && !_advancingOnEnd && _qIdx >= 0) {
+          if (_qIdx + 1 < _queue.length) {
+            _advancingOnEnd = true;
+            final q = _queue; final next = _qIdx + 1; final title = _qTitle;
+            scheduleMicrotask(() { if (mounted) _playAt(q, next, title: title); });
+          } else if (_queue.length == 1 && _cur != null &&
+              !_relatedQueuePreparing && !_relatedQueuePrepared) {
+            _advancingOnEnd = true;
+            final endedTrack = _cur!;
+            final seq = _playSeq;
+            scheduleMicrotask(() => _continueWithRelated(endedTrack, seq));
+          }
         }
       } catch (_) {}
     });
+  }
+
+  Future<void> _continueWithRelated(KMTrack track, int seq,
+      {bool startPlayback = true}) async {
+    if (!mounted || seq != _playSeq || _cur?.favKey != track.favKey ||
+        _relatedQueuePreparing || _relatedQueuePrepared) return;
+    _relatedQueuePreparing = true;
+    try {
+      final artist = track.artist.trim();
+      final category = track.category.trim();
+      final queries = <String>[
+        if (artist.isNotEmpty) 'artist:"$artist"',
+        if (artist.isNotEmpty && category.isNotEmpty) '$artist $category',
+        if (artist.isNotEmpty) artist,
+      ];
+      final seen = <String>{track.favKey};
+      final related = <KMTrack>[];
+      for (final query in queries) {
+        final data = await _deezerGet('search', query: {'q': query, 'limit': '30'});
+        if (!mounted || seq != _playSeq) return;
+        final matches = _mapDeezerTracks((data?['data'] as List?) ?? const [], 'Relacionadas · $artist');
+        for (final item in matches) {
+          if (seen.add(item.favKey)) related.add(item);
+        }
+        if (related.length >= 12) break;
+      }
+      if (!mounted || seq != _playSeq) return;
+      final sameArtist = related.where((item) =>
+        item.artist.toLowerCase().trim() == artist.toLowerCase()).toList();
+      final otherRelated = related.where((item) =>
+        item.artist.toLowerCase().trim() != artist.toLowerCase()).toList();
+      final ordered = [...sameArtist, ...otherRelated].take(12).toList();
+      if (ordered.isEmpty) {
+        _relatedQueuePrepared = true;
+        if (startPlayback) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Não foram encontradas músicas relacionadas para continuar.'),
+            duration: Duration(seconds: 3),
+          ));
+        }
+        return;
+      }
+      final nextQueue = <KMTrack>[track, ...ordered];
+      setState(() {
+        _queue = nextQueue;
+        _relatedQueuePrepared = true;
+      });
+      _prefetchNext(nextQueue, 0);
+      if (startPlayback) {
+        await _playAt(nextQueue, 1, title: 'A seguir · $artist');
+      } else {
+        try {
+          final state = await _newPipeChannel.invokeMapMethod<String, dynamic>('nativeState');
+          if (mounted && seq == _playSeq && state?['ended'] == true) {
+            await _playAt(nextQueue, 1, title: 'A seguir · $artist');
+          }
+        } catch (_) {}
+      }
+    } catch (_) {
+      if (startPlayback && mounted && seq == _playSeq) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Não foi possível preparar músicas relacionadas.'),
+          duration: Duration(seconds: 3),
+        ));
+      }
+    } finally {
+      if (seq == _playSeq) _relatedQueuePreparing = false;
+    }
   }
 
   Future<void> _recoverNativeBuffer(KMTrack track, int seq, int resumeAtMs) async {
@@ -3124,6 +3193,8 @@ class _HomeScreenState extends State<HomeScreen>
         await _newPipeChannel.invokeMethod('playAudioNative', {
           'audioUrl': url,
           'audioMimeType': mimeType,
+          'title': _cur?.title ?? 'KM Music',
+          'artist': _cur?.artist ?? '',
           'startPositionMs': startPositionMs,
           'playWhenReady': true,
         }).timeout(const Duration(seconds: 10));
@@ -3298,6 +3369,8 @@ class _HomeScreenState extends State<HomeScreen>
         await _newPipeChannel.invokeMethod('playAudioNative', {
           'audioUrl': audio['audioUrl'],
           'audioMimeType': audio['audioMimeType'] ?? '',
+          'title': track.title,
+          'artist': track.artist,
           'startPositionMs': resumeAt,
           'playWhenReady': wasPlaying,
         }).timeout(const Duration(seconds: 8));
@@ -3346,6 +3419,8 @@ class _HomeScreenState extends State<HomeScreen>
           'audioUrl': (streams['audioUrl'] ?? '').toString(),
           'videoMimeType': (streams['videoMimeType'] ?? '').toString(),
           'audioMimeType': (streams['audioMimeType'] ?? '').toString(),
+          'title': track.title,
+          'artist': track.artist,
           'startPositionMs': resumeAt,
           'playWhenReady': wasPlaying,
         }).timeout(const Duration(seconds: 8));
@@ -3437,7 +3512,7 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   void _handleMusicMediaTap() {
-    if (_musicVideoMode && _tapVideoFullscreenEnabled) {
+    if (_musicVideoMode) {
       unawaited(_openMusicVideoFullscreen());
     } else {
       _revealPlayerControls();
@@ -3544,6 +3619,7 @@ class _HomeScreenState extends State<HomeScreen>
           } catch (_) {}
         }
         if (videoId == null || videoId.isEmpty) continue;
+        if (_nativeAudioCache.containsKey(videoId)) continue;
         next.youtubeVideoId = videoId;
         _idCache[key] = videoId;
         unawaited(_savePlaybackCache());
@@ -3819,6 +3895,9 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
     _nativeBufferRecoveryUsed = false;
     _nativeBufferRecoveryRunning = false;
     _advancingOnEnd = false;
+    _nextPrefetchNearEndTriggered = false;
+    _relatedQueuePreparing = false;
+    _relatedQueuePrepared = false;
     final track = list[idx];
     _lyricsTicker?.cancel();
     _syncedLyrics.clear();
@@ -3850,6 +3929,12 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
       _youtubeEmbedDurationMs = 0;
     });
     _recordHeardTrack(track);
+    if (track.coverUrl.isNotEmpty) {
+      unawaited(precacheImage(
+        CachedNetworkImageProvider(track.coverUrl),
+        context,
+      ).catchError((_) {}));
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_relatedTracksScroll.hasClients) return;
       final target = (idx * 62.0).clamp(0.0, _relatedTracksScroll.position.maxScrollExtent);
@@ -5020,7 +5105,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
 
   double _mediaAspectRatio(KMTrack t, bool ready) {
     // O leitor incorporado do YouTube usa a área 16:9; Shorts mantêm o cartão vertical.
-    return t.isShort ? 0.62 : (_musicVideoMode ? _musicVideoAspectRatio : 1.0);
+    return t.isShort ? 0.62 : (_musicVideoMode ? (16 / 9) : 1.0);
   }
 
   String _formatPlayerTime(double milliseconds) {
@@ -5047,9 +5132,9 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
         gradient: LinearGradient(
           begin: Alignment.topLeft, end: Alignment.bottomRight,
           colors: [
-            Color.lerp(lyricPalette[0], Colors.black, 0.72)!.withOpacity(0.30),
-            Color.lerp(lyricPalette[1], Colors.black, 0.78)!.withOpacity(0.22),
-            Colors.black.withOpacity(0.96),
+            Color.lerp(lyricPalette[0], Colors.black, 0.86)!.withOpacity(0.88),
+            Color.lerp(lyricPalette[1], Colors.black, 0.90)!.withOpacity(0.92),
+            Colors.black.withOpacity(0.985),
           ],
         ),
       ),
@@ -5205,7 +5290,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                           child: WebViewWidget(controller: _youtubeEmbedController!),
                         ),
                       )
-                    : (!t.isShort && _lyricsEnabled && !_musicVideoMode)
+                    : (!t.isShort && _lyricsEnabled)
                         ? Container(
                             key: const ValueKey<String>('km-lyrics-media-hidden'),
                             color: Colors.black,
@@ -5220,7 +5305,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                                   (event.logicalKey == LogicalKeyboardKey.select || event.logicalKey == LogicalKeyboardKey.enter ||
                                    event.logicalKey == LogicalKeyboardKey.numpadEnter || event.logicalKey == LogicalKeyboardKey.gameButtonA ||
                                    event.logicalKey == LogicalKeyboardKey.space)) {
-                                if (_musicVideoMode && _tapVideoFullscreenEnabled) {
+                                if (_musicVideoMode) {
                                   unawaited(_openMusicVideoFullscreen());
                                 } else {
                                   _revealPlayerControls(focusPlay: true);
@@ -5380,16 +5465,20 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                                 ),
                               ),
                               IconButton(
-                                visualDensity: VisualDensity.compact,
+                                constraints: const BoxConstraints.tightFor(width: 46, height: 46),
+                                padding: EdgeInsets.zero,
+                                visualDensity: VisualDensity.standard,
                                 tooltip: 'Anterior',
                                 onPressed: _qIdx > 0
                                     ? () => _playAt(_queue, _qIdx - 1) : null,
                                 icon: const Icon(Icons.skip_previous_rounded,
-                                    color: Colors.white, size: 21),
+                                    color: Colors.white, size: 27),
                               ),
                               IconButton(
                                 focusNode: _playerControlsFocusNode,
-                                visualDensity: VisualDensity.compact,
+                                constraints: const BoxConstraints.tightFor(width: 52, height: 48),
+                                padding: EdgeInsets.zero,
+                                visualDensity: VisualDensity.standard,
                                 tooltip: playing ? 'Pausa' : 'Reproduzir',
                                 onPressed: () async {
                                   if (t.isShort) {
@@ -5405,15 +5494,17 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                                 },
                                 icon: Icon(
                                   playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                                  color: kBlueSoft, size: 25),
+                                  color: kBlueSoft, size: 32),
                               ),
                               IconButton(
-                                visualDensity: VisualDensity.compact,
+                                constraints: const BoxConstraints.tightFor(width: 46, height: 46),
+                                padding: EdgeInsets.zero,
+                                visualDensity: VisualDensity.standard,
                                 tooltip: 'Seguinte',
                                 onPressed: _qIdx < _queue.length - 1
                                     ? () => _playAt(_queue, _qIdx + 1) : null,
                                 icon: const Icon(Icons.skip_next_rounded,
-                                    color: Colors.white, size: 21),
+                                    color: Colors.white, size: 27),
                               ),
                             ],
                           ),
@@ -5499,6 +5590,25 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                         fontSize: 12.5)),
               ),
 
+              if (!t.isShort && ready) ...[
+                _CardBtn(
+                  radius: 18,
+                  active: _lyricsEnabled,
+                  onTap: _toggleLyrics,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: _lyricsEnabled ? kBlueDeep.withOpacity(0.55) : Colors.white.withOpacity(0.045),
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    child: const Tooltip(
+                      message: 'Letras',
+                      child: Icon(Icons.lyrics_rounded, color: kBlueSoft, size: 17),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 7),
+              ],
               if (_queue.length > 2)
                 _CardBtn(
                   radius: 18,
@@ -5520,25 +5630,6 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                     ),
                   ),
                 ),
-              if (!t.isShort && ready) ...[
-                const SizedBox(width: 7),
-                _CardBtn(
-                  radius: 18,
-                  active: _lyricsEnabled,
-                  onTap: _toggleLyrics,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: _lyricsEnabled ? kBlueDeep.withOpacity(0.55) : Colors.white.withOpacity(0.045),
-                      borderRadius: BorderRadius.circular(18),
-                    ),
-                    child: const Tooltip(
-                      message: 'Letras',
-                      child: Icon(Icons.lyrics_rounded, color: kBlueSoft, size: 17),
-                    ),
-                  ),
-                ),
-              ],
               const SizedBox(width: 7),
               Text('${_queue.length}',
                   style: const TextStyle(
@@ -5647,9 +5738,9 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
     return Column(
       children: [
         // Em mobile, reduzir a altura disponível do leitor no modo 16:9.
-        Expanded(flex: t.isShort ? 6 : (_musicVideoMode ? (ar >= 1.55 ? 4 : (ar >= 1.0 ? 5 : 6)) : 5), child: playerCard),
-        const SizedBox(height: 10),
-        Expanded(flex: 5, child: secondaryCard),
+        Expanded(flex: t.isShort ? 6 : (_musicVideoMode ? 6 : 7), child: playerCard),
+        const SizedBox(height: 8),
+        Expanded(flex: t.isShort ? 5 : 3, child: secondaryCard),
       ],
     );
   }
@@ -5667,24 +5758,6 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
         children: [
           Row(
             children: [
-              _CardBtn(
-                autofocus: tv,
-                radius: 20,
-                onTap: _minimizePlayer,
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                  decoration: BoxDecoration(
-                      color: kCardDark,
-                      borderRadius: BorderRadius.circular(20)),
-                  child: const Text('Diminuir',
-                      style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700)),
-                ),
-              ),
-              const SizedBox(width: 10),
               Expanded(
                 child: Text(_qTitle.isNotEmpty ? _qTitle : t.category,
                     maxLines: 1,
@@ -5908,6 +5981,11 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
           ? null
           : BottomNavigationBar(
               type: BottomNavigationBarType.fixed,
+              height: 54,
+              iconSize: 18,
+              selectedFontSize: 9,
+              unselectedFontSize: 8,
+              elevation: 0,
               currentIndex: _tab,
               onTap: _selectTab,
               backgroundColor: kAmoledBlack,
@@ -5936,7 +6014,8 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
             children: [
               Column(
                 children: [
-                  Padding(
+                  if (_cur == null || _minimized)
+                    Padding(
                     padding: EdgeInsets.fromLTRB(20, tv ? 16 : 12, 20, 10),
                     child: tv
                         ? Stack(
@@ -6403,7 +6482,6 @@ Future<void> activateForTab() async {
                   const Text('EM DIRETO · KM TV', style: TextStyle(color: kBlueSoft, fontSize: 9, fontWeight: FontWeight.w800, letterSpacing: .6)),
                 ])),
                 IconButton(tooltip: 'Pausar/Reproduzir', onPressed: !ready ? null : () { controller!.value.isPlaying ? controller.pause() : controller.play(); }, icon: Icon(ready && controller!.value.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.white, size: 25)),
-                if (!tv) IconButton(tooltip: 'Fechar leitor', onPressed: stopPlayback, icon: const Icon(Icons.close_rounded, color: Colors.white60, size: 20)),
               ]),
             ),
           ),
@@ -7174,16 +7252,7 @@ Future<void> activateForTab() async {
         children: [
           InkWell(
             onTap: () async {
-              if (tv) {
-                await _openChannelFullscreen();
-              } else if (ready) {
-                if (controller!.value.isPlaying) {
-                  await controller.pause();
-                } else {
-                  await controller.play();
-                }
-                if (mounted) setState(() {});
-              }
+              await _openChannelFullscreen();
             },
             borderRadius: BorderRadius.circular(16),
             child: AspectRatio(

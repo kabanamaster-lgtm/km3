@@ -1,5 +1,6 @@
 package com.example.km_app
 
+import android.content.Intent
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -49,10 +50,22 @@ class MainActivity : FlutterActivity() {
                 "playAudioNative" -> result.success(KMNativePlayer.playAudio(this, call.arguments as? Map<*, *>))
                 "playNative" -> result.success(KMNativePlayer.play(this, call.arguments as? Map<*, *>))
                 "nativeState" -> result.success(KMNativePlayer.state())
-                "pauseNative" -> { KMNativePlayer.pause(); result.success(true) }
-                "resumeNative" -> { KMNativePlayer.resume(); result.success(true) }
+                "pauseNative" -> {
+                    KMNativePlayer.pause()
+                    KMPlaybackService.refresh(this)
+                    result.success(true)
+                }
+                "resumeNative" -> {
+                    KMNativePlayer.resume()
+                    KMPlaybackService.refresh(this)
+                    result.success(true)
+                }
                 "seekNative" -> { KMNativePlayer.seek(call.argument<Number>("positionMs")?.toLong() ?: 0L); result.success(true) }
-                "stopNative" -> { KMNativePlayer.stop(); result.success(true) }
+                "stopNative" -> {
+                    KMNativePlayer.stop()
+                    stopService(Intent(this, KMPlaybackService::class.java))
+                    result.success(true)
+                }
                 else -> result.notImplemented()
             }
         }
