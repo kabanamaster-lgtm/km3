@@ -6513,6 +6513,7 @@ Future<void> activateForTab() async {
       'tvi':'TVI', 'tvihd':'TVI', 'tviportugal':'TVI',
       'rtp3':'RTP Notícias', 'rtp3hd':'RTP Notícias',
       'rtpnoticias':'RTP Notícias', 'rtpnoticiashd':'RTP Notícias',
+      'rtpnoticiasrtp3':'RTP Notícias', 'rtp3rtpnoticias':'RTP Notícias',
       'sicnoticias':'SIC Notícias', 'sicnoticiashd':'SIC Notícias',
       'cnnportugal':'CNN Portugal', 'cnnportugalhd':'CNN Portugal', 'cnnpt':'CNN Portugal',
       'now':'NOW', 'nowhd':'NOW', 'nowcanal':'NOW',
@@ -7029,14 +7030,13 @@ Future<void> activateForTab() async {
 
 
   String _officialServiceUrl(_KMTvChannel channel) {
-    final name = channel.name.toLowerCase().trim();
-    if (name.contains('sic')) return 'https://opto.sic.pt/';
-    if (name.contains('tvi')) return 'https://tviplayer.iol.pt/';
-    if (name.contains('cmtv') || name.contains('cm tv')) return 'https://www.cm-tv.pt/';
-    if (name == 'now' || name.contains('now canal')) return 'https://www.nowcanal.pt/';
-    if (name.contains('rtp')) {
-      if (RegExp(r'rtp\\s*2').hasMatch(name)) return 'https://www.rtp.pt/play/direto/rtp2';
-      if (RegExp(r'rtp\\s*3').hasMatch(name)) return 'https://www.rtp.pt/play/direto/rtp3';
+    final name = _normaliseTvName(channel.name);
+    if (name.startsWith('sic')) return 'https://opto.sic.pt/';
+    if (name.startsWith('tvi') || name == 'vmais') return 'https://tviplayer.iol.pt/';
+    if (name == 'now') return 'https://www.nowcanal.pt/';
+    if (name.startsWith('rtp')) {
+      if (name == 'rtp2') return 'https://www.rtp.pt/play/direto/rtp2';
+      if (name == 'rtp3' || name == 'rtpnoticias') return 'https://www.rtp.pt/play/direto/rtp3';
       return 'https://www.rtp.pt/play/direto/rtp1';
     }
     return 'https://www.rtp.pt/play/';
