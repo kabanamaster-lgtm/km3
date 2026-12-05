@@ -6584,10 +6584,18 @@ Future<void> activateForTab() async {
       if (!mounted || _channels.isEmpty) return;
     }
     if (_selected >= 0 && _selected < _channels.length && _tvNativeReady) {
-      if (!_webChannelMode) {
+      var playing = true;
+      if (_webChannelMode) {
+        final state = await _webVideoCommand('state');
+        playing = state['playing'] == true;
+      } else {
         await _tvNativeChannel.invokeMethod('resumeNative');
       }
-      if (mounted) setState(() { _tvNativePlaying = true; _fullScreen = false; _controls = false; });
+      if (mounted) setState(() {
+        _tvNativePlaying = playing;
+        _fullScreen = false;
+        _controls = false;
+      });
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
       widget.onStateChanged?.call();
       return;
