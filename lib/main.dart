@@ -6242,6 +6242,7 @@ Future<void> activateForTab() async {
         const seen = new Set();
         const mediaElements = [];
         const actions = [];
+        const networkCandidates = [];
         while (roots.length) {
           const root = roots.shift();
           if (!root || seen.has(root)) continue;
@@ -6252,6 +6253,19 @@ Future<void> activateForTab() async {
             root.querySelectorAll('iframe').forEach(frame => {
               try { if (frame.contentDocument) roots.push(frame.contentDocument); } catch (_) {}
             });
+            // Alguns players HLS/DASH usam MediaSource e expõem apenas um
+            // URL blob: no video.currentSrc. Procuramos o manifesto pedido
+            // pelo próprio player, sem descodificar nem contornar DRM.
+            const win = root.defaultView || window;
+            try {
+              win.performance.getEntriesByType('resource').forEach(entry => {
+                const url = entry && entry.name ? String(entry.name) : '';
+                if (/^https?:\\/\\//i.test(url) &&
+                    /\\.(m3u8|mpd)(?:$|[?#])|\\.(mp4|webm)(?:$|[?#])/i.test(url)) {
+                  networkCandidates.push(url);
+                }
+              });
+            } catch (_) {}
           } catch (_) {}
         }
         mediaElements.sort((a, b) =>
@@ -6301,12 +6315,20 @@ Future<void> activateForTab() async {
         }
         const source = video.querySelector('source');
         const mediaCandidates = [video.currentSrc, video.src, source ? source.src : ''];
-        const streamUrl = mediaCandidates.find(url =>
-          typeof url === 'string' && /^https?:\\/\\//i.test(url)) || '';
+        const directUrl = mediaCandidates.find(url =>
+          typeof url === 'string' && /^https?:\\/\\//i.test(url) &&
+          !url.startsWith('blob:')) || '';
+        const manifestCandidates = [...new Set(networkCandidates)];
+        manifestCandidates.sort((a, b) => {
+          const score = url => /\\.m3u8(?:$|[?#])/i.test(url) ? 3 :
+            /\\.mpd(?:$|[?#])/i.test(url) ? 2 : 1;
+          return score(b) - score(a);
+        });
+        const streamUrl = directUrl || manifestCandidates[0] || '';
         return {found:true, playing:!video.paused && !video.ended,
           muted:video.muted, volume:video.volume,
           src:video.src || '', currentSrc:video.currentSrc || '',
-          streamUrl:streamUrl,
+          streamUrl:streamUrl, networkCandidates:manifestCandidates.slice(0, 12),
           sourceType:source ? (source.type || '') : '',
           videoWidth:video.videoWidth || 0, videoHeight:video.videoHeight || 0};
       })()
