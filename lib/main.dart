@@ -6402,6 +6402,7 @@ class _KMTvScreenState extends State<KMTvScreen> {
   bool _showGuide = false, _muted = false;
   bool _miniPlayerCollapsed = false;
   int _tvSection = 0;
+  int _tvCategory = 0; // 0 = generalistas, 1 = desporto
   String? _message;
   String _filter = '';
   Timer? _hideTimer;
@@ -6503,9 +6504,12 @@ Future<void> activateForTab() async {
 
   static const List<String> _tvChannelPriority = [
     'RTP 1', 'RTP 2', 'SIC', 'TVI', 'RTP Notícias', 'SIC Notícias',
-    'CNN Portugal', 'NOW', 'V+ TVI', 'TVI Ficção', 'TVI Reality',
+    'CNN Portugal', 'CMTV', 'NOW', 'V+ TVI', 'TVI Ficção', 'TVI Reality',
     'Porto Canal', 'RTP Memória', 'RTP Açores', 'RTP Madeira',
     'RTP África', 'RTP Internacional', 'TVI Internacional', 'ARTV',
+    'Sport TV 1', 'Sport TV 2', 'Sport TV 3', 'Sport TV 4', 'Sport TV 5',
+    'DAZN 1', 'DAZN 2', 'DAZN 3', 'DAZN 4', 'DAZN 5',
+    'Eurosport 1', 'Eurosport 2', 'Canal 11', 'A Bola TV',
   ];
 
   String _normaliseTvName(String value) => value.toLowerCase()
@@ -6526,6 +6530,21 @@ Future<void> activateForTab() async {
       'rtpnoticiasrtp3':'RTP Notícias', 'rtp3rtpnoticias':'RTP Notícias',
       'sicnoticias':'SIC Notícias', 'sicnoticiashd':'SIC Notícias',
       'cnnportugal':'CNN Portugal', 'cnnportugalhd':'CNN Portugal', 'cnnpt':'CNN Portugal',
+      'cmtv':'CMTV', 'cmtvhd':'CMTV',
+      'sporttv1':'Sport TV 1', 'sporttv1hd':'Sport TV 1',
+      'sporttv2':'Sport TV 2', 'sporttv2hd':'Sport TV 2',
+      'sporttv3':'Sport TV 3', 'sporttv3hd':'Sport TV 3',
+      'sporttv4':'Sport TV 4', 'sporttv4hd':'Sport TV 4',
+      'sporttv5':'Sport TV 5', 'sporttv5hd':'Sport TV 5',
+      'dazn1':'DAZN 1', 'dazn1hd':'DAZN 1',
+      'dazn2':'DAZN 2', 'dazn2hd':'DAZN 2',
+      'dazn3':'DAZN 3', 'dazn3hd':'DAZN 3',
+      'dazn4':'DAZN 4', 'dazn4hd':'DAZN 4',
+      'dazn5':'DAZN 5', 'dazn5hd':'DAZN 5',
+      'eurosport1':'Eurosport 1', 'eurosport1hd':'Eurosport 1',
+      'eurosport2':'Eurosport 2', 'eurosport2hd':'Eurosport 2',
+      'canal11':'Canal 11', 'canal11hd':'Canal 11',
+      'abolatv':'A Bola TV', 'abolatvhd':'A Bola TV',
       'now':'NOW', 'nowhd':'NOW', 'nowcanal':'NOW',
       'vmais':'V+ TVI', 'vtvi':'V+ TVI', 'maistvi':'V+ TVI',
       'tvificcao':'TVI Ficção', 'tvificcaohd':'TVI Ficção',
@@ -6548,6 +6567,12 @@ Future<void> activateForTab() async {
       if (qualityMatch != null) return qualityMatch;
     }
     return null;
+  }
+
+  bool _isSportsChannel(String name) {
+    final n = _normaliseTvName(name);
+    return n.startsWith('sporttv') || n.startsWith('dazn') ||
+        n.startsWith('eurosport') || n == 'canal11' || n == 'abolatv';
   }
 
   bool _isPortugueseTvChannel(String name, String group, String url, String tvgId) {
@@ -7117,8 +7142,10 @@ Future<void> activateForTab() async {
   }
 
   Widget _channelMenu(bool tv) {
-    final allMatching = _channels.where((c) =>
+    final searchMatching = _channels.where((c) =>
       '${c.name} ${c.group}'.toLowerCase().contains(_filter.toLowerCase())).toList();
+    final allMatching = searchMatching.where((c) =>
+      _tvCategory == 1 ? _isSportsChannel(c.name) : !_isSportsChannel(c.name)).toList();
     final shown = allMatching;
     final now = DateTime.now();
     Widget tab(String label, IconData icon, bool active, VoidCallback onTap) =>
@@ -7141,6 +7168,14 @@ Future<void> activateForTab() async {
               const SizedBox(width: 7),
               tab('Programação', Icons.calendar_month_rounded, _tvSection == 1,
                 () => setState(() { _tvSection = 1; _showGuide = true; })),
+              if (_tvSection == 0) ...[
+                const SizedBox(width: 14),
+                tab('Generalistas', Icons.tv_rounded, _tvCategory == 0,
+                  () => setState(() => _tvCategory = 0)),
+                const SizedBox(width: 7),
+                tab('Desporto', Icons.sports_soccer_rounded, _tvCategory == 1,
+                  () => setState(() => _tvCategory = 1)),
+              ],
 
               if (!_loading && _programmes.isNotEmpty) ...[
                 const SizedBox(width: 12),
