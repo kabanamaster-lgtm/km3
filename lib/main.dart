@@ -7079,7 +7079,6 @@ Future<void> activateForTab() async {
     final allMatching = searchMatching.where((c) =>
       _tvCategory == 1 ? _isSportsChannel(c.name) : !_isSportsChannel(c.name)).toList();
     final shown = allMatching;
-    final now = DateTime.now();
     Widget tab(String label, IconData icon, bool active, VoidCallback onTap) =>
       _TvPill(label: label, icon: icon, active: active, onTap: onTap);
 
@@ -7384,71 +7383,6 @@ Future<void> activateForTab() async {
           ]),
         ],
       ),
-    );
-  }
-
-  Widget _guideView(List<_KMTvChannel> shown, bool tv, DateTime now) {
-    if (_programmes.isEmpty) {
-      return Center(child: Text(
-        'A programação EPG não está disponível neste momento.\nPodes continuar a ver os canais.',
-        textAlign: TextAlign.center,
-        style: const TextStyle(color: Colors.white60, height: 1.5),
-      ));
-    }
-    return ListView.separated(
-      padding: EdgeInsets.fromLTRB(tv ? 30 : 4, 4, tv ? 30 : 4, 24),
-      itemCount: shown.length,
-      separatorBuilder: (_, __) => Divider(color: Colors.white.withOpacity(0.07), height: 1),
-      itemBuilder: (context, i) {
-        final channel = shown[i];
-        final current = _programme(channel);
-        final next = _programme(channel, next: true);
-        final progress = current == null ? 0.0 :
-          ((now.toUtc().difference(current.start).inSeconds /
-            current.stop.difference(current.start).inSeconds).clamp(0.0, 1.0));
-        return InkWell(
-          onTap: () => _playChannel(_channels.indexOf(channel), fullscreen: false),
-          borderRadius: BorderRadius.circular(15),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
-            child: Row(children: [
-              SizedBox(width: tv ? 112 : 76, height: 48,
-                child: channel.logo.isNotEmpty
-                  ? CachedNetworkImage(imageUrl: channel.logo, fit: BoxFit.contain,
-                      errorWidget: (_, __, ___) => const Icon(Icons.live_tv_rounded, color: Colors.white54))
-                  : const Icon(Icons.live_tv_rounded, color: Colors.white54)),
-              const SizedBox(width: 12),
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(channel.name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
-                const SizedBox(height: 5),
-                if (current != null) ...[
-                  Row(children: [
-                    const Text('AGORA', style: TextStyle(color: kBluePrimary, fontSize: 9, fontWeight: FontWeight.w900)),
-                    const SizedBox(width: 7),
-                    Expanded(child: Text(current.title, maxLines: 1, overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: Colors.white, fontSize: 12))),
-                    Text('${TimeOfDay.fromDateTime(current.start.toLocal()).format(context)}',
-                      style: const TextStyle(color: Colors.white38, fontSize: 10)),
-                  ]),
-                  const SizedBox(height: 6),
-                  ClipRRect(borderRadius: BorderRadius.circular(5),
-                    child: LinearProgressIndicator(value: progress, minHeight: 3,
-                      backgroundColor: Colors.white12, valueColor: const AlwaysStoppedAnimation(kBluePrimary))),
-                ] else
-                  const Text('Sem informação do programa atual', style: TextStyle(color: Colors.white38, fontSize: 10)),
-                if (next != null) Padding(
-                  padding: const EdgeInsets.only(top: 5),
-                  child: Text('A seguir · ${TimeOfDay.fromDateTime(next.start.toLocal()).format(context)}  ${next.title}',
-                    maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white54, fontSize: 10)),
-                ),
-              ])),
-              const SizedBox(width: 8),
-              const Icon(Icons.play_circle_outline_rounded, color: Colors.white70, size: 25),
-            ]),
-          ),
-        );
-      },
     );
   }
 
