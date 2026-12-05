@@ -5191,6 +5191,23 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
         ),
       ),
       child: Stack(children: [
+        // A capa original do single fica desfocada e discreta por trás das
+        // letras, sem competir com a leitura do texto sincronizado.
+        Positioned.fill(
+          child: IgnorePointer(
+            child: Opacity(
+              opacity: 0.18,
+              child: ImageFiltered(
+                imageFilter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+                child: CachedNetworkImage(
+                  imageUrl: t.coverUrl,
+                  fit: BoxFit.cover,
+                  errorWidget: (_, __, ___) => const SizedBox.expand(),
+                ),
+              ),
+            ),
+          ),
+        ),
         Positioned(
           top: -90, right: -70,
           child: IgnorePointer(child: Container(
