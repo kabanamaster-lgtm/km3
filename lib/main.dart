@@ -920,6 +920,7 @@ class _HomeScreenState extends State<HomeScreen>
   Future<void> _loadAll({bool showSpin = false}) async {
     if (showSpin && mounted) setState(() => _loading = true);
     unawaited(_loadShorts());
+    unawaited(_fetchHome());
     try {
       // Pedidos independentes em paralelo: reduzir o tempo do primeiro arranque.
       await Future.wait([
@@ -994,7 +995,7 @@ class _HomeScreenState extends State<HomeScreen>
             ],
           );
         }),
-        _searchYtMusicTracks('new releases music videos official 2026', limit: 18),
+        _searchYtMusicTracks('new releases music videos official ${DateTime.now().year}', limit: 18),
         _searchYtMusicCollections(
           'top US albums United States', KMCollectionType.album, limit: 12),
       ]);
@@ -4865,6 +4866,8 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
         _portugalAlbums.isNotEmpty || _worldAlbums.isNotEmpty ||
         _portugalPlaylists.isNotEmpty || _worldPlaylists.isNotEmpty ||
         _newReleaseAlbums.isNotEmpty || _editorialPlaylists.isNotEmpty ||
+        _homeBlocks.any((b) => b.tracks.isNotEmpty) ||
+        _newReleaseVideos.isNotEmpty || _homeAlbums.isNotEmpty ||
         _explorePlaylistSections.any((s) => s.collections.isNotEmpty);
     Widget trackRow(String title, List<KMTrack> tracks, String queue) =>
         _carouselTracks(title: title, tracks: tracks, tv: tv, queueTitle: queue);
@@ -4941,6 +4944,19 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
         if (_editorialPlaylists.isNotEmpty) ...[
           const SizedBox(height: 27),
           collectionRow('Viral · Novidades · Top Hits', _editorialPlaylists),
+        ],
+        if (_newReleaseVideos.isNotEmpty) ...[
+          const SizedBox(height: 27),
+          trackRow('Novos videoclipes', _newReleaseVideos, 'Novos videoclipes · YouTube Music'),
+        ],
+        for (final mix in _homeBlocks)
+          if (mix.tracks.isNotEmpty) ...[
+            const SizedBox(height: 27),
+            trackRow(mix.name, mix.tracks, mix.name),
+          ],
+        if (_homeAlbums.isNotEmpty) ...[
+          const SizedBox(height: 27),
+          collectionRow('Álbuns em destaque · Global', _homeAlbums, albums: true),
         ],
         if (_newReleaseAlbums.isNotEmpty) ...[
           const SizedBox(height: 27),
