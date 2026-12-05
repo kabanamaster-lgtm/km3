@@ -7033,7 +7033,7 @@ Future<void> activateForTab() async {
     if (name == 'tvi' || name == 'vmais' || name == 'tvificcao' ||
         name == 'tvireality' || name == 'tviinternacional') return 'https://tviplayer.iol.pt/direto';
     if (name == 'now') return 'https://www.nowcanal.pt/';
-    if (name == 'cmtv') return 'https://oca-multimedia-tvemdireto.blogspot.com/p/cmtv.html';
+    // CMTV já tem HLS direto na configuração do canal; não abrir a página HTML.
     if (name == 'traceurban') return 'https://oca-multimedia-tvemdireto.blogspot.com/p/trace-urban.html';
     if (name.startsWith('sporttv')) return 'https://www.sporttv.pt/';
     if (name.startsWith('dazn')) return 'https://www.dazn.com/pt-PT/home';
