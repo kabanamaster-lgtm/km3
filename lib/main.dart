@@ -6796,6 +6796,9 @@ Future<void> activateForTab() async {
           }
           return {found:false, playing:false, clicked:false};
         }
+        try {
+          Array.from(video.textTracks || []).forEach(track => { track.mode = 'disabled'; });
+        } catch (_) {}
         if (command === 'toggle') {
           if (video.paused || video.ended) {
             video.muted = false;
