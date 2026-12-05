@@ -6408,21 +6408,7 @@ class _KMTvScreenState extends State<KMTvScreen> {
     if (_fullScreen) await _returnToChannels();
   }
 
-    int _preferredChannelIndex() {
-    String normalise(String value) =>
-        value.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
-    final cnn = _channels.indexWhere((channel) {
-      final name = normalise(channel.name);
-      return name == 'cnnportugal' || name.startsWith('cnnportugal') ||
-          name == 'cnnpt' || name.startsWith('cnnpt');
-    });
-    if (cnn >= 0) return cnn;
-    final tvi = _channels.indexWhere((channel) {
-      final name = normalise(channel.name);
-      return name == 'tvi' || name.startsWith('tvi');
-    });
-    return tvi >= 0 ? tvi : 0;
-  }
+    int _preferredChannelIndex() => _channels.isEmpty ? -1 : 0;
 
 Future<void> activateForTab() async {
     if (_channels.isEmpty) {
@@ -6496,55 +6482,59 @@ Future<void> activateForTab() async {
   void dispose() { _hideTimer?.cancel(); _epgRefreshTimer?.cancel(); _player?.dispose(); _client.close(); _search.dispose(); _tvPlayFocus.dispose(); super.dispose(); }
   String _decode(String s) => s.replaceAll('&amp;', '&').replaceAll('&quot;', '"').replaceAll('&apos;', "'").trim();
 
-  // Só canais nacionais portugueses; exclui rádios, áudio e canais estrangeiros.
-  bool _isPortugueseTvChannel(String name, String group, String url, String tvgId) {
-    final n = name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
-    // Apenas TVI, CNN Portugal e restantes canais da família TVI.
-    return n.startsWith('tvi') || n.startsWith('cnnportugal') || n == 'cnnpt';
+  static const List<String> _tvChannelPriority = [
+    'RTP 1', 'RTP 2', 'SIC', 'TVI', 'RTP Notícias', 'SIC Notícias',
+    'CNN Portugal', 'NOW', 'V+ TVI', 'TVI Ficção', 'TVI Reality',
+    'Porto Canal', 'RTP Memória', 'RTP Açores', 'RTP Madeira',
+    'RTP África', 'RTP Internacional', 'TVI Internacional', 'ARTV',
+  ];
+
+  String _normaliseTvName(String value) => value.toLowerCase()
+      .replaceAll('ç', 'c').replaceAll('á', 'a').replaceAll('à', 'a')
+      .replaceAll('ã', 'a').replaceAll('é', 'e').replaceAll('ê', 'e')
+      .replaceAll('í', 'i').replaceAll('ó', 'o').replaceAll('ô', 'o')
+      .replaceAll('õ', 'o').replaceAll('ú', 'u')
+      .replaceAll(RegExp(r'[^a-z0-9]'), '');
+
+  String? _canonicalTvChannel(String name, String tvgId) {
+    const aliases = <String, String>{
+      'rtp1':'RTP 1', 'rtp1hd':'RTP 1', 'rtp1pt':'RTP 1',
+      'rtp2':'RTP 2', 'rtp2hd':'RTP 2', 'rtp2pt':'RTP 2',
+      'sic':'SIC', 'sichd':'SIC', 'sicpt':'SIC',
+      'tvi':'TVI', 'tvihd':'TVI', 'tviportugal':'TVI',
+      'rtp3':'RTP Notícias', 'rtp3hd':'RTP Notícias',
+      'rtpnoticias':'RTP Notícias', 'rtpnoticiashd':'RTP Notícias',
+      'sicnoticias':'SIC Notícias', 'sicnoticiashd':'SIC Notícias',
+      'cnnportugal':'CNN Portugal', 'cnnportugalhd':'CNN Portugal', 'cnnpt':'CNN Portugal',
+      'now':'NOW', 'nowhd':'NOW', 'nowcanal':'NOW',
+      'vmais':'V+ TVI', 'vtvi':'V+ TVI', 'maistvi':'V+ TVI',
+      'tvificcao':'TVI Ficção', 'tvificcaohd':'TVI Ficção',
+      'tvireality':'TVI Reality', 'tvirealityhd':'TVI Reality',
+      'portocanal':'Porto Canal', 'portocanalhd':'Porto Canal',
+      'rtpmemoria':'RTP Memória', 'rtpmemoriahd':'RTP Memória',
+      'rtpacores':'RTP Açores', 'rtpacoreshd':'RTP Açores',
+      'rtpmadeira':'RTP Madeira', 'rtpmadeirahd':'RTP Madeira',
+      'rtpafrica':'RTP África', 'rtpafricahd':'RTP África',
+      'rtpinternacional':'RTP Internacional', 'rtpinternacionalhd':'RTP Internacional',
+      'tviinternacional':'TVI Internacional', 'tviinternacionalhd':'TVI Internacional',
+      'artv':'ARTV', 'artvhd':'ARTV',
+    };
+    for (final raw in [name, tvgId]) {
+      final key = _normaliseTvName(raw);
+      final direct = aliases[key];
+      if (direct != null) return direct;
+      final withoutQuality = key.replaceFirst(RegExp(r'(hd|fhd|uhd|4k|sd)$'), '');
+      final qualityMatch = aliases[withoutQuality];
+      if (qualityMatch != null) return qualityMatch;
+    }
+    return null;
   }
 
-
-  Future<bool> _isPlayableStream(_KMTvChannel channel) async {
-    try {
-      final request = http.Request('GET', Uri.parse(channel.url))
-        ..headers.addAll({
-          'Range': 'bytes=0-2047',
-          'Accept': '*/*',
-          'User-Agent': 'KM-TV/1.0',
-        });
-      final response = await _client.send(request).timeout(const Duration(seconds: 7));
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        await response.stream.listen((_) {}).cancel();
-        return false;
-      }
-      final contentType = (response.headers['content-type'] ?? '').toLowerCase();
-      if (contentType.contains('text/html') ||
-          contentType.contains('application/json')) {
-        await response.stream.listen((_) {}).cancel();
-        return false;
-      }
-      final bytes = <int>[];
-      await for (final chunk in response.stream) {
-        bytes.addAll(chunk);
-        if (bytes.length >= 512) break;
-      }
-      if (bytes.isEmpty) return false;
-      final sample = latin1.decode(bytes.take(512).toList(), allowInvalid: true)
-        .trimLeft()
-        .toLowerCase();
-      if (sample.startsWith('<!doctype html') ||
-          sample.startsWith('<html') ||
-          sample.startsWith('<head')) return false;
-      final isHls = sample.startsWith('#extm3u') ||
-          contentType.contains('mpegurl') ||
-          contentType.contains('vnd.apple');
-      final isVideo = contentType.startsWith('video/') ||
-          contentType.contains('octet-stream') ||
-          contentType.contains('mp2t');
-      return isHls || isVideo;
-    } catch (_) {
-      return false;
-    }
+  bool _isPortugueseTvChannel(String name, String group, String url, String tvgId) {
+    final n = _normaliseTvName(name);
+    final g = _normaliseTvName(group);
+    if (RegExp(r'radio|beach|cam|webcam|test|teste|adult|xxx').hasMatch('$n$g')) return false;
+    return _canonicalTvChannel(name, tvgId) != null;
   }
 
   Future<void> _loadChannels() async {
@@ -6566,47 +6556,31 @@ Future<void> activateForTab() async {
           name = line.contains(',') ? _decode(line.substring(line.lastIndexOf(',') + 1)) : 'Canal';
         } else if (line.isNotEmpty && !line.startsWith('#') && name != null) {
           final uri = Uri.tryParse(line);
+          final canonical = _canonicalTvChannel(name!, id ?? '');
           if (uri != null && (uri.scheme == 'http' || uri.scheme == 'https') &&
+              canonical != null &&
               _isPortugueseTvChannel(name!, group ?? '', line, id ?? '')) {
-            channels.add(_KMTvChannel(name: name!, url: line, id: id ?? '', logo: logo ?? '', group: group ?? 'Portugal'));
+            channels.add(_KMTvChannel(name: canonical, url: line, id: id ?? '', logo: logo ?? '', group: group ?? 'Portugal'));
           }
           name = null; id = null; logo = null; group = null;
         }
       }
-      // Prioridade editorial: primeiro o grupo TVI, depois RTP.
-      // CNN Portugal só entra se a própria fonte M3U fornecer
-      // uma transmissão que passe a validação técnica abaixo.
-      int priority(_KMTvChannel channel) {
-        final n = channel.name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
-        if (n == 'tvi' || n == 'tvihd') return 0;
-        if (n.startsWith('cnnportugal') || n == 'cnnpt') return 1;
-        return 2;
-      }
-
+      // HLS/DASH podem rejeitar pedidos Range ou usar content-types genéricos.
+      // Não testar os URLs antes da reprodução: o player negocia o formato real.
+      final rank = {for (var i = 0; i < _tvChannelPriority.length; i++)
+        _normaliseTvName(_tvChannelPriority[i]): i};
       channels.sort((a, b) {
-        final p = priority(a).compareTo(priority(b));
-        return p != 0 ? p : a.name.toLowerCase().compareTo(b.name.toLowerCase());
+        final ar = rank[_normaliseTvName(a.name)] ?? 999;
+        final br = rank[_normaliseTvName(b.name)] ?? 999;
+        return ar.compareTo(br);
       });
-
-      // Não mostrar entradas que sejam páginas web, streams mortos ou respostas
-      // HTML de portais. Testar um pequeno intervalo do stream antes de o listar.
-      final candidates = channels.take(80).toList();
-      final playableChannels = <_KMTvChannel>[];
-      // Validar em lotes até obter o máximo de 35 canais apresentados.
-      // Evita testar dezenas de streams desnecessários e acelera o arranque.
-      for (var start = 0;
-          start < candidates.length && playableChannels.length < 35;
-          start += 10) {
-        final batch = candidates.skip(start).take(10).toList();
-        final checks = await Future.wait(batch.map(_isPlayableStream));
-        for (var i = 0; i < batch.length; i++) {
-          if (checks[i]) playableChannels.add(batch[i]);
-        }
+      final deduplicated = <String, _KMTvChannel>{};
+      for (final channel in channels) {
+        deduplicated.putIfAbsent(_normaliseTvName(channel.name), () => channel);
       }
       channels
         ..clear()
-        ..addAll(playableChannels);
-      if (channels.length > 35) channels.removeRange(35, channels.length);
+        ..addAll(deduplicated.values);
       if (!mounted) return;
       setState(() {
         _channels..clear()..addAll(channels);
