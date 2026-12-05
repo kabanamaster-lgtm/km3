@@ -6977,6 +6977,8 @@ Future<void> activateForTab() async {
       final mime = lower.contains('.mpd') ? 'application/dash+xml'
           : lower.contains('.m3u8') ? 'application/x-mpegURL'
           : lower.contains('.ts') ? 'video/mp2t'
+          : lower.contains('.mp4') ? 'video/mp4'
+          : lower.contains('.webm') ? 'video/webm'
           : 'application/x-mpegURL';
       final headers = <String, String>{
         'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
