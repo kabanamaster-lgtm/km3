@@ -6292,8 +6292,12 @@ Future<void> activateForTab() async {
         } else if (command === 'state') {
           // Read the real HTML5 playback state after asynchronous play().
         }
+        const source = video.querySelector('source');
         return {found:true, playing:!video.paused && !video.ended,
-          muted:video.muted, volume:video.volume};
+          muted:video.muted, volume:video.volume,
+          src:video.src || '', currentSrc:video.currentSrc || '',
+          sourceType:source ? (source.type || '') : '',
+          videoWidth:video.videoWidth || 0, videoHeight:video.videoHeight || 0};
       })()
     ''';
     try {
@@ -6746,6 +6750,74 @@ Future<void> activateForTab() async {
     });
   }
 
+  Future<bool> _tryPlayExtractedWebStream(
+    String sourceUrl, String pageUrl, int channelIndex,
+  ) async {
+    final uri = Uri.tryParse(sourceUrl);
+    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) return false;
+    final path = uri.path.toLowerCase();
+    final mime = path.endsWith('.m3u8') ? 'application/x-mpegURL'
+        : path.endsWith('.mpd') ? 'application/dash+xml'
+        : path.endsWith('.mp4') ? 'video/mp4'
+        : path.endsWith('.webm') ? 'video/webm'
+        : '';
+    if (mime.isEmpty) return false;
+
+    final page = Uri.tryParse(pageUrl);
+    final headers = <String, String>{
+      'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
+      'Accept': '*/*',
+      'Referer': pageUrl,
+      if (page != null) 'Origin': page.origin,
+    };
+    try {
+      await _tvNativeChannel.invokeMethod('playNative', {
+        'videoUrl': sourceUrl,
+        'videoMimeType': mime,
+        'headers': headers,
+        'playWhenReady': true,
+        'startMediaService': false,
+      }).timeout(const Duration(seconds: 12));
+      _startTvNativePolling();
+      var ready = false;
+      for (var attempt = 0; attempt < 35 && mounted && _selected == channelIndex; attempt++) {
+        await Future<void>.delayed(const Duration(milliseconds: 350));
+        final state = await _tvNativeChannel.invokeMapMethod<String, dynamic>('nativeState');
+        if (state?['ready'] == true) { ready = true; break; }
+        final error = (state?['error'] ?? '').toString();
+        if (error.isNotEmpty) throw StateError(error);
+      }
+      if (!ready || !mounted || _selected != channelIndex) {
+        throw TimeoutException('O stream extraído não ficou pronto.');
+      }
+      await _tvNativeChannel.invokeMethod('setVolumeNative', {
+        'volume': _muted ? 0.0 : 1.0,
+      });
+      final web = _webChannelController;
+      if (web != null) {
+        await _webVideoCommand('pause', target: web);
+        try { await web.loadRequest(Uri.parse('about:blank')); } catch (_) {}
+      }
+      if (!mounted || _selected != channelIndex) return false;
+      setState(() {
+        _webChannelController = null;
+        _webChannelMode = false;
+        _tvNativeReady = true;
+        _tvNativePlaying = true;
+        _tvNativeBuffering = false;
+        _starting = false;
+        _controls = true;
+        _message = null;
+      });
+      widget.onStateChanged?.call();
+      _revealControls(focusPlay: true);
+      return true;
+    } catch (_) {
+      await _tvNativeChannel.invokeMethod('stopNative').catchError((_) {});
+      return false;
+    }
+  }
+
   Future<void> _playChannel(int index, {bool fullscreen = true, bool fallback = false}) async {
     if (index < 0 || index >= _channels.length) return;
     final channel = _channels[index];
@@ -6790,6 +6862,12 @@ Future<void> activateForTab() async {
         final webState = playResult['found'] == true
             ? await _webVideoCommand('state', target: controller)
             : playResult;
+        if (!mounted || _selected != index) return;
+        final extractedSource = (webState['currentSrc'] ?? webState['src'] ?? '').toString();
+        if (extractedSource.isNotEmpty &&
+            await _tryPlayExtractedWebStream(extractedSource, officialUrl, index)) {
+          return;
+        }
         if (!mounted || _selected != index) return;
         setState(() {
           _tvNativeReady = true;
@@ -6876,7 +6954,6 @@ Future<void> activateForTab() async {
     if (name == 'tvi' || name == 'vmais' || name == 'tvificcao' ||
         name == 'tvireality' || name == 'tviinternacional') return 'https://tviplayer.iol.pt/direto';
     if (name == 'now') return 'https://www.nowcanal.pt/';
-    if (name == 'cnnportugal') return 'https://cnnportugal.iol.pt/';
     if (name == 'cmtv') return 'https://oca-multimedia-tvemdireto.blogspot.com/p/cmtv.html';
     if (name == 'traceurban') return 'https://oca-multimedia-tvemdireto.blogspot.com/p/trace-urban.html';
     if (name.startsWith('sporttv')) return 'https://www.sporttv.pt/';
