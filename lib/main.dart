@@ -7303,9 +7303,11 @@ Future<void> activateForTab() async {
           _tvNativeBuffering = false;
           _starting = false;
           _controls = true;
-          _message = webState['found'] == true
-              ? null
-              : 'Página do serviço aberta. O leitor não ficou acessível aos controlos KM; se necessário, inicia a emissão no próprio site.';
+          _message = webState['found'] != true
+              ? 'Página do serviço aberta. O leitor não ficou acessível aos controlos KM; se necessário, inicia a emissão no próprio site.'
+              : webState['playing'] == true
+                  ? null
+                  : 'Leitor encontrado, mas o serviço não autorizou o arranque automático. Inicia a emissão no botão do próprio leitor.';
         });
         widget.onStateChanged?.call();
         _revealControls(focusPlay: true);
