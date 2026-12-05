@@ -5,6 +5,7 @@ import android.view.View
 import android.widget.FrameLayout
 import com.google.android.exoplayer2.C
 import com.google.android.exoplayer2.ExoPlayer
+import com.google.android.exoplayer2.DefaultLoadControl
 import com.google.android.exoplayer2.MediaItem
 import com.google.android.exoplayer2.Player
 import com.google.android.exoplayer2.PlaybackException
@@ -32,7 +33,16 @@ internal object KMNativePlayer {
             .setConnectTimeoutMs(12000).setReadTimeoutMs(20000).setAllowCrossProtocolRedirects(true)
             .setDefaultRequestProperties(mapOf("Referer" to "https://www.youtube.com/", "Origin" to "https://www.youtube.com"))
         val factory = DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx.applicationContext, http))
-        val p = ExoPlayer.Builder(ctx.applicationContext).setMediaSourceFactory(factory).build()
+        // Audio-first tuning: begin promptly, then keep a healthy reserve to
+        // reduce repeated rebuffering on variable Wi-Fi connections.
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(15_000, 60_000, 1_000, 2_500)
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
+        val p = ExoPlayer.Builder(ctx.applicationContext)
+            .setLoadControl(loadControl)
+            .setMediaSourceFactory(factory)
+            .build()
         p.repeatMode = Player.REPEAT_MODE_OFF
         p.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
