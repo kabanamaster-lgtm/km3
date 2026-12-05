@@ -674,6 +674,7 @@ class _HomeScreenState extends State<HomeScreen>
   List<KMCollectionItem> _portugalPlaylists = [];
   List<KMCollectionItem> _worldPlaylists = [];
   List<KMCollectionItem> _newReleaseAlbums = [];
+  List<KMCollectionItem> _editorialPlaylists = [];
   List<KMCollectionItem> _featuredPlaylists = [];
   List<KMCollectionItem> _featuredArtists = [];
   List<KMCollectionItem> _featuredAlbums = [];
@@ -892,6 +893,8 @@ class _HomeScreenState extends State<HomeScreen>
         _worldPlaylists = ((s['worldPlaylists'] as List?) ?? [])
             .whereType<Map>().map((e) => KMCollectionItem.fromJson(e)).toList();
         _newReleaseAlbums = ((s['newReleaseAlbums'] as List?) ?? [])
+            .whereType<Map>().map((e) => KMCollectionItem.fromJson(e)).toList();
+        _editorialPlaylists = ((s['editorialPlaylists'] as List?) ?? [])
             .whereType<Map>().map((e) => KMCollectionItem.fromJson(e)).toList();
         _blocks = ((s['blocks'] as List?) ?? [])
             .whereType<Map>()
@@ -1499,6 +1502,15 @@ class _HomeScreenState extends State<HomeScreen>
         (responses[7]?['data'] as List?) ?? const [], KMCollectionType.playlist);
       final releases = _mapDeezerCollections(
         (responses[8]?['data'] as List?) ?? const [], KMCollectionType.album);
+      final editorialResults = await Future.wait([
+        _searchDeezerPlaylists('New Music Friday', limit: 8),
+        _searchDeezerPlaylists('Viral 50', limit: 8),
+        _searchDeezerPlaylists("Today's Top Hits", limit: 8),
+        _searchDeezerPlaylists('Top 50 Portugal', limit: 8),
+      ]);
+      final editorialSeen = <String>{};
+      final editorial = editorialResults.expand((items) => items)
+          .where((item) => editorialSeen.add(item.id)).toList();
       if (mounted) {
         setState(() {
           if (ptTracks.isNotEmpty) _portugalTracks = ptTracks;
@@ -1510,6 +1522,7 @@ class _HomeScreenState extends State<HomeScreen>
           if (worldArtists.isNotEmpty) _worldArtists = worldArtists;
           if (worldPlaylists.isNotEmpty) _worldPlaylists = worldPlaylists;
           if (releases.isNotEmpty) _newReleaseAlbums = releases;
+          if (editorial.isNotEmpty) _editorialPlaylists = editorial;
           // Mantém aliases usados por outras partes da app.
           if (worldTracks.isNotEmpty) _trendingTracks = worldTracks;
           if (worldAlbums.isNotEmpty) _featuredAlbums = worldAlbums;
@@ -1549,6 +1562,7 @@ class _HomeScreenState extends State<HomeScreen>
         'portugalPlaylists': _portugalPlaylists.map((e) => e.toJson()).toList(),
         'worldPlaylists': _worldPlaylists.map((e) => e.toJson()).toList(),
         'newReleaseAlbums': _newReleaseAlbums.map((e) => e.toJson()).toList(),
+        'editorialPlaylists': _editorialPlaylists.map((e) => e.toJson()).toList(),
         'blocks': _blocks.map((e) => e.toJson()).toList(),
         'homeBlocks': _homeBlocks.map((e) => e.toJson()).toList(),
         'homeAlbums': _homeAlbums.map((e) => e.toJson()).toList(),
@@ -4805,7 +4819,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
         _portugalArtists.isNotEmpty || _worldArtists.isNotEmpty ||
         _portugalAlbums.isNotEmpty || _worldAlbums.isNotEmpty ||
         _portugalPlaylists.isNotEmpty || _worldPlaylists.isNotEmpty ||
-        _newReleaseAlbums.isNotEmpty ||
+        _newReleaseAlbums.isNotEmpty || _editorialPlaylists.isNotEmpty ||
         _explorePlaylistSections.any((s) => s.collections.isNotEmpty);
     Widget trackRow(String title, List<KMTrack> tracks, String queue) =>
         _carouselTracks(title: title, tracks: tracks, tv: tv, queueTitle: queue);
@@ -4878,6 +4892,10 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
         if (_worldPlaylists.isNotEmpty) ...[
           const SizedBox(height: 27),
           collectionRow('Playlists em destaque · Mundo', _worldPlaylists),
+        ],
+        if (_editorialPlaylists.isNotEmpty) ...[
+          const SizedBox(height: 27),
+          collectionRow('Viral · Novidades · Top Hits', _editorialPlaylists),
         ],
         if (_newReleaseAlbums.isNotEmpty) ...[
           const SizedBox(height: 27),
