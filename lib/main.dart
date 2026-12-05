@@ -3107,6 +3107,18 @@ class _HomeScreenState extends State<HomeScreen>
       audioMimeType = '';
     }
 
+    // Prepare the independent youtube_explode fallback while NewPipe resolves
+    // its fresh URL, instead of making the two extraction stages sequential.
+    final fallbackManifestFuture = () async {
+      try {
+        return await _yt.videos.streamsClient
+            .getManifest(videoId)
+            .timeout(const Duration(seconds: 12));
+      } catch (_) {
+        return null;
+      }
+    }();
+
     if (!audioUrl.startsWith('http')) {
       try {
         final streams = await _newPipeChannel.invokeMapMethod<String, dynamic>(
@@ -3132,10 +3144,8 @@ class _HomeScreenState extends State<HomeScreen>
     }
 
     // Independent fallback: try a stable high-quality audio-only stream.
-    try {
-      final manifest = await _yt.videos.streamsClient
-          .getManifest(videoId)
-          .timeout(const Duration(seconds: 12));
+    final manifest = await fallbackManifestFuture;
+    if (manifest != null) {
       final sorted = manifest.audioOnly.toList()
         ..sort((a, b) => b.bitrate.bitsPerSecond.compareTo(a.bitrate.bitsPerSecond));
       final stableQuality = sorted.where((stream) =>
@@ -3153,7 +3163,7 @@ class _HomeScreenState extends State<HomeScreen>
         }
         try { await _newPipeChannel.invokeMethod('stopNative'); } catch (_) {}
       }
-    } catch (_) {}
+    }
 
     return false;
   }
