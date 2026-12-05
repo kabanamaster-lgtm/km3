@@ -3061,9 +3061,27 @@ class _HomeScreenState extends State<HomeScreen>
       currentState = await _newPipeChannel.invokeMapMethod<String, dynamic>('nativeState');
     } catch (_) {}
     if (!mounted || seq != _playSeq) return;
-    final resumeAt = (currentState?['positionMs'] as num?)?.toInt() ??
+    var resumeAt = (currentState?['positionMs'] as num?)?.toInt() ??
         _nativePositionMs.round();
-    final wasPlaying = (currentState?['playing'] as bool?) ?? _nativePlaying;
+    var wasPlaying = (currentState?['playing'] as bool?) ?? _nativePlaying;
+
+    Future<void> refreshAudioPlaybackState() async {
+      try {
+        final latest = await _newPipeChannel.invokeMapMethod<String, dynamic>('nativeState');
+        final position = (latest?['positionMs'] as num?)?.toInt();
+        if (position != null) resumeAt = position;
+        final playing = latest?['playing'];
+        if (playing is bool) wasPlaying = playing;
+      } catch (_) {}
+    }
+
+    Future<void> refreshPositionOnly() async {
+      try {
+        final latest = await _newPipeChannel.invokeMapMethod<String, dynamic>('nativeState');
+        final position = (latest?['positionMs'] as num?)?.toInt();
+        if (position != null && position > 0) resumeAt = position;
+      } catch (_) {}
+    }
 
     if (_musicVideoMode) {
       final audio = _currentAudioStream;
@@ -3093,6 +3111,7 @@ class _HomeScreenState extends State<HomeScreen>
 
     Future<void> restoreAudio() async {
       if (!nativePlaybackReplaced) return;
+      await refreshPositionOnly();
       final audio = _currentAudioStream;
       if (audio == null) return;
       try {
@@ -3159,6 +3178,9 @@ class _HomeScreenState extends State<HomeScreen>
           ).timeout(const Duration(seconds: 18));
         } catch (_) {}
         final officialUrl = (officialStreams?['videoUrl'] ?? '').toString().trim();
+        if (officialUrl.startsWith('http')) {
+          await refreshAudioPlaybackState();
+        }
         if (officialUrl.startsWith('http') &&
             await startVideo(Map<String, dynamic>.from(officialStreams!))) {
           return;
@@ -3179,6 +3201,9 @@ class _HomeScreenState extends State<HomeScreen>
             {'videoId': fallbackId, 'maxHeight': 2160},
           ).timeout(const Duration(seconds: 18));
           final fallbackUrl = (fallbackStreams?['videoUrl'] ?? '').toString().trim();
+          if (fallbackUrl.startsWith('http')) {
+            await refreshAudioPlaybackState();
+          }
           if (fallbackUrl.startsWith('http') &&
               await startVideo(Map<String, dynamic>.from(fallbackStreams!))) {
             return;
