@@ -6297,9 +6297,13 @@ Future<void> activateForTab() async {
           // Read the real HTML5 playback state after asynchronous play().
         }
         const source = video.querySelector('source');
+        const mediaCandidates = [video.currentSrc, video.src, source ? source.src : ''];
+        const streamUrl = mediaCandidates.find(url =>
+          typeof url === 'string' && /^https?:\\/\\//i.test(url)) || '';
         return {found:true, playing:!video.paused && !video.ended,
           muted:video.muted, volume:video.volume,
           src:video.src || '', currentSrc:video.currentSrc || '',
+          streamUrl:streamUrl,
           sourceType:source ? (source.type || '') : '',
           videoWidth:video.videoWidth || 0, videoHeight:video.videoHeight || 0};
       })()
@@ -6878,7 +6882,7 @@ Future<void> activateForTab() async {
           }
         }
         if (!mounted || _selected != index) return;
-        final extractedSource = (webState['currentSrc'] ?? webState['src'] ?? '').toString();
+        final extractedSource = (webState['streamUrl'] ?? webState['currentSrc'] ?? webState['src'] ?? '').toString();
         if (extractedSource.isNotEmpty &&
             await _tryPlayExtractedWebStream(extractedSource, officialUrl, index)) {
           return;
