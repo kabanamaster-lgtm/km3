@@ -78,11 +78,22 @@ internal object KMNativePlayer {
         v.player = null
     }
 
-    private fun mediaFactory(ctx: Context): DefaultMediaSourceFactory {
+    private fun mediaFactory(
+        ctx: Context,
+        requestHeaders: Map<*, *>? = null
+    ): DefaultMediaSourceFactory {
+        val headers = linkedMapOf(
+            "User-Agent" to "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
+            "Accept" to "*/*"
+        )
+        requestHeaders?.forEach { (key, value) ->
+            if (key != null && value != null) headers[key.toString()] = value.toString()
+        }
         val http = DefaultHttpDataSource.Factory()
-            .setUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36")
-            .setConnectTimeoutMs(12000).setReadTimeoutMs(20000).setAllowCrossProtocolRedirects(true)
-            .setDefaultRequestProperties(mapOf("Referer" to "https://www.youtube.com/", "Origin" to "https://www.youtube.com"))
+            .setConnectTimeoutMs(15000)
+            .setReadTimeoutMs(30000)
+            .setAllowCrossProtocolRedirects(true)
+            .setDefaultRequestProperties(headers)
         return DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx.applicationContext, http))
     }
 
@@ -115,9 +126,26 @@ internal object KMNativePlayer {
         val audioUrl = args["audioUrl"]?.toString().orEmpty()
         require(videoUrl.startsWith("http")) { "URL de vídeo inválido." }
         val p = getOrCreate(ctx)
-        val factory = mediaFactory(ctx)
+        val factory = mediaFactory(ctx, args["headers"] as? Map<*, *>)
         val videoBuilder = MediaItem.Builder().setUri(videoUrl)
         args["videoMimeType"]?.toString()?.takeIf { it.isNotBlank() }?.let { videoBuilder.setMimeType(it) }
+        val drmScheme = args["drmScheme"]?.toString()?.lowercase()
+        val drmLicenseUrl = args["drmLicenseUrl"]?.toString().orEmpty()
+        val drmUuid = when (drmScheme) {
+            "widevine" -> C.WIDEVINE_UUID
+            "clearkey", "clear_key" -> C.CLEARKEY_UUID
+            else -> null
+        }
+        if (drmUuid != null && drmLicenseUrl.startsWith("https://")) {
+            val drmHeaders = (args["drmHeaders"] as? Map<*, *>)?.entries
+                ?.filter { it.key != null && it.value != null }
+                ?.associate { it.key.toString() to it.value.toString() } ?: emptyMap()
+            val drmConfig = MediaItem.DrmConfiguration.Builder(drmUuid)
+                .setLicenseUri(drmLicenseUrl)
+                .setLicenseRequestHeaders(drmHeaders)
+                .build()
+            videoBuilder.setDrmConfiguration(drmConfig)
+        }
         val videoSource: MediaSource = factory.createMediaSource(videoBuilder.build())
         val source = if (audioUrl.startsWith("http")) {
             val audioBuilder = MediaItem.Builder().setUri(audioUrl)
@@ -133,9 +161,11 @@ internal object KMNativePlayer {
         p.playWhenReady = shouldPlay
         if (shouldPlay) {
             p.play()
-            KMPlaybackService.start(ctx.applicationContext,
-                args["title"]?.toString() ?: "KM Music",
-                args["artist"]?.toString() ?: "")
+            if (args["startMediaService"] != false) {
+                KMPlaybackService.start(ctx.applicationContext,
+                    args["title"]?.toString() ?: "KM Music",
+                    args["artist"]?.toString() ?: "")
+            }
         } else p.pause()
         views.forEach { it.player = p }
         return true
@@ -165,6 +195,7 @@ internal object KMNativePlayer {
 
     @Synchronized fun pause() { exoPlayer?.pause() }
     @Synchronized fun resume() { exoPlayer?.play() }
+    @Synchronized fun setVolume(volume: Float) { exoPlayer?.volume = volume.coerceIn(0f, 1f) }
     @Synchronized fun seek(ms: Long) { exoPlayer?.seekTo(ms.coerceAtLeast(0L)) }
     @Synchronized fun stop() { exoPlayer?.stop(); exoPlayer?.clearMediaItems(); lastError = null }
 }
