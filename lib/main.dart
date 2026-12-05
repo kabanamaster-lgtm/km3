@@ -2652,10 +2652,11 @@ class _HomeScreenState extends State<HomeScreen>
     final queries = track.isShort
         ? ['$artist $title official short', '$artist $title short']
         : [
-            '$artist $title official music video',
+            // Audio is the first target; video and lyrics are fallbacks.
             '$artist $title official audio',
-            '$artist $title official lyrics',
-            '$artist $title',
+            '$artist $title official music video',
+            if (broadSearch) '$artist $title official lyrics',
+            if (broadSearch) '$artist $title',
           ];
     final selectedQueries = broadSearch ? queries : queries.take(2).toList();
 
@@ -2663,8 +2664,8 @@ class _HomeScreenState extends State<HomeScreen>
       try {
         final raw = await _newPipeChannel.invokeMethod<List<dynamic>>(
           'searchYouTube',
-          {'query': query, 'limit': 20},
-        ).timeout(const Duration(seconds: 12));
+          {'query': query, 'limit': 14},
+        ).timeout(const Duration(seconds: 7));
         return (raw ?? const <dynamic>[])
             .whereType<Map>()
             .map((item) => Map<String, dynamic>.from(item))
@@ -2863,7 +2864,8 @@ class _HomeScreenState extends State<HomeScreen>
 
   Future<List<String>> _findMatchingVideoIds(KMTrack track, {bool broadSearch = true}) async {
     final newPipeMatches = await _findMatchingVideoIdsWithNewPipe(
-      track, broadSearch: broadSearch);
+      track, broadSearch: broadSearch)
+        .timeout(const Duration(seconds: 8), onTimeout: () => <String>[]);
     if (newPipeMatches.isNotEmpty) return newPipeMatches;
 
     final artist = _cleanQuery(track.artist);
@@ -3075,7 +3077,7 @@ class _HomeScreenState extends State<HomeScreen>
       try {
         final streams = await _newPipeChannel.invokeMapMethod<String, dynamic>(
           'extractYouTubeAudio', {'videoId': videoId},
-        ).timeout(const Duration(seconds: 14));
+        ).timeout(const Duration(seconds: 9));
         audioUrl = (streams?['audioUrl'] ?? '').toString().trim();
         audioMimeType = (streams?['audioMimeType'] ?? '').toString();
         newPipeSource = audioUrl.startsWith('http');
@@ -3123,7 +3125,7 @@ class _HomeScreenState extends State<HomeScreen>
     try {
       final manifest = await _yt.videos.streamsClient
           .getManifest(videoId)
-          .timeout(const Duration(seconds: 12));
+          .timeout(const Duration(seconds: 8));
       final audioStreams = manifest.audioOnly.toList()
         ..sort((a, b) => a.bitrate.bitsPerSecond.compareTo(b.bitrate.bitsPerSecond));
       for (final stream in audioStreams.reversed.take(3)) {
@@ -3148,7 +3150,8 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<bool> _waitForNativeReady(int seq) async {
-    for (var i = 0; i < 60; i++) {
+    // Bound startup waiting so a dead extractor does not freeze the queue.
+    for (var i = 0; i < 35; i++) {
       if (!mounted || seq != _playSeq) return false;
       final state = await _newPipeChannel.invokeMapMethod<String, dynamic>('nativeState');
       if (state?['ready'] == true) {
@@ -3775,11 +3778,11 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
       List<String> ids = <String>[];
       if (cachedId != null && cachedId.isNotEmpty) ids.add(cachedId);
       final quickMatches = await _findMatchingVideoIds(track, broadSearch: false)
-          .timeout(const Duration(seconds: 12), onTimeout: () => <String>[]);
+          .timeout(const Duration(seconds: 8), onTimeout: () => <String>[]);
       for (final id in quickMatches) { if (!ids.contains(id)) ids.add(id); }
       if (ids.isEmpty) {
         ids = await _findMatchingVideoIds(track, broadSearch: true)
-            .timeout(const Duration(seconds: 16), onTimeout: () => <String>[]);
+            .timeout(const Duration(seconds: 9), onTimeout: () => <String>[]);
       }
       if (!mounted || seq != _playSeq) return;
       if (ids.isEmpty) {
@@ -3794,7 +3797,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
       if (!track.isShort) {
         Object? lastError;
         var started = false;
-        for (final videoId in ids.take(6)) {
+        for (final videoId in ids.take(4)) {
           if (!mounted || seq != _playSeq) return;
           track.youtubeVideoId = videoId;
           _idCache[queryKey] = videoId;
@@ -5833,7 +5836,9 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
         anim: _anim,
         child: SafeArea(
           child: FocusTraversalGroup(
-            policy: OrderedTraversalPolicy(),
+            // A TV remote should follow the visible layout, not an incomplete
+            // explicit order that can strand focus between sections.
+            policy: ReadingOrderTraversalPolicy(),
             child: Stack(
             children: [
               Column(
