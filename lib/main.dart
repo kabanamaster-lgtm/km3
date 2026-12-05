@@ -6977,6 +6977,8 @@ Future<void> activateForTab() async {
 
 
   String? _officialServiceUrl(_KMTvChannel channel) {
+    // Keep CNN Portugal on its existing M3U/TVI Player-derived stream.
+    // Do not replace this known-working entry with the CNN website page.
     final name = _normaliseTvName(channel.name);
     if (name == 'rtp1') return 'https://www.rtp.pt/play/direto/rtp1';
     if (name == 'rtp2') return 'https://www.rtp.pt/play/direto/rtp2';
