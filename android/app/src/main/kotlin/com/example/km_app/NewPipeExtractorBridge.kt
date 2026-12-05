@@ -73,9 +73,16 @@ internal object NewPipeExtractorBridge {
             try {
                 ensureInitialized()
                 val info = StreamInfo.getInfo("https://www.youtube.com/watch?v=$videoId")
-                val selected = info.getAudioStreams()
+                val audioStreams = info.getAudioStreams()
                     .filter { it.getContent().startsWith("http") }
-                    .maxByOrNull { it.getAverageBitrate() }
+                    .sortedByDescending { it.getAverageBitrate() }
+                // Prefer a high-quality stream that is still realistic for
+                // typical TV Wi-Fi. Keep the highest bitrate as a fallback
+                // when the extractor offers no 128–192 kbps option.
+                val selected = audioStreams.firstOrNull {
+                    it.getAverageBitrate() in 128_000..192_000
+                } ?: audioStreams.firstOrNull { it.getAverageBitrate() >= 128_000 }
+                    ?: audioStreams.firstOrNull()
                     ?: throw IllegalStateException("NewPipe não encontrou uma stream de áudio.")
                 val data = mapOf(
                     "audioUrl" to selected.getContent(),
