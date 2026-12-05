@@ -7929,15 +7929,26 @@ Future<void> activateForTab() async {
           }
           return KeyEventResult.ignored;
         }
-        if (key == LogicalKeyboardKey.arrowRight) {
-          _changeChannel(1); return KeyEventResult.handled;
+        if (key == LogicalKeyboardKey.arrowRight || key == LogicalKeyboardKey.arrowLeft) {
+          if (_controls) return KeyEventResult.ignored;
+          _changeChannel(key == LogicalKeyboardKey.arrowRight ? 1 : -1);
+          return KeyEventResult.handled;
         }
-        if (key == LogicalKeyboardKey.arrowLeft) {
-          _changeChannel(-1); return KeyEventResult.handled;
+        if (key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.arrowDown) {
+          if (!_controls) {
+            _revealControls(focusPlay: true);
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
         }
         if (key == LogicalKeyboardKey.select || key == LogicalKeyboardKey.enter ||
             key == LogicalKeyboardKey.numpadEnter || key == LogicalKeyboardKey.gameButtonA ||
             key == LogicalKeyboardKey.space) {
+          if (!_controls) {
+            _revealControls(focusPlay: true);
+          } else {
+            unawaited(_toggleTvPlayback());
+          }
           return KeyEventResult.handled;
         }
         if (key == LogicalKeyboardKey.escape || key == LogicalKeyboardKey.goBack || key == LogicalKeyboardKey.browserBack) { _returnToChannels(); return KeyEventResult.handled; }
