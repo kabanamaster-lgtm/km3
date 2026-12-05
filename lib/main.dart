@@ -7190,6 +7190,7 @@ Future<void> activateForTab() async {
     // audio cannot continue behind the next stream.
     if (_webChannelMode && _webChannelController != null) {
       await _webVideoCommand('pause');
+      try { await _webChannelController!.loadRequest(Uri.parse('about:blank')); } catch (_) {}
     }
     final isTvDevice = MediaQuery.of(context).size.width > 700;
     final useFullscreen = fullscreen && isTvDevice;
@@ -7381,6 +7382,7 @@ Future<void> activateForTab() async {
     _hideTimer?.cancel(); _tvNativePollTimer?.cancel();
     if (_webChannelMode && _webChannelController != null) {
       await _webVideoCommand('pause');
+      try { await _webChannelController!.loadRequest(Uri.parse('about:blank')); } catch (_) {}
     }
     _webChannelController = null;
     _webChannelMode = false;
