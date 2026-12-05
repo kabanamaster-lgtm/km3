@@ -1,9 +1,6 @@
 name: KM Android APK
 
 on:
-  push:
-    branches:
-      - km-tv-navigation-stream-fast-20261205
   workflow_dispatch:
 
 permissions:
