@@ -2592,9 +2592,15 @@ class _HomeScreenState extends State<HomeScreen>
     for (final results in resultSets) {
       for (final item in results) {
         final id = (item['id'] ?? '').toString().trim();
-        final candidateTitle = _cleanQuery((item['title'] ?? '').toString());
+        final rawCandidateTitle = (item['title'] ?? '').toString();
+        final candidateTitle = _cleanQuery(rawCandidateTitle);
         final uploader = _cleanQuery((item['uploader'] ?? '').toString());
         final durationSeconds = (item['durationSeconds'] as num?)?.toInt() ?? 0;
+        if (RegExp(r'\\b(live|concert|fan.?edit|fan.?made|cover|karaoke|nightcore|slowed|reverb|sped up|reaction|compilation|remix)\\b', caseSensitive: false).hasMatch(rawCandidateTitle) ||
+            RegExp(r'\\b(fan.?made|fan.?edit|cover|karaoke|reaction)\\b', caseSensitive: false).hasMatch(uploader)) {
+          order++;
+          continue;
+        }
         if (durationSeconds <= 0 || durationSeconds > 600) { order++; continue; }
         if (id.isEmpty || candidateTitle.isEmpty) {
           order++;
@@ -2611,8 +2617,8 @@ class _HomeScreenState extends State<HomeScreen>
         var score = candidateTitle == title ? 85 : 65;
         if (artistInTitle) score += 22;
         if (artistInUploader) score += 35;
-        if (RegExp(r'official music video|official video|music video|video oficial').hasMatch(candidateTitle)) score += 55;
-        if (RegExp(r'official audio|audio oficial').hasMatch(candidateTitle)) score += 45;
+        if (RegExp(r'official audio|audio oficial').hasMatch(candidateTitle)) score += 60;
+        if (RegExp(r'official music video|official video|music video|video oficial').hasMatch(candidateTitle)) score += 45;
         if (RegExp(r'official lyrics|official lyric video|letra oficial').hasMatch(candidateTitle)) score += 35;
         if (RegExp(r'podcast|interview|movie|film|trailer|reaction|cover|karaoke|live|concert|compilation').hasMatch(candidateTitle)) score -= 100;
         final previous = ranked[id];
@@ -2683,7 +2689,7 @@ class _HomeScreenState extends State<HomeScreen>
       final officialChannelLabel = RegExp(r'\b(official|vevo)\b',
         caseSensitive: false).hasMatch(rawUploader);
       // Exigir o canal/página do próprio artista e uma publicação identificada como vídeo oficial.
-      if (!officialVideoLabel && !officialChannelLabel) continue;
+      if (!officialVideoLabel && !officialChannelLabel && uploader != artist) continue;
       var score = 100;
       if (officialVideoLabel) score += 45;
       if (officialChannelLabel) score += 25;
