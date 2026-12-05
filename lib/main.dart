@@ -6446,8 +6446,17 @@ Future<void> activateForTab() async {
           streamHeaders.clear(); drmScheme = null; drmLicenseUrl = null;
         }
       }
-      // Trace Urban não está sempre presente na M3U; garantir a sua entrada
-      // manual na categoria Generalistas com a página de emissão indicada.
+      // Garantir CMTV e Trace Urban mesmo quando a lista M3U não os inclui.
+      // A prioridade da grelha coloca CMTV imediatamente depois da CNN.
+      if (!channels.any((c) => _normaliseTvName(c.name) == 'cmtv')) {
+        channels.add(const _KMTvChannel(
+          name: 'CMTV',
+          url: 'https://oca-multimedia-tvemdireto.blogspot.com/p/cmtv.html',
+          id: 'cmtv',
+          logo: '',
+          group: 'Generalistas',
+        ));
+      }
       if (!channels.any((c) => _normaliseTvName(c.name) == 'traceurban')) {
         channels.add(const _KMTvChannel(
           name: 'Trace Urban',
@@ -7217,6 +7226,25 @@ Future<void> activateForTab() async {
     );
   }
 
+  Widget _channelLogoFallback(String name) {
+    final key = _normaliseTvName(name);
+    final label = key == 'traceurban' ? 'TRACE' : name.toUpperCase();
+    return Center(
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(label,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: key == 'traceurban' ? 11 : 13,
+            fontWeight: FontWeight.w900,
+            letterSpacing: key == 'traceurban' ? 1.0 : 0.3,
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _channelPlaylist(List<_KMTvChannel> shown, bool tv) {
     if (shown.isEmpty) {
       return const Center(child: Text('Nenhum canal encontrado.',
@@ -7262,8 +7290,8 @@ Future<void> activateForTab() async {
                       borderRadius: BorderRadius.circular(10)),
                     child: channel.logo.isNotEmpty
                       ? CachedNetworkImage(imageUrl: channel.logo, fit: BoxFit.contain,
-                          errorWidget: (_, __, ___) => const Icon(Icons.live_tv_rounded, color: Colors.white60))
-                      : const Icon(Icons.live_tv_rounded, color: Colors.white60),
+                          errorWidget: (_, __, ___) => _channelLogoFallback(channel.name))
+                      : _channelLogoFallback(channel.name),
                   ),
                   const SizedBox(width: 10),
                   Expanded(child: Column(
