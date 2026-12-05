@@ -1296,7 +1296,7 @@ class _HomeScreenState extends State<HomeScreen>
       final response = await http.get(uri, headers: const {
         'Accept': 'application/json',
         'User-Agent': 'KM Music/1.0',
-      }).timeout(const Duration(seconds: 9));
+      }).timeout(const Duration(seconds: 15));
       if (response.statusCode != 200) return null;
       final decoded = json.decode(response.body);
       if (decoded is Map<String, dynamic> && decoded['error'] == null) {
@@ -2863,66 +2863,69 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<List<String>> _findMatchingVideoIds(KMTrack track, {bool broadSearch = true}) async {
-    final newPipeMatches = await _findMatchingVideoIdsWithNewPipe(
+    // Start both providers together. A slow NewPipe response must not block
+    // youtube_explode from finding a playable alternative (or vice versa).
+    final newPipeFuture = _findMatchingVideoIdsWithNewPipe(
       track, broadSearch: broadSearch)
-        .timeout(const Duration(seconds: 8), onTimeout: () => <String>[]);
-    if (newPipeMatches.isNotEmpty) return newPipeMatches;
+        .timeout(const Duration(seconds: 10), onTimeout: () => <String>[]);
 
-    final artist = _cleanQuery(track.artist);
-    final title = _cleanQuery(track.title);
-    if (artist.isEmpty || title.isEmpty) return <String>[];
+    final youtubeFuture = () async {
+      final artist = _cleanQuery(track.artist);
+      final title = _cleanQuery(track.title);
+      if (artist.isEmpty || title.isEmpty) return <String>[];
 
-    Future<List<yt.Video>> searchQuery(String query) async {
-      try {
-        final results = await _yt.search.search(query)
-            .timeout(const Duration(seconds: 8));
-        return results.take(20).toList();
-      } catch (_) {
-        return <yt.Video>[];
-      }
-    }
-
-    final allQueries = track.isShort
-        ? ['$artist $title official short', '$artist $title short']
-        : [
-            '$artist $title official music video',
-            '$artist $title official audio',
-            '$artist $title official lyrics',
-            '$artist $title',
-          ];
-    // Primeiro procurar apenas nas duas variantes mais específicas. As
-    // pesquisas mais amplas ficam reservadas para quando a primeira tentativa falhar.
-    final queries = broadSearch ? allQueries : allQueries.take(2).toList();
-
-    // Consultar as pesquisas em paralelo para não fazer o utilizador esperar
-    // por várias rondas sequenciais; depois ordenar pela correspondência.
-    final resultSets = await Future.wait(queries.map(searchQuery));
-    final ranked = <String, MapEntry<int, int>>{};
-    var order = 0;
-    for (final results in resultSets) {
-      for (final video in results) {
-        final id = video.id.value;
-        final score = _scoreVideoCandidate(track, video);
-        if (score > -500) {
-          final previous = ranked[id];
-          // Repetição em pesquisas diferentes é um sinal adicional de relevância.
-          final adjusted = score + (previous == null ? 0 : 7);
-          if (previous == null || adjusted > previous.key) {
-            ranked[id] = MapEntry(adjusted, order);
-          }
+      Future<List<yt.Video>> searchQuery(String query) async {
+        try {
+          final results = await _yt.search.search(query)
+              .timeout(const Duration(seconds: 9));
+          return results.take(20).toList();
+        } catch (_) {
+          return <yt.Video>[];
         }
-        order++;
       }
-      // Não parar na primeira correspondência: recolher alternativas caso
-      // o primeiro vídeo esteja bloqueado, indisponível ou sem stream.
-    }
 
-    final candidates = ranked.entries.toList()
-      ..sort((a, b) {
-        final byScore = b.value.key.compareTo(a.value.key);
-        return byScore != 0 ? byScore : a.value.value.compareTo(b.value.value);
-      });
-    return candidates.take(8).map((entry) => entry.key).toList();
+      final allQueries = track.isShort
+          ? ['$artist $title official short', '$artist $title short']
+          : [
+              '$artist $title official audio',
+              '$artist $title official music video',
+              if (broadSearch) '$artist $title official lyrics',
+              if (broadSearch) '$artist $title',
+            ];
+      final queries = broadSearch ? allQueries : allQueries.take(2).toList();
+      final resultSets = await Future.wait(queries.map(searchQuery));
+      final ranked = <String, MapEntry<int, int>>{};
+      var order = 0;
+      for (final results in resultSets) {
+        for (final video in results) {
+          final id = video.id.value;
+          final score = _scoreVideoCandidate(track, video);
+          if (score > -500) {
+            final previous = ranked[id];
+            final adjusted = score + (previous == null ? 0 : 7);
+            if (previous == null || adjusted > previous.key) {
+              ranked[id] = MapEntry(adjusted, order);
+            }
+          }
+          order++;
+        }
+      }
+      final candidates = ranked.entries.toList()
+        ..sort((a, b) {
+          final byScore = b.value.key.compareTo(a.value.key);
+          return byScore != 0 ? byScore : a.value.value.compareTo(b.value.value);
+        });
+      return candidates.take(8).map((entry) => entry.key).toList();
+    }().timeout(const Duration(seconds: 10), onTimeout: () => <String>[]);
+
+    final sources = await Future.wait<List<String>>([newPipeFuture, youtubeFuture]);
+    final combined = <String>[];
+    // Keep NewPipe's official-channel scoring first, then append independent
+    // youtube_explode alternatives in case the first stream is unavailable.
+    for (final id in [...sources[0], ...sources[1]]) {
+      if (id.isNotEmpty && !combined.contains(id)) combined.add(id);
+    }
+    return combined.take(12).toList();
   }
 
   Future<String?> _resolveStreamUrl(KMTrack t,
@@ -3125,7 +3128,7 @@ class _HomeScreenState extends State<HomeScreen>
     try {
       final manifest = await _yt.videos.streamsClient
           .getManifest(videoId)
-          .timeout(const Duration(seconds: 8));
+          .timeout(const Duration(seconds: 12));
       final audioStreams = manifest.audioOnly.toList()
         ..sort((a, b) => a.bitrate.bitsPerSecond.compareTo(b.bitrate.bitsPerSecond));
       for (final stream in audioStreams.reversed.take(3)) {
@@ -3151,7 +3154,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   Future<bool> _waitForNativeReady(int seq) async {
     // Bound startup waiting so a dead extractor does not freeze the queue.
-    for (var i = 0; i < 35; i++) {
+    for (var i = 0; i < 60; i++) {
       if (!mounted || seq != _playSeq) return false;
       final state = await _newPipeChannel.invokeMapMethod<String, dynamic>('nativeState');
       if (state?['ready'] == true) {
@@ -3466,7 +3469,7 @@ class _HomeScreenState extends State<HomeScreen>
           try {
             final audio = await _newPipeChannel.invokeMapMethod<String, dynamic>(
               'extractYouTubeAudio', {'videoId': videoId},
-            ).timeout(const Duration(seconds: 14));
+            ).timeout(const Duration(seconds: 15));
             if (audio != null && (audio['audioUrl'] ?? '').toString().startsWith('http')) {
               _nativeAudioCache[videoId!] = Map<String, dynamic>.from(audio);
             }
@@ -3778,11 +3781,11 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
       List<String> ids = <String>[];
       if (cachedId != null && cachedId.isNotEmpty) ids.add(cachedId);
       final quickMatches = await _findMatchingVideoIds(track, broadSearch: false)
-          .timeout(const Duration(seconds: 8), onTimeout: () => <String>[]);
+          .timeout(const Duration(seconds: 10), onTimeout: () => <String>[]);
       for (final id in quickMatches) { if (!ids.contains(id)) ids.add(id); }
       if (ids.isEmpty) {
         ids = await _findMatchingVideoIds(track, broadSearch: true)
-            .timeout(const Duration(seconds: 9), onTimeout: () => <String>[]);
+            .timeout(const Duration(seconds: 11), onTimeout: () => <String>[]);
       }
       if (!mounted || seq != _playSeq) return;
       if (ids.isEmpty) {
@@ -3797,7 +3800,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
       if (!track.isShort) {
         Object? lastError;
         var started = false;
-        for (final videoId in ids.take(4)) {
+        for (final videoId in ids.take(5)) {
           if (!mounted || seq != _playSeq) return;
           track.youtubeVideoId = videoId;
           _idCache[queryKey] = videoId;
@@ -3813,7 +3816,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
         }
         if (!started) {
           final broaderIds = await _findMatchingVideoIds(track, broadSearch: true)
-              .timeout(const Duration(seconds: 16), onTimeout: () => <String>[]);
+              .timeout(const Duration(seconds: 12), onTimeout: () => <String>[]);
           final extraIds = broaderIds.where((id) => !ids.contains(id)).take(8);
           for (final videoId in extraIds) {
             if (!mounted || seq != _playSeq) return;
