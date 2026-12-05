@@ -6528,9 +6528,11 @@ Future<void> activateForTab() async {
               child: Row(children: [
                 ClipRRect(borderRadius: BorderRadius.circular(7), child: SizedBox(
                   width: tv ? 88 : 58, height: tv ? 60 : 40,
-                  child: ready && !_fullScreen
-                    ? const AndroidView(viewType: 'km.exoplayer/player')
-                    : const ColoredBox(color: Colors.black, child: Icon(Icons.live_tv_rounded, color: kBlueSoft)),
+                  child: _webChannelMode && _webChannelController != null && !_fullScreen
+                    ? WebViewWidget(controller: _webChannelController!)
+                    : ready && !_fullScreen
+                      ? const AndroidView(viewType: 'km.exoplayer/player')
+                      : const ColoredBox(color: Colors.black, child: Icon(Icons.live_tv_rounded, color: kBlueSoft)),
                 )),
                 const SizedBox(width: 10),
                 Expanded(child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -7501,7 +7503,17 @@ Future<void> activateForTab() async {
         padding: EdgeInsets.symmetric(horizontal: tv ? 14 : 9, vertical: 5),
         decoration: BoxDecoration(color: const Color(0xFF090D14), borderRadius: BorderRadius.circular(13), border: Border.all(color: Colors.white.withOpacity(0.10))),
         child: Row(children: [
-          const Icon(Icons.live_tv_rounded, color: kBlueSoft, size: 24),
+          SizedBox(
+            width: tv ? 68 : 48,
+            height: tv ? 48 : 38,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(7),
+              child: _webChannelMode && _webChannelController != null
+                  ? WebViewWidget(controller: _webChannelController!)
+                  : const ColoredBox(color: Colors.black,
+                      child: Icon(Icons.live_tv_rounded, color: kBlueSoft, size: 24)),
+            ),
+          ),
           const SizedBox(width: 10),
           Expanded(child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(channel.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12)),
