@@ -36,7 +36,7 @@ internal object KMNativePlayer {
         // Audio-first tuning: begin promptly, then keep a healthy reserve to
         // reduce repeated rebuffering on variable Wi-Fi connections.
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(15_000, 60_000, 1_000, 2_500)
+            .setBufferDurationsMs(20_000, 90_000, 1_200, 5_000)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
         val p = ExoPlayer.Builder(ctx.applicationContext)
@@ -134,6 +134,7 @@ internal object KMNativePlayer {
             "positionMs" to p.currentPosition,
             "durationMs" to duration,
             "ended" to (p.playbackState == Player.STATE_ENDED),
+            "playWhenReady" to p.playWhenReady,
             "error" to (lastError ?: "")
         )
     }

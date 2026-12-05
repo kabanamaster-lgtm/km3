@@ -721,6 +721,9 @@ class _HomeScreenState extends State<HomeScreen>
 
   VideoPlayerController? _vc; // Legacy player retained for TV channels and Shorts.
   Timer? _nativeStateTimer;
+  DateTime? _nativeBufferingSince;
+  bool _nativeBufferRecoveryUsed = false;
+  bool _nativeBufferRecoveryRunning = false;
   bool _nativeReady = false, _nativePlaying = false, _nativeBuffering = false;
   double _nativePositionMs = 0, _nativeDurationMs = 0;
   final Map<String, Map<String, dynamic>> _nativeStreamCache = {};
@@ -3053,14 +3056,32 @@ class _HomeScreenState extends State<HomeScreen>
         final s = await _newPipeChannel.invokeMapMethod<String, dynamic>('nativeState');
         if (s == null || !mounted) return;
         final ready = s['ready'] == true;
+        final buffering = s['buffering'] == true;
+        final wantsPlayback = s['playWhenReady'] == true;
+        final positionMs = (s['positionMs'] as num?)?.toDouble() ?? 0;
         setState(() {
           _nativeReady = ready;
           _nativePlaying = s['playing'] == true;
-          _nativeBuffering = s['buffering'] == true;
-          _nativePositionMs = (s['positionMs'] as num?)?.toDouble() ?? 0;
+          _nativeBuffering = buffering;
+          _nativePositionMs = positionMs;
           _nativeDurationMs = (s['durationMs'] as num?)?.toDouble() ?? 0;
           if (ready) _loadingPlayer = false;
         });
+        if (!buffering || !wantsPlayback) {
+          _nativeBufferingSince = null;
+        } else {
+          _nativeBufferingSince ??= DateTime.now();
+          final stalledFor = DateTime.now().difference(_nativeBufferingSince!);
+          if (stalledFor >= const Duration(seconds: 10) &&
+              !_nativeBufferRecoveryUsed && !_nativeBufferRecoveryRunning) {
+            final track = _cur;
+            if (track != null && (track.youtubeVideoId ?? '').isNotEmpty) {
+              _nativeBufferRecoveryUsed = true;
+              _nativeBufferRecoveryRunning = true;
+              unawaited(_recoverNativeBuffer(track, _playSeq, positionMs.round()));
+            }
+          }
+        }
         if (s['ended'] == true && !_advancingOnEnd && _qIdx >= 0 && _qIdx + 1 < _queue.length) {
           _advancingOnEnd = true;
           final q = _queue; final next = _qIdx + 1; final title = _qTitle;
@@ -3070,7 +3091,24 @@ class _HomeScreenState extends State<HomeScreen>
     });
   }
 
-  Future<bool> _startAudioOnly(String videoId, int seq) async {
+  Future<void> _recoverNativeBuffer(KMTrack track, int seq, int resumeAtMs) async {
+    try {
+      // A stream URL can expire mid-playback. Re-extract the same video and
+      // resume near the previous position instead of leaving the player stuck.
+      await _newPipeChannel.invokeMethod('stopNative');
+      if (!mounted || seq != _playSeq) return;
+      await _startAudioOnly(track.youtubeVideoId!, seq,
+          startPositionMs: resumeAtMs);
+    } catch (_) {
+      // Keep the current queue and allow the user to retry manually.
+    } finally {
+      _nativeBufferRecoveryRunning = false;
+      _nativeBufferingSince = null;
+    }
+  }
+
+  Future<bool> _startAudioOnly(String videoId, int seq,
+      {int startPositionMs = 0}) async {
     final cached = _nativeAudioCache.remove(videoId);
     var audioUrl = (cached?['audioUrl'] ?? '').toString().trim();
     var audioMimeType = (cached?['audioMimeType'] ?? '').toString();
@@ -3083,7 +3121,7 @@ class _HomeScreenState extends State<HomeScreen>
         await _newPipeChannel.invokeMethod('playAudioNative', {
           'audioUrl': url,
           'audioMimeType': mimeType,
-          'startPositionMs': 0,
+          'startPositionMs': startPositionMs,
           'playWhenReady': true,
         }).timeout(const Duration(seconds: 10));
         if (!mounted || seq != _playSeq) return false;
@@ -3113,7 +3151,7 @@ class _HomeScreenState extends State<HomeScreen>
       try {
         return await _yt.videos.streamsClient
             .getManifest(videoId)
-            .timeout(const Duration(seconds: 12));
+            .timeout(const Duration(seconds: 10));
       } catch (_) {
         return null;
       }
@@ -3123,7 +3161,7 @@ class _HomeScreenState extends State<HomeScreen>
       try {
         final streams = await _newPipeChannel.invokeMapMethod<String, dynamic>(
           'extractYouTubeAudio', {'videoId': videoId},
-        ).timeout(const Duration(seconds: 15));
+        ).timeout(const Duration(seconds: 10));
         audioUrl = (streams?['audioUrl'] ?? '').toString().trim();
         audioMimeType = (streams?['audioMimeType'] ?? '').toString();
         newPipeSource = audioUrl.startsWith('http');
@@ -3170,9 +3208,10 @@ class _HomeScreenState extends State<HomeScreen>
 
   Future<bool> _waitForNativeReady(int seq) async {
     // Bound startup waiting so a dead extractor does not freeze the queue.
-    for (var i = 0; i < 60; i++) {
+    for (var i = 0; i < 40; i++) {
       if (!mounted || seq != _playSeq) return false;
-      final state = await _newPipeChannel.invokeMapMethod<String, dynamic>('nativeState');
+      final state = await _newPipeChannel.invokeMapMethod<String, dynamic>('nativeState')
+          .timeout(const Duration(milliseconds: 1500));
       if (state?['ready'] == true) {
         if (mounted && seq == _playSeq) {
           setState(() {
@@ -3748,6 +3787,9 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
     _bufferingRecoveryTimer?.cancel();
     _bufferRecoveryUsed = false;
     _bufferRecoveryRunning = false;
+    _nativeBufferingSince = null;
+    _nativeBufferRecoveryUsed = false;
+    _nativeBufferRecoveryRunning = false;
     _advancingOnEnd = false;
     final track = list[idx];
     _lyricsTicker?.cancel();
@@ -3797,7 +3839,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
       List<String> ids = <String>[];
       if (cachedId != null && cachedId.isNotEmpty) ids.add(cachedId);
       final quickMatches = await _findMatchingVideoIds(track, broadSearch: false)
-          .timeout(const Duration(seconds: 10), onTimeout: () => <String>[]);
+          .timeout(const Duration(seconds: 9), onTimeout: () => <String>[]);
       for (final id in quickMatches) { if (!ids.contains(id)) ids.add(id); }
       if (ids.isEmpty) {
         ids = await _findMatchingVideoIds(track, broadSearch: true)
@@ -3816,7 +3858,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
       if (!track.isShort) {
         Object? lastError;
         var started = false;
-        for (final videoId in ids.take(5)) {
+        for (final videoId in ids.take(3)) {
           if (!mounted || seq != _playSeq) return;
           track.youtubeVideoId = videoId;
           _idCache[queryKey] = videoId;
@@ -3832,8 +3874,8 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
         }
         if (!started) {
           final broaderIds = await _findMatchingVideoIds(track, broadSearch: true)
-              .timeout(const Duration(seconds: 12), onTimeout: () => <String>[]);
-          final extraIds = broaderIds.where((id) => !ids.contains(id)).take(8);
+              .timeout(const Duration(seconds: 9), onTimeout: () => <String>[]);
+          final extraIds = broaderIds.where((id) => !ids.contains(id)).take(3);
           for (final videoId in extraIds) {
             if (!mounted || seq != _playSeq) return;
             track.youtubeVideoId = videoId;
