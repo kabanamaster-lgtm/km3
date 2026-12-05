@@ -5249,7 +5249,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                         fontSize: 13.5,
                         fontWeight: FontWeight.w700)),
               ),
-              if (!t.isShort && ready)
+              if (!t.isShort && ready) ...[
                 _CardBtn(
                   radius: 18,
                   active: _musicVideoMode,
