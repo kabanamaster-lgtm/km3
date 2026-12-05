@@ -1371,6 +1371,14 @@ class _HomeScreenState extends State<HomeScreen>
         (data?['data'] as List?) ?? const [], KMCollectionType.album);
   }
 
+  Future<List<KMTrack>> _searchDeezerTracks(
+      String query, {int limit = 16}) async {
+    final data = await _deezerGet('search/track',
+        query: {'q': query, 'limit': '$limit'});
+    return _mapDeezerTracks(
+      (data?['data'] as List?) ?? const [], 'Pesquisa · Deezer');
+  }
+
   Future<List<KMCollectionItem>> _searchDeezerPlaylists(
     String query, {int limit = 8}) async {
     final data = await _deezerGet('search/playlist',
@@ -2696,14 +2704,51 @@ class _HomeScreenState extends State<HomeScreen>
           _searchYtMusicTracks('$clean official music video', limit: 14),
           _searchYtMusicCollections(clean, KMCollectionType.album, limit: 12),
           _searchDeezerAlbums(clean, limit: 12),
+          _searchDeezerTracks(clean, limit: 16),
         ]);
         if (!mounted || requestId != _searchRequestId) return;
 
         final mergedTracks = <KMTrack>[];
         final seenTracks = <String>{};
-        for (final t in [...localTracks, ...(res[0] as List<KMTrack>), ...(res[1] as List<KMTrack>)]) {
-          final key = (t.youtubeVideoId ?? t.favKey).trim();
-          if (key.isNotEmpty && seenTracks.add(key)) {
+        final deezerTracks = res[4] as List<KMTrack>;
+        String coverMatchKey(String value) => value.toLowerCase()
+            .replaceAll(RegExp(r'[^a-z0-9]'), '');
+        final youtubeResults = <KMTrack>[
+          ...localTracks,
+          ...(res[0] as List<KMTrack>),
+          ...(res[1] as List<KMTrack>),
+        ];
+        for (final t in youtubeResults) {
+          final titleKey = coverMatchKey(t.title);
+          final artistKey = coverMatchKey(t.artist);
+          KMTrack? deezerMatch;
+          for (final d in deezerTracks) {
+            final dTitle = coverMatchKey(d.title);
+            final dArtist = coverMatchKey(d.artist);
+            final titleMatches = titleKey == dTitle ||
+                titleKey.contains(dTitle) || dTitle.contains(titleKey);
+            final artistMatches = artistKey == dArtist ||
+                artistKey.contains(dArtist) || dArtist.contains(artistKey);
+            if (titleMatches && artistMatches && d.coverUrl.isNotEmpty) {
+              deezerMatch = d;
+              break;
+            }
+          }
+          final result = deezerMatch == null
+              ? t
+              : KMTrack(
+                  title: deezerMatch.title,
+                  artist: deezerMatch.artist,
+                  coverUrl: deezerMatch.coverUrl,
+                  isShort: false,
+                  category: t.category,
+                  youtubeVideoId: t.youtubeVideoId,
+                );
+          final key = result.favKey;
+          if (key.isNotEmpty && seenTracks.add(key)) mergedTracks.add(result);
+        }
+        for (final t in deezerTracks) {
+          if (t.coverUrl.isNotEmpty && seenTracks.add(t.favKey)) {
             mergedTracks.add(t);
           }
         }
