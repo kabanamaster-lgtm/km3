@@ -6913,20 +6913,26 @@ Future<void> activateForTab() async {
           return;
         }
         if (!mounted || _selected != index) return;
+        // Do not leave the broadcaster's webpage visible inside KM when its
+        // media URL cannot be extracted. The app must show only streams that
+        // can be handed to the native KM player; DRM/blocked sources are
+        // reported as unavailable instead of exposing the whole site page.
+        final webWasPlaying = webState['playing'] == true;
+        try { await controller.loadRequest(Uri.parse('about:blank')); } catch (_) {}
+        if (!mounted || _selected != index) return;
         setState(() {
-          _tvNativeReady = true;
-          _tvNativePlaying = webState['playing'] == true;
+          _webChannelMode = false;
+          _webChannelController = null;
+          _tvNativeReady = false;
+          _tvNativePlaying = false;
           _tvNativeBuffering = false;
           _starting = false;
           _controls = true;
-          _message = webState['found'] != true
-              ? 'Página do serviço aberta. O leitor não ficou acessível aos controlos KM; se necessário, inicia a emissão no próprio site.'
-              : webState['playing'] == true
-                  ? null
-                  : 'Leitor encontrado, mas o serviço não autorizou o arranque automático. Inicia a emissão no botão do próprio leitor.';
+          _message = webWasPlaying
+              ? 'A emissão foi detetada, mas o site não disponibilizou um stream compatível com o leitor KM.'
+              : 'Não foi possível extrair um stream compatível do player oficial. Esta emissão pode exigir DRM ou bloquear a incorporação.';
         });
         widget.onStateChanged?.call();
-        _revealControls(focusPlay: true);
         return;
       }
       final lower = channel.url.toLowerCase();
