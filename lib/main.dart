@@ -4847,6 +4847,22 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
             ],
           ),
         ),
+        if (_portugalTracks.isNotEmpty) ...[
+          const SizedBox(height: 27),
+          trackRow('Top Portugal · Músicas', _portugalTracks, 'Top Portugal · Deezer'),
+        ],
+        if (_portugalArtists.isNotEmpty) ...[
+          const SizedBox(height: 27),
+          collectionRow('Artistas populares em Portugal', _portugalArtists, artists: true),
+        ],
+        if (_portugalAlbums.isNotEmpty) ...[
+          const SizedBox(height: 27),
+          collectionRow('Álbuns mais ouvidos em Portugal', _portugalAlbums, albums: true),
+        ],
+        if (_portugalPlaylists.isNotEmpty) ...[
+          const SizedBox(height: 27),
+          collectionRow('Playlists em destaque · Portugal', _portugalPlaylists),
+        ],
         if (_worldTracks.isNotEmpty) ...[
           const SizedBox(height: 27),
           trackRow('Top mundial · Músicas', _worldTracks, 'Top mundial · Deezer'),
