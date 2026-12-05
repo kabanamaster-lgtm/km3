@@ -5190,7 +5190,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // O vídeo recebe mais largura; a capa quadrada mantém proporção equilibrada.
-          Expanded(flex: t.isShort ? 7 : (_musicVideoMode ? 10 : 8), child: playerCard),
+          Expanded(flex: t.isShort ? 7 : (_musicVideoMode ? (ar >= 1.55 ? 10 : (ar >= 1.0 ? 8 : 7)) : 8), child: playerCard),
           const SizedBox(width: 8),
           Expanded(flex: t.isShort ? 6 : 5, child: secondaryCard),
         ],
@@ -5200,7 +5200,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
     return Column(
       children: [
         // Em mobile, reduzir a altura disponível do leitor no modo 16:9.
-        Expanded(flex: t.isShort ? 6 : (_musicVideoMode ? 4 : 5), child: playerCard),
+        Expanded(flex: t.isShort ? 6 : (_musicVideoMode ? (ar >= 1.55 ? 4 : (ar >= 1.0 ? 5 : 6)) : 5), child: playerCard),
         const SizedBox(height: 10),
         Expanded(flex: 5, child: secondaryCard),
       ],
