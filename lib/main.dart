@@ -7170,6 +7170,11 @@ Future<void> activateForTab() async {
   Future<void> _playChannel(int index, {bool fullscreen = true, bool fallback = false}) async {
     if (index < 0 || index >= _channels.length) return;
     final channel = _channels[index];
+    // Stop the previous embedded site player before changing channel so its
+    // audio cannot continue behind the next stream.
+    if (_webChannelMode && _webChannelController != null) {
+      await _webVideoCommand('pause');
+    }
     widget.onPlaybackStarted?.call();
     final isTvDevice = MediaQuery.of(context).size.width > 700;
     final useFullscreen = fullscreen && isTvDevice;
@@ -7357,6 +7362,9 @@ Future<void> activateForTab() async {
   }
   Future<void> _closeMiniPlayer() async {
     _hideTimer?.cancel(); _tvNativePollTimer?.cancel();
+    if (_webChannelMode && _webChannelController != null) {
+      await _webVideoCommand('pause');
+    }
     _webChannelController = null;
     _webChannelMode = false;
     if (mounted) setState(() {
