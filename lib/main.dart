@@ -642,6 +642,8 @@ class _HomeScreenState extends State<HomeScreen>
   Timer? _spotlightTimer;
   final PageController _spotlightController = PageController();
   final Map<String, String> _idCache = {};
+  // Vídeo oficial resolvido separadamente para que a pesquisa nunca atrase o áudio.
+  final Map<String, String> _officialVideoIdCache = {};
   final Map<String, String> _streamCache = {};
   final Map<String, DateTime> _streamCacheAt = {};
   final Map<String, Future<String?>> _streamResolveJobs = {};
@@ -2629,6 +2631,81 @@ class _HomeScreenState extends State<HomeScreen>
     return candidates.take(8).map((entry) => entry.key).toList();
   }
 
+  String _officialVideoKey(KMTrack track) =>
+      '${track.artist.toLowerCase().trim()}__${track.title.toLowerCase().trim()}';
+
+  Future<String?> _findOfficialArtistVideoId(KMTrack track) async {
+    final artist = _normaliseVideoText(track.artist);
+    final title = _normaliseVideoText(track.title);
+    if (artist.isEmpty || title.isEmpty) return null;
+    final queries = [
+      '${track.artist} ${track.title} official music video',
+      '${track.artist} ${track.title} official video latest',
+    ];
+    Future<List<Map<String, dynamic>>> search(String query) async {
+      try {
+        final raw = await _newPipeChannel.invokeMethod<List<dynamic>>(
+          'searchYouTube', {'query': query, 'limit': 20},
+        ).timeout(const Duration(seconds: 10));
+        return (raw ?? const <dynamic>[])
+            .whereType<Map>()
+            .map((item) => Map<String, dynamic>.from(item))
+            .toList();
+      } catch (_) {
+        return <Map<String, dynamic>>[];
+      }
+    }
+
+    final sets = await Future.wait(queries.map(search));
+    final candidates = <String, int>{};
+    for (final item in sets.expand((items) => items)) {
+      final id = (item['id'] ?? '').toString().trim();
+      final rawTitle = (item['title'] ?? '').toString();
+      final rawUploader = (item['uploader'] ?? '').toString();
+      final candidateTitle = _normaliseVideoText(rawTitle);
+      final uploader = _normaliseVideoText(rawUploader);
+      final duration = (item['durationSeconds'] as num?)?.toInt() ?? 0;
+      if (id.length != 11 || duration <= 0 || duration > 600) continue;
+      if (RegExp(r'\b(live|concert|fan.?edit|fan.?made|cover|karaoke|remix|nightcore|slowed|reverb|reaction|compilation|visualizer|audio only)\b',
+          caseSensitive: false).hasMatch(rawTitle)) continue;
+      final titleWords = title.split(' ').where((w) => w.length > 1).toSet();
+      final candidateWords = candidateTitle.split(' ').where((w) => w.length > 1).toSet();
+      if (titleWords.isEmpty ||
+          titleWords.intersection(candidateWords).length / titleWords.length < 0.75) continue;
+      final artistWords = artist.split(' ').where((w) => w.length > 1).toList();
+      final artistOnChannel = artistWords.isNotEmpty &&
+          artistWords.every((word) => uploader.contains(word));
+      if (!artistOnChannel) continue;
+      final officialVideoLabel = RegExp(
+        r'official music video|official video|video oficial|videoclip oficial',
+        caseSensitive: false,
+      ).hasMatch(rawTitle);
+      final officialChannelLabel = RegExp(r'\b(official|vevo)\b',
+        caseSensitive: false).hasMatch(rawUploader);
+      // Exigir o canal/página do próprio artista e uma publicação identificada como vídeo oficial.
+      if (!officialVideoLabel && !officialChannelLabel) continue;
+      var score = 100;
+      if (officialVideoLabel) score += 45;
+      if (officialChannelLabel) score += 25;
+      if (uploader == artist) score += 15;
+      final previousScore = candidates[id] ?? 0;
+      if (score > previousScore) candidates[id] = score;
+    }
+    if (candidates.isEmpty) return null;
+    final ranked = candidates.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    return ranked.first.key;
+  }
+
+  Future<void> _prefetchOfficialArtistVideo(KMTrack track, int seq) async {
+    final key = _officialVideoKey(track);
+    if (_officialVideoIdCache.containsKey(key)) return;
+    final id = await _findOfficialArtistVideoId(track);
+    if (id != null && id.isNotEmpty && mounted && seq == _playSeq) {
+      _officialVideoIdCache[key] = id;
+    }
+  }
+
   Future<List<String>> _findMatchingVideoIds(KMTrack track, {bool broadSearch = true}) async {
     final newPipeMatches = await _findMatchingVideoIdsWithNewPipe(
       track, broadSearch: broadSearch);
@@ -2878,7 +2955,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   Future<void> _toggleMusicVideo() async {
     final track = _cur;
-    if (track == null || track.isShort || track.youtubeVideoId == null) return;
+    if (track == null || track.isShort) return;
     final seq = _playSeq;
     final currentState = await _newPipeChannel.invokeMapMethod<String, dynamic>('nativeState');
     final resumeAt = (currentState?['positionMs'] as num?)?.toInt() ?? _nativePositionMs.round();
@@ -2903,9 +2980,19 @@ class _HomeScreenState extends State<HomeScreen>
 
     setState(() => _loadingPlayer = true);
     try {
+      // A música já está a tocar. Só agora procuramos o videoclipe no canal oficial;
+      // esta pesquisa nunca participa no arranque do áudio.
+      final officialKey = _officialVideoKey(track);
+      final officialVideoId = _officialVideoIdCache[officialKey] ??
+          await _findOfficialArtistVideoId(track).timeout(
+            const Duration(seconds: 12), onTimeout: () => null);
+      if (officialVideoId == null || officialVideoId.isEmpty) {
+        throw StateError('Não foi encontrado um vídeo original no canal oficial do artista.');
+      }
+      _officialVideoIdCache[officialKey] = officialVideoId;
       final streams = await _newPipeChannel.invokeMapMethod<String, dynamic>(
         'extractYouTubeStreams',
-        {'videoId': track.youtubeVideoId, 'maxHeight': 2160},
+        {'videoId': officialVideoId, 'maxHeight': 2160},
       ).timeout(const Duration(seconds: 18));
       final videoUrl = (streams?['videoUrl'] ?? '').toString().trim();
       if (!videoUrl.startsWith('http')) {
@@ -3385,6 +3472,8 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
         }
         unawaited(_savePlaybackCache());
         _prefetchNext(_queue, _qIdx);
+        // Pré-carregar o vídeo oficial em segundo plano, sem bloquear a reprodução.
+        unawaited(_prefetchOfficialArtistVideo(track, seq));
         return;
       }
       await _prepareYoutubeEmbed(ids.first, seq, loop: true);
@@ -4488,11 +4577,19 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
     final lyricOffset = (lyricStart - 1).clamp(0, _syncedLyrics.length).toInt();
     final visibleLyrics = _syncedLyrics.skip(lyricOffset).take(5).toList();
     final activeLyricVisibleIndex = lyricStart - lyricOffset;
-    final lyricsOverlay = Container(
-      decoration: const BoxDecoration(
+    final lyricPalette = _coverPalette ??
+        _bluePalette('${t.coverUrl}__${t.title}__${t.artist}');
+    final lyricsOverlay = AnimatedContainer(
+      duration: const Duration(milliseconds: 900),
+      curve: Curves.easeInOutCubic,
+      decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft, end: Alignment.bottomRight,
-          colors: [Color(0xFF260B16), Color(0xFF10070C), Color(0xFF030303)],
+          colors: [
+            lyricPalette[0].withOpacity(0.48),
+            lyricPalette[1].withOpacity(0.46),
+            lyricPalette[2].withOpacity(0.94),
+          ],
         ),
       ),
       child: Stack(children: [
@@ -4642,7 +4739,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                                   (event.logicalKey == LogicalKeyboardKey.select || event.logicalKey == LogicalKeyboardKey.enter ||
                                    event.logicalKey == LogicalKeyboardKey.numpadEnter || event.logicalKey == LogicalKeyboardKey.gameButtonA ||
                                    event.logicalKey == LogicalKeyboardKey.space)) {
-                                if (_musicVideoMode && !_lyricsEnabled) {
+                                if (_musicVideoMode) {
                                   unawaited(_openMusicVideoFullscreen());
                                 } else {
                                   setState(() => _playerControlsVisible = true);
@@ -4657,7 +4754,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                             child: GestureDetector(
                               behavior: HitTestBehavior.opaque,
                               onTap: () {
-                                if (_musicVideoMode && !_lyricsEnabled) {
+                                if (_musicVideoMode) {
                                   unawaited(_openMusicVideoFullscreen());
                                 } else {
                                   setState(() => _playerControlsVisible = !_playerControlsVisible);
@@ -4738,7 +4835,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                       ),
               ),
               if (_lyricsEnabled && !t.isShort)
-                Positioned.fill(child: lyricsOverlay),
+                Positioned.fill(child: IgnorePointer(ignoring: true, child: lyricsOverlay)),
               if (ready)
                 Positioned.fill(
                   child: IgnorePointer(
