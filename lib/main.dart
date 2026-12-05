@@ -6686,12 +6686,14 @@ Future<void> activateForTab() async {
         const roots = [document];
         const seen = new Set();
         const mediaElements = [];
+        const actions = [];
         while (roots.length) {
           const root = roots.shift();
           if (!root || seen.has(root)) continue;
           seen.add(root);
           try {
             root.querySelectorAll('video,audio').forEach(media => mediaElements.push(media));
+            root.querySelectorAll('a,button,[role="button"]').forEach(el => actions.push(el));
             root.querySelectorAll('iframe').forEach(frame => {
               try { if (frame.contentDocument) roots.push(frame.contentDocument); } catch (_) {}
             });
@@ -6701,8 +6703,24 @@ Future<void> activateForTab() async {
           (b.getBoundingClientRect().width * b.getBoundingClientRect().height) -
           (a.getBoundingClientRect().width * a.getBoundingClientRect().height));
         const video = mediaElements.find(v => v.readyState >= 2) || mediaElements[0];
-        if (!video) return {found:false, playing:false};
         const command = ${jsonEncode(action)};
+        if (!video) {
+          if (command === 'open') {
+            const candidate = actions.find(el => {
+              const label = ((el.innerText || el.getAttribute('aria-label') ||
+                el.getAttribute('title') || '').trim()).toLowerCase();
+              const rect = el.getBoundingClientRect();
+              return label.length > 0 && label.length < 80 &&
+                rect.width > 0 && rect.height > 0 &&
+                /ver em direto|ver canal|assistir em direto|watch live|live tv|watch now|reproduzir|play/.test(label);
+            });
+            if (candidate) {
+              candidate.click();
+              return {found:false, playing:false, clicked:true};
+            }
+          }
+          return {found:false, playing:false, clicked:false};
+        }
         if (command === 'toggle') {
           if (video.paused || video.ended) {
             video.muted = false;
@@ -7203,6 +7221,8 @@ Future<void> activateForTab() async {
         if (!mounted || _selected != index) return;
         _webChannelController = controller;
         _webChannelMode = true;
+        await Future<void>.delayed(const Duration(milliseconds: 700));
+        await _webVideoCommand('open', target: controller);
         await Future<void>.delayed(const Duration(milliseconds: 900));
         final playResult = await _webVideoCommand('play', target: controller);
         await Future<void>.delayed(const Duration(milliseconds: 350));
