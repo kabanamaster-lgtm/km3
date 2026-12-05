@@ -7485,6 +7485,7 @@ Future<void> activateForTab() async {
     return Focus(
       autofocus: tv,
       onKeyEvent: (_, event) {
+        if (tv && _webChannelMode) return KeyEventResult.ignored;
         if (tv && event is KeyDownEvent &&
             (event.logicalKey == LogicalKeyboardKey.select ||
              event.logicalKey == LogicalKeyboardKey.enter ||
@@ -7623,6 +7624,14 @@ Future<void> activateForTab() async {
     return Focus(autofocus: true, onKeyEvent: (_, event) {
       if (event is KeyDownEvent) {
         final key = event.logicalKey;
+        if (_webChannelMode) {
+          if (key == LogicalKeyboardKey.escape || key == LogicalKeyboardKey.goBack ||
+              key == LogicalKeyboardKey.browserBack) {
+            _returnToChannels();
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        }
         if (key == LogicalKeyboardKey.arrowRight) {
           _changeChannel(1); return KeyEventResult.handled;
         }
