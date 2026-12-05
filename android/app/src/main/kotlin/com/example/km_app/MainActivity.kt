@@ -7,7 +7,8 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        flutterEngine.platformViewsController.registry.registerViewFactory("km.exoplayer/player", KMExoPlayerViewFactory())
+        val playerEvents = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "km.player/events")
+        flutterEngine.platformViewsController.registry.registerViewFactory("km.exoplayer/player", KMExoPlayerViewFactory(playerEvents))
 
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,

@@ -77,8 +77,9 @@ internal object KMNativePlayer {
         p.prepare()
         val start = (args["startPositionMs"] as? Number)?.toLong() ?: 0L
         if (start > 0) p.seekTo(start)
-        p.playWhenReady = true
-        p.play()
+        val shouldPlay = args["playWhenReady"] as? Boolean ?: true
+        p.playWhenReady = shouldPlay
+        if (shouldPlay) p.play() else p.pause()
         return true
     }
 
@@ -102,8 +103,9 @@ internal object KMNativePlayer {
         p.prepare()
         val start = (args["startPositionMs"] as? Number)?.toLong() ?: 0L
         if (start > 0) p.seekTo(start)
-        p.playWhenReady = true
-        p.play()
+        val shouldPlay = args["playWhenReady"] as? Boolean ?: true
+        p.playWhenReady = shouldPlay
+        if (shouldPlay) p.play() else p.pause()
         views.forEach { it.player = p }
         return true
     }
@@ -132,12 +134,17 @@ internal object KMNativePlayer {
     @Synchronized fun stop() { exoPlayer?.stop(); exoPlayer?.clearMediaItems(); lastError = null }
 }
 
-internal class KMExoPlayerViewFactory : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
+internal class KMExoPlayerViewFactory(
+    private val playerEvents: io.flutter.plugin.common.MethodChannel
+) : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
     override fun create(context: Context, viewId: Int, args: Any?): PlatformView =
-        KMExoPlayerPlatformView(context)
+        KMExoPlayerPlatformView(context, playerEvents)
 }
 
-internal class KMExoPlayerPlatformView(context: Context) : PlatformView {
+internal class KMExoPlayerPlatformView(
+    context: Context,
+    playerEvents: io.flutter.plugin.common.MethodChannel
+) : PlatformView {
     private val playerView = PlayerView(context).apply {
         setBackgroundColor(Color.BLACK)
         useController = false
@@ -151,7 +158,15 @@ internal class KMExoPlayerPlatformView(context: Context) : PlatformView {
             FrameLayout.LayoutParams.MATCH_PARENT
         ))
     }
-    init { KMNativePlayer.attach(playerView) }
+    init {
+        playerView.isClickable = true
+        playerView.isFocusable = false
+        playerView.isFocusableInTouchMode = false
+        playerView.setOnClickListener {
+            playerEvents.invokeMethod("interaction", "tap")
+        }
+        KMNativePlayer.attach(playerView)
+    }
     override fun getView(): View = root
     override fun dispose() { KMNativePlayer.detach(playerView) }
 }

@@ -611,6 +611,7 @@ class _HomeScreenState extends State<HomeScreen>
     with SingleTickerProviderStateMixin {
   static const _ytKey = String.fromEnvironment('YT_KEY');
   static const MethodChannel _newPipeChannel = MethodChannel('km.newpipe/extractor');
+  static const MethodChannel _playerEventsChannel = MethodChannel('km.player/events');
   static const _batch = 8;
   // LRCLIB fornece letras sincronizadas sem chave de API.
 
@@ -708,6 +709,7 @@ class _HomeScreenState extends State<HomeScreen>
   bool _dragging = false;
   bool _minimized = false;
   bool _playerControlsVisible = false;
+  Timer? _playerControlsHideTimer;
   bool _backArmed = false;
   bool _musicWasPlayingBeforeTv = false;
   Timer? _backResetTimer;
@@ -739,6 +741,11 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   void initState() {
     super.initState();
+    _playerEventsChannel.setMethodCallHandler((call) async {
+      if (call.method == 'interaction' && mounted && _cur != null) {
+        _revealPlayerControls(focusPlay: call.arguments?.toString() == 'key');
+      }
+    });
     _anim = AnimationController(
         vsync: this, duration: const Duration(seconds: 12))
       ..repeat();
@@ -1928,12 +1935,32 @@ class _HomeScreenState extends State<HomeScreen>
     });
   }
 
+  void _schedulePlayerControlsHide() {
+    _playerControlsHideTimer?.cancel();
+    _playerControlsHideTimer = Timer(const Duration(seconds: 5), () {
+      if (!mounted || !_playerControlsVisible) return;
+      setState(() => _playerControlsVisible = false);
+    });
+  }
+
+  void _revealPlayerControls({bool focusPlay = false}) {
+    if (!mounted) return;
+    if (!_playerControlsVisible) setState(() => _playerControlsVisible = true);
+    _schedulePlayerControlsHide();
+    if (focusPlay) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _playerControlsVisible) _playerControlsFocusNode.requestFocus();
+      });
+    }
+  }
+
   void _toggleLyrics() {
     if (_cur?.isShort == true) return;
     final next = !_lyricsEnabled;
+    _playerControlsHideTimer?.cancel();
     setState(() {
       _lyricsEnabled = next;
-      _playerControlsVisible = true;
+      _playerControlsVisible = false;
     });
     if (!next) { _lyricsTicker?.cancel(); return; }
     final track = _cur;
@@ -2707,6 +2734,67 @@ class _HomeScreenState extends State<HomeScreen>
     return ranked.first.key;
   }
 
+
+  Future<String?> _findFallbackMusicVideoId(KMTrack track) async {
+    final artist = _normaliseVideoText(track.artist);
+    final title = _normaliseVideoText(track.title);
+    if (artist.isEmpty || title.isEmpty) return null;
+    final queries = [
+      '${track.artist} ${track.title} music video',
+      '${track.artist} ${track.title} official video',
+      '${track.artist} ${track.title} video',
+    ];
+    Future<List<Map<String, dynamic>>> search(String query) async {
+      try {
+        final raw = await _newPipeChannel.invokeMethod<List<dynamic>>(
+          'searchYouTube', {'query': query, 'limit': 20},
+        ).timeout(const Duration(seconds: 10));
+        return (raw ?? const <dynamic>[])
+            .whereType<Map>()
+            .map((item) => Map<String, dynamic>.from(item))
+            .toList();
+      } catch (_) {
+        return <Map<String, dynamic>>[];
+      }
+    }
+    final resultSets = await Future.wait(queries.map(search));
+    final titleWords = title.split(' ').where((word) => word.length > 1).toSet();
+    final artistWords = artist.split(' ').where((word) => word.length > 1).toList();
+    final ranked = <String, int>{};
+    for (final item in resultSets.expand((items) => items)) {
+      final id = (item['id'] ?? '').toString().trim();
+      final rawTitle = (item['title'] ?? '').toString();
+      final rawUploader = (item['uploader'] ?? '').toString();
+      final candidateTitle = _normaliseVideoText(rawTitle);
+      final uploader = _normaliseVideoText(rawUploader);
+      final duration = (item['durationSeconds'] as num?)?.toInt() ?? 0;
+      if (id.length != 11 || duration < 30 || duration > 600) continue;
+      if (RegExp(
+        r'\b(live|concert|fan.?edit|fan.?made|cover|karaoke|remix|nightcore|slowed|reverb|reaction|compilation|visualizer|official audio|audio only|lyrics?)\b',
+        caseSensitive: false,
+      ).hasMatch(rawTitle)) continue;
+      final candidateWords = candidateTitle.split(' ').where((word) => word.length > 1).toSet();
+      if (titleWords.isEmpty ||
+          titleWords.intersection(candidateWords).length / titleWords.length < 0.65) continue;
+      final artistMatches = artistWords.where(
+        (word) => candidateTitle.contains(word) || uploader.contains(word),
+      ).length;
+      if (artistWords.isNotEmpty && artistMatches < artistWords.length) continue;
+      var score = 50 + artistMatches * 8;
+      if (RegExp(r'\b(official|vevo)\b', caseSensitive: false).hasMatch(rawUploader)) {
+        score += 30;
+      }
+      if (RegExp(r'official music video|official video|music video|video oficial',
+          caseSensitive: false).hasMatch(rawTitle)) score += 25;
+      final previous = ranked[id] ?? 0;
+      if (score > previous) ranked[id] = score;
+    }
+    if (ranked.isEmpty) return null;
+    final ordered = ranked.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    return ordered.first.key;
+  }
+
   Future<void> _prefetchOfficialArtistVideo(KMTrack track, int seq) async {
     final key = _officialVideoKey(track);
     if (_officialVideoIdCache.containsKey(key)) return;
@@ -2933,6 +3021,7 @@ class _HomeScreenState extends State<HomeScreen>
       'audioUrl': audioUrl,
       'audioMimeType': (streams?['audioMimeType'] ?? '').toString(),
       'startPositionMs': 0,
+      'playWhenReady': true,
     }).timeout(const Duration(seconds: 8));
     if (!mounted || seq != _playSeq) return false;
     _musicVideoMode = false;
@@ -2967,10 +3056,43 @@ class _HomeScreenState extends State<HomeScreen>
     final track = _cur;
     if (track == null || track.isShort) return;
     final seq = _playSeq;
-    final currentState = await _newPipeChannel.invokeMapMethod<String, dynamic>('nativeState');
-    final resumeAt = (currentState?['positionMs'] as num?)?.toInt() ?? _nativePositionMs.round();
+    Map<String, dynamic>? currentState;
+    try {
+      currentState = await _newPipeChannel.invokeMapMethod<String, dynamic>('nativeState');
+    } catch (_) {}
+    if (!mounted || seq != _playSeq) return;
+    final resumeAt = (currentState?['positionMs'] as num?)?.toInt() ??
+        _nativePositionMs.round();
+    final wasPlaying = (currentState?['playing'] as bool?) ?? _nativePlaying;
 
     if (_musicVideoMode) {
+      final audio = _currentAudioStream;
+      if (audio == null) return;
+      try {
+        setState(() => _loadingPlayer = true);
+        await _newPipeChannel.invokeMethod('playAudioNative', {
+          'audioUrl': audio['audioUrl'],
+          'audioMimeType': audio['audioMimeType'] ?? '',
+          'startPositionMs': resumeAt,
+          'playWhenReady': wasPlaying,
+        }).timeout(const Duration(seconds: 8));
+        if (!mounted || seq != _playSeq) return;
+        setState(() {
+          _musicVideoMode = false;
+          _loadingPlayer = false;
+        });
+        await _waitForNativeReady(seq);
+      } catch (_) {
+        if (mounted && seq == _playSeq) setState(() => _loadingPlayer = false);
+      }
+      return;
+    }
+
+    setState(() => _loadingPlayer = true);
+    var nativePlaybackReplaced = false;
+
+    Future<void> restoreAudio() async {
+      if (!nativePlaybackReplaced) return;
       final audio = _currentAudioStream;
       if (audio == null) return;
       try {
@@ -2978,70 +3100,102 @@ class _HomeScreenState extends State<HomeScreen>
           'audioUrl': audio['audioUrl'],
           'audioMimeType': audio['audioMimeType'] ?? '',
           'startPositionMs': resumeAt,
+          'playWhenReady': wasPlaying,
         }).timeout(const Duration(seconds: 8));
-        if (!mounted || seq != _playSeq) return;
-        setState(() { _musicVideoMode = false; _loadingPlayer = true; });
         await _waitForNativeReady(seq);
-      } catch (_) {
-        if (mounted) setState(() => _loadingPlayer = false);
-      }
-      return;
+      } catch (_) {}
+      nativePlaybackReplaced = false;
     }
 
-    setState(() => _loadingPlayer = true);
+    Future<bool> startVideo(Map<String, dynamic> streams) async {
+      if (!mounted || seq != _playSeq) return false;
+      final videoWidth = (streams['width'] as num?)?.toDouble() ?? 0;
+      final videoHeight = (streams['height'] as num?)?.toDouble() ?? 0;
+      final detectedAspect = videoWidth > 0 && videoHeight > 0
+          ? (videoWidth / videoHeight).clamp(0.45, 3.2).toDouble()
+          : 16 / 9;
+      try {
+        await _newPipeChannel.invokeMethod('playNative', {
+          'videoUrl': streams['videoUrl'],
+          'audioUrl': (streams['audioUrl'] ?? '').toString(),
+          'videoMimeType': (streams['videoMimeType'] ?? '').toString(),
+          'audioMimeType': (streams['audioMimeType'] ?? '').toString(),
+          'startPositionMs': resumeAt,
+          'playWhenReady': wasPlaying,
+        }).timeout(const Duration(seconds: 8));
+        nativePlaybackReplaced = true;
+        final ready = await _waitForNativeReady(seq);
+        if (!ready) return false;
+        if (mounted && seq == _playSeq) {
+          setState(() {
+            _musicVideoMode = true;
+            _musicVideoAspectRatio = detectedAspect;
+            _loadingPlayer = false;
+            _playerControlsVisible = false;
+          });
+          _playerControlsHideTimer?.cancel();
+        }
+        nativePlaybackReplaced = false;
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+
     try {
-      // A música já está a tocar. Só agora procuramos o videoclipe no canal oficial;
-      // esta pesquisa nunca participa no arranque do áudio.
       final officialKey = _officialVideoKey(track);
       final officialVideoId = _officialVideoIdCache[officialKey] ??
           await _findOfficialArtistVideoId(track).timeout(
             const Duration(seconds: 12), onTimeout: () => null);
-      if (officialVideoId == null || officialVideoId.isEmpty) {
-        throw StateError('Não foi encontrado um vídeo original no canal oficial do artista.');
-      }
-      _officialVideoIdCache[officialKey] = officialVideoId;
-      final streams = await _newPipeChannel.invokeMapMethod<String, dynamic>(
-        'extractYouTubeStreams',
-        {'videoId': officialVideoId, 'maxHeight': 2160},
-      ).timeout(const Duration(seconds: 18));
-      final videoUrl = (streams?['videoUrl'] ?? '').toString().trim();
-      final videoWidth = (streams?['width'] as num?)?.toDouble() ?? 0;
-      final videoHeight = (streams?['height'] as num?)?.toDouble() ?? 0;
-      final detectedAspect = videoWidth > 0 && videoHeight > 0
-          ? (videoWidth / videoHeight).clamp(0.45, 3.2).toDouble()
-          : 16 / 9;
-      if (!videoUrl.startsWith('http')) {
-        throw StateError('Não foi encontrado um vídeo compatível.');
-      }
-      await _newPipeChannel.invokeMethod('playNative', {
-        'videoUrl': videoUrl,
-        'audioUrl': (streams?['audioUrl'] ?? '').toString(),
-        'videoMimeType': (streams?['videoMimeType'] ?? '').toString(),
-        'audioMimeType': (streams?['audioMimeType'] ?? '').toString(),
-        'startPositionMs': resumeAt,
-      }).timeout(const Duration(seconds: 8));
       if (!mounted || seq != _playSeq) return;
-      final ready = await _waitForNativeReady(seq);
-      if (!ready) throw StateError('O vídeo não conseguiu iniciar.');
-      if (mounted && seq == _playSeq) setState(() {
-        _musicVideoMode = true;
-        _musicVideoAspectRatio = detectedAspect;
-        _loadingPlayer = false;
-      });
-    } catch (error) {
-      try {
-        final audio = _currentAudioStream;
-        if (audio != null) {
-          await _newPipeChannel.invokeMethod('playAudioNative', {
-            'audioUrl': audio['audioUrl'],
-            'audioMimeType': audio['audioMimeType'] ?? '',
-            'startPositionMs': resumeAt,
-          }).timeout(const Duration(seconds: 8));
-          await _waitForNativeReady(seq);
+      if (officialVideoId != null && officialVideoId.isNotEmpty) {
+        _officialVideoIdCache[officialKey] = officialVideoId;
+        // The official upload is always attempted first.
+        Map<String, dynamic>? officialStreams;
+        try {
+          officialStreams = await _newPipeChannel.invokeMapMethod<String, dynamic>(
+            'extractYouTubeStreams',
+            {'videoId': officialVideoId, 'maxHeight': 2160},
+          ).timeout(const Duration(seconds: 18));
+        } catch (_) {}
+        final officialUrl = (officialStreams?['videoUrl'] ?? '').toString().trim();
+        if (officialUrl.startsWith('http') &&
+            await startVideo(Map<String, dynamic>.from(officialStreams!))) {
+          return;
         }
-      } catch (_) {}
+        // If the official stream itself failed, resume audio before fallback search.
+        await restoreAudio();
+      }
+
+      // Fallback lookup and extraction happen while the original audio/lyrics play.
+      final fallbackId = await _findFallbackMusicVideoId(track).timeout(
+        const Duration(seconds: 12), onTimeout: () => null);
+      if (!mounted || seq != _playSeq) return;
+      if (fallbackId != null && fallbackId.isNotEmpty &&
+          fallbackId != officialVideoId) {
+        try {
+          final fallbackStreams = await _newPipeChannel.invokeMapMethod<String, dynamic>(
+            'extractYouTubeStreams',
+            {'videoId': fallbackId, 'maxHeight': 2160},
+          ).timeout(const Duration(seconds: 18));
+          final fallbackUrl = (fallbackStreams?['videoUrl'] ?? '').toString().trim();
+          if (fallbackUrl.startsWith('http') &&
+              await startVideo(Map<String, dynamic>.from(fallbackStreams!))) {
+            return;
+          }
+        } catch (_) {}
+      }
+      await restoreAudio();
+      throw StateError('Não foi encontrado um vídeo compatível para esta música.');
+    } catch (_) {
+      await restoreAudio();
       if (mounted && seq == _playSeq) {
-        setState(() { _musicVideoMode = false; _loadingPlayer = false; });
+        setState(() {
+          _musicVideoMode = false;
+          _loadingPlayer = false;
+          _playerControlsVisible = false;
+        });
+        _playerControlsHideTimer?.cancel();
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
           content: Text('O vídeo não está disponível. A música continua em áudio.'),
           duration: Duration(seconds: 3),
@@ -3391,6 +3545,8 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
     final keepShuffle = identical(list, _queue) && _queueShuffled;
     await _tvScreenKey.currentState?.stopPlayback();
     _nativeStateTimer?.cancel();
+    _playerControlsHideTimer?.cancel();
+    _playerControlsHideTimer = null;
     unawaited(_newPipeChannel.invokeMethod('stopNative').catchError((_) {}));
     _currentAudioStream = null;
     _musicVideoMode = false;
@@ -3512,6 +3668,8 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
 
   void _closePlayer() {
     _playSeq++;
+    _playerControlsHideTimer?.cancel();
+    _playerControlsHideTimer = null;
     _nativeStateTimer?.cancel(); _nativeStateTimer = null;
     unawaited(_newPipeChannel.invokeMethod('stopNative').catchError((_) {}));
     _bufferingRecoveryTimer?.cancel();
@@ -3565,6 +3723,9 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
     _bufferingRecoveryTimer?.cancel();
     _bufferingRecoveryTimer = null;
     _lyricsTicker?.cancel();
+    _playerControlsHideTimer?.cancel();
+    _playerControlsHideTimer = null;
+    _playerEventsChannel.setMethodCallHandler(null);
     _anim.dispose();
     _searchCtrl.dispose();
     _searchFocus.dispose();
@@ -4694,18 +4855,41 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
     final playerCard = ClipRRect(
       borderRadius: BorderRadius.circular(18),
       child: LayoutBuilder(
-        builder: (context, constraints) => MouseRegion(
-          onEnter: (_) {
-            if (!_playerControlsVisible && mounted) {
-              setState(() => _playerControlsVisible = true);
+        builder: (context, constraints) => Focus(
+          autofocus: horizontal && _lyricsEnabled,
+          onKeyEvent: (_, event) {
+            if (event is KeyDownEvent) {
+              final key = event.logicalKey;
+              final confirm = key == LogicalKeyboardKey.select ||
+                  key == LogicalKeyboardKey.enter ||
+                  key == LogicalKeyboardKey.numpadEnter ||
+                  key == LogicalKeyboardKey.gameButtonA ||
+                  key == LogicalKeyboardKey.space;
+              final direction = key == LogicalKeyboardKey.arrowUp ||
+                  key == LogicalKeyboardKey.arrowDown ||
+                  key == LogicalKeyboardKey.arrowLeft ||
+                  key == LogicalKeyboardKey.arrowRight;
+              if (confirm || direction) {
+                if (!_playerControlsVisible) {
+                  _revealPlayerControls(focusPlay: true);
+                  return KeyEventResult.handled;
+                }
+                _schedulePlayerControlsHide();
+                if (!_playerControlsFocusNode.hasFocus) {
+                  _playerControlsFocusNode.requestFocus();
+                  return KeyEventResult.handled;
+                }
+              } else if (_playerControlsVisible) {
+                _schedulePlayerControlsHide();
+              }
             }
+            return KeyEventResult.ignored;
           },
-          onExit: (_) {
-            if (_playerControlsVisible && mounted) {
-              setState(() => _playerControlsVisible = false);
-            }
-          },
-          child: Stack(
+          child: Listener(
+            onPointerDown: (_) => _revealPlayerControls(),
+            child: MouseRegion(
+              onEnter: (_) => _revealPlayerControls(),
+              child: Stack(
             fit: StackFit.expand,
             children: [
               Container(color: Colors.black),
@@ -4727,21 +4911,18 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                                event.logicalKey == LogicalKeyboardKey.numpadEnter ||
                                event.logicalKey == LogicalKeyboardKey.gameButtonA ||
                                event.logicalKey == LogicalKeyboardKey.space)) {
-                            setState(() => _playerControlsVisible = true);
-                            WidgetsBinding.instance.addPostFrameCallback((_) {
-                              if (mounted && _playerControlsVisible) _playerControlsFocusNode.requestFocus();
-                            });
+                            _revealPlayerControls(focusPlay: true);
                             return KeyEventResult.handled;
                           }
                           return KeyEventResult.ignored;
                         },
                         child: GestureDetector(
                           behavior: HitTestBehavior.opaque,
-                          onTap: () => setState(() => _playerControlsVisible = !_playerControlsVisible),
+                          onTap: () => _revealPlayerControls(),
                           child: WebViewWidget(controller: _youtubeEmbedController!),
                         ),
                       )
-                    : (!t.isShort && _lyricsEnabled)
+                    : (!t.isShort && _lyricsEnabled && !_musicVideoMode)
                         ? Container(
                             key: const ValueKey<String>('km-lyrics-media-hidden'),
                             color: Colors.black,
@@ -4756,27 +4937,14 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                                   (event.logicalKey == LogicalKeyboardKey.select || event.logicalKey == LogicalKeyboardKey.enter ||
                                    event.logicalKey == LogicalKeyboardKey.numpadEnter || event.logicalKey == LogicalKeyboardKey.gameButtonA ||
                                    event.logicalKey == LogicalKeyboardKey.space)) {
-                                if (_musicVideoMode) {
-                                  unawaited(_openMusicVideoFullscreen());
-                                } else {
-                                  setState(() => _playerControlsVisible = true);
-                                  WidgetsBinding.instance.addPostFrameCallback((_) {
-                                    if (mounted && _playerControlsVisible) _playerControlsFocusNode.requestFocus();
-                                  });
-                                }
+                                _revealPlayerControls(focusPlay: true);
                                 return KeyEventResult.handled;
                               }
                               return KeyEventResult.ignored;
                             },
                             child: GestureDetector(
                               behavior: HitTestBehavior.opaque,
-                              onTap: () {
-                                if (_musicVideoMode) {
-                                  unawaited(_openMusicVideoFullscreen());
-                                } else {
-                                  setState(() => _playerControlsVisible = !_playerControlsVisible);
-                                }
-                              },
+                              onTap: () => _revealPlayerControls(),
                               child: Stack(fit: StackFit.expand, children: [
                                 if (_musicVideoMode && !_musicVideoFullscreen)
                                   Center(
@@ -4960,6 +5128,14 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                                 icon: const Icon(Icons.skip_next_rounded,
                                     color: Colors.white, size: 21),
                               ),
+                              if (_musicVideoMode)
+                                IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  tooltip: 'Ecrã inteiro',
+                                  onPressed: () => unawaited(_openMusicVideoFullscreen()),
+                                  icon: const Icon(Icons.fullscreen_rounded,
+                                      color: Colors.white, size: 21),
+                                ),
                             ],
                           ),
                           SliderTheme(
@@ -5015,6 +5191,8 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                   ),
                 ),
             ],
+          ),
+            ),
           ),
         ),
       ),
