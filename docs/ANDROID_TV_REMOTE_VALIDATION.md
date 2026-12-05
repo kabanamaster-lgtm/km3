@@ -46,9 +46,33 @@ adb shell input keyevent KEYCODE_BACK
 - [ ] No button is reachable only by touch or mouse; all important actions can be activated with OK.
 - [ ] Focus never disappears off-screen; scrolling follows the focused item.
 
+## Audio / video buffering checks
+
+Start a clean log capture before testing playback:
+
+```bash
+adb logcat -c
+adb logcat -v time | grep -iE "ExoPlayer|LoadError|PlaybackException|NewPipe|buffering|HTTP"
+```
+
+In a second terminal, test a song from search, then another from a chart/list. For each one:
+- [ ] Audio starts without opening an external YouTube page.
+- [ ] Let it play for at least 3 minutes; note any repeated buffering.
+- [ ] Switch audio to its official video and back; playback resumes near the same position.
+- [ ] Skip to the next track; the next audio starts and does not reuse an expired prefetch URL.
+- [ ] Repeat once on a weaker Wi-Fi connection if possible.
+
+To save the captured log for diagnosis:
+
+```bash
+adb logcat -d -v time > km-playback-log.txt
+```
+
+Logs can contain device information. Review the file before sharing it.
+
 ## Record a failure
 
-If a step fails, note the screen, the focused item before pressing the key, the key pressed, and what happened. A short phone video of the TV is useful. Do not treat successful ADB key injection alone as proof that the visual focus/navigation is correct: verify the focus outline and the resulting screen on the TV.
+If a step fails, note the screen, the focused item before pressing the key, the key pressed, and what happened. For playback, also note the track, whether audio or video was selected, and whether buffering happened at startup or during playback. A short phone video of the TV is useful. Do not treat successful ADB key injection alone as proof that the visual focus/navigation is correct: verify the focus outline and the resulting screen on the TV.
 
 ## Limits
 
