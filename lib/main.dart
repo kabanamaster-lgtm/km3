@@ -3074,20 +3074,8 @@ class _HomeScreenState extends State<HomeScreen>
     final cached = _nativeAudioCache.remove(videoId);
     var audioUrl = (cached?['audioUrl'] ?? '').toString().trim();
     var audioMimeType = (cached?['audioMimeType'] ?? '').toString();
-    var newPipeSource = audioUrl.startsWith('http');
-
-    if (!audioUrl.startsWith('http')) {
-      try {
-        final streams = await _newPipeChannel.invokeMapMethod<String, dynamic>(
-          'extractYouTubeAudio', {'videoId': videoId},
-        ).timeout(const Duration(seconds: 9));
-        audioUrl = (streams?['audioUrl'] ?? '').toString().trim();
-        audioMimeType = (streams?['audioMimeType'] ?? '').toString();
-        newPipeSource = audioUrl.startsWith('http');
-      } catch (_) {
-        audioUrl = '';
-      }
-    }
+    var usedCachedUrl = audioUrl.startsWith('http');
+    var newPipeSource = false;
 
     Future<bool> tryAudioUrl(String url, String mimeType) async {
       if (!url.startsWith('http') || !mounted || seq != _playSeq) return false;
@@ -3097,7 +3085,7 @@ class _HomeScreenState extends State<HomeScreen>
           'audioMimeType': mimeType,
           'startPositionMs': 0,
           'playWhenReady': true,
-        }).timeout(const Duration(seconds: 8));
+        }).timeout(const Duration(seconds: 10));
         if (!mounted || seq != _playSeq) return false;
         return await _waitForNativeReady(seq);
       } catch (_) {
@@ -3105,47 +3093,65 @@ class _HomeScreenState extends State<HomeScreen>
       }
     }
 
+    // A pre-fetched URL may have expired. If it fails, stop that source and
+    // resolve a fresh URL for the same video before switching providers.
+    if (usedCachedUrl && await tryAudioUrl(audioUrl, audioMimeType)) {
+      _currentAudioStream = {'audioUrl': audioUrl, 'audioMimeType': audioMimeType};
+      _musicVideoMode = false;
+      _startNativeStatePolling();
+      return true;
+    }
+    if (usedCachedUrl) {
+      try { await _newPipeChannel.invokeMethod('stopNative'); } catch (_) {}
+      audioUrl = '';
+      audioMimeType = '';
+    }
+
+    if (!audioUrl.startsWith('http')) {
+      try {
+        final streams = await _newPipeChannel.invokeMapMethod<String, dynamic>(
+          'extractYouTubeAudio', {'videoId': videoId},
+        ).timeout(const Duration(seconds: 15));
+        audioUrl = (streams?['audioUrl'] ?? '').toString().trim();
+        audioMimeType = (streams?['audioMimeType'] ?? '').toString();
+        newPipeSource = audioUrl.startsWith('http');
+      } catch (_) {
+        audioUrl = '';
+      }
+    }
+
     if (await tryAudioUrl(audioUrl, audioMimeType)) {
-      _currentAudioStream = {
-        'audioUrl': audioUrl,
-        'audioMimeType': audioMimeType,
-      };
+      _currentAudioStream = {'audioUrl': audioUrl, 'audioMimeType': audioMimeType};
       _musicVideoMode = false;
       _startNativeStatePolling();
       return true;
     }
 
-    // Se o URL do NewPipe foi obtido mas não iniciou, libertar o leitor nativo
-    // antes de tentar a segunda fonte para a mesma música.
     if (newPipeSource) {
-      try {
-        await _newPipeChannel.invokeMethod('stopNative');
-      } catch (_) {}
+      try { await _newPipeChannel.invokeMethod('stopNative'); } catch (_) {}
     }
 
-    // Fallback: procurar streams exclusivamente de áudio com youtube_explode_dart.
-    // Tenta até três qualidades, começando pela mais alta, caso uma falhe.
+    // Independent fallback: try a stable high-quality audio-only stream.
     try {
       final manifest = await _yt.videos.streamsClient
           .getManifest(videoId)
           .timeout(const Duration(seconds: 12));
-      final audioStreams = manifest.audioOnly.toList()
-        ..sort((a, b) => a.bitrate.bitsPerSecond.compareTo(b.bitrate.bitsPerSecond));
-      for (final stream in audioStreams.reversed.take(3)) {
+      final sorted = manifest.audioOnly.toList()
+        ..sort((a, b) => b.bitrate.bitsPerSecond.compareTo(a.bitrate.bitsPerSecond));
+      final stableQuality = sorted.where((stream) =>
+          stream.bitrate.bitsPerSecond >= 128000 &&
+          stream.bitrate.bitsPerSecond <= 192000).toList();
+      final candidates = (stableQuality.isNotEmpty ? stableQuality : sorted).take(3);
+      for (final stream in candidates) {
         if (!mounted || seq != _playSeq) return false;
         final fallbackUrl = stream.url.toString();
         if (await tryAudioUrl(fallbackUrl, '')) {
-          _currentAudioStream = {
-            'audioUrl': fallbackUrl,
-            'audioMimeType': '',
-          };
+          _currentAudioStream = {'audioUrl': fallbackUrl, 'audioMimeType': ''};
           _musicVideoMode = false;
           _startNativeStatePolling();
           return true;
         }
-        try {
-          await _newPipeChannel.invokeMethod('stopNative');
-        } catch (_) {}
+        try { await _newPipeChannel.invokeMethod('stopNative'); } catch (_) {}
       }
     } catch (_) {}
 
