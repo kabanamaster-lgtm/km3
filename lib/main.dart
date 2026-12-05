@@ -2596,8 +2596,8 @@ class _HomeScreenState extends State<HomeScreen>
         final candidateTitle = _cleanQuery(rawCandidateTitle);
         final uploader = _cleanQuery((item['uploader'] ?? '').toString());
         final durationSeconds = (item['durationSeconds'] as num?)?.toInt() ?? 0;
-        if (RegExp(r'\\b(live|concert|fan.?edit|fan.?made|cover|karaoke|nightcore|slowed|reverb|sped up|reaction|compilation|remix)\\b', caseSensitive: false).hasMatch(rawCandidateTitle) ||
-            RegExp(r'\\b(fan.?made|fan.?edit|cover|karaoke|reaction)\\b', caseSensitive: false).hasMatch(uploader)) {
+        if (RegExp(r'\b(live|concert|fan.?edit|fan.?made|cover|karaoke|nightcore|slowed|reverb|sped up|reaction|compilation|remix)\b', caseSensitive: false).hasMatch(rawCandidateTitle) ||
+            RegExp(r'\b(fan.?made|fan.?edit|cover|karaoke|reaction)\b', caseSensitive: false).hasMatch(uploader)) {
           order++;
           continue;
         }
