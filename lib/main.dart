@@ -662,6 +662,8 @@ class _HomeScreenState extends State<HomeScreen>
 
   List<KMTrack> _allShorts = [];
   List<KMTrack> _shorts = [];
+  bool _shortsLoading = false;
+  String? _shortsError;
   List<KMTrack> _trendingTracks = [];
   List<KMTrack> _portugalTracks = [];
   List<KMTrack> _worldTracks = [];
@@ -914,6 +916,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   Future<void> _loadAll({bool showSpin = false}) async {
     if (showSpin && mounted) setState(() => _loading = true);
+    unawaited(_loadShorts());
     try {
       // Pedidos independentes em paralelo: reduzir o tempo do primeiro arranque.
       await Future.wait([
@@ -2200,7 +2203,7 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   void _selectTab(int idx) {
-    if (idx < 0 || idx > 3) return;
+    if (idx < 0 || idx > 4) return;
     final previousTab = _tab;
     setState(() {
       _tab = idx;
@@ -2211,6 +2214,7 @@ class _HomeScreenState extends State<HomeScreen>
     });
     if (_cur != null) _scheduleMiniPlayerControlsHide();
     unawaited(_syncPlaybackForTab(idx, previousTab));
+    if (idx == 4 && _allShorts.isEmpty) unawaited(_loadShorts());
     if (idx == 1 && MediaQuery.of(context).size.width > 700) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _tab == 1) _searchFocus.requestFocus();
@@ -2434,6 +2438,121 @@ class _HomeScreenState extends State<HomeScreen>
       }
     }
     return out;
+  }
+
+  Future<void> _loadShorts({bool force = false}) async {
+    if (_shortsLoading || (!force && _allShorts.isNotEmpty)) return;
+    if (mounted) setState(() { _shortsLoading = true; _shortsError = null; });
+    try {
+      final items = await _fetchShorts();
+      if (!mounted) return;
+      setState(() {
+        _allShorts = items;
+        _shorts = items.take(40).toList();
+        _shortsLoading = false;
+        if (items.isEmpty) _shortsError = 'Não foi possível carregar os Shorts do canal KM Music Hits.';
+      });
+      await _saveCatalog();
+    } catch (_) {
+      if (mounted) setState(() {
+        _shortsLoading = false;
+        _shortsError = 'Falha ao carregar os Shorts. Tenta novamente.';
+      });
+    }
+  }
+
+  Widget _shortsView(bool tv) {
+    final width = tv ? 190.0 : 150.0;
+    final height = tv ? 330.0 : 275.0;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(children: [
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Shorts · KM Music Hits',
+              style: TextStyle(color: Colors.white, fontSize: tv ? 25 : 22, fontWeight: FontWeight.w900)),
+            const SizedBox(height: 4),
+            const Text('Vídeos curtos do canal oficial',
+              style: TextStyle(color: Colors.white54, fontSize: 11)),
+          ])),
+          IconButton(
+            tooltip: 'Atualizar Shorts',
+            onPressed: _shortsLoading ? null : () => _loadShorts(force: true),
+            icon: Icon(Icons.refresh_rounded, color: _shortsLoading ? Colors.white30 : Colors.white70),
+          ),
+        ]),
+        const SizedBox(height: 16),
+        if (_shortsLoading && _shorts.isEmpty)
+          const Center(child: Padding(
+            padding: EdgeInsets.all(28),
+            child: CircularProgressIndicator(color: kBluePrimary),
+          ))
+        else if (_shorts.isEmpty)
+          Center(child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(children: [
+              const Icon(Icons.smart_display_rounded, color: Colors.white38, size: 38),
+              const SizedBox(height: 10),
+              Text(_shortsError ?? 'Ainda não há Shorts disponíveis.',
+                textAlign: TextAlign.center, style: const TextStyle(color: Colors.white60)),
+              TextButton(onPressed: () => _loadShorts(force: true),
+                child: const Text('Tentar novamente')),
+            ]),
+          ))
+        else
+          SizedBox(
+            height: height,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: _shorts.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 12),
+              itemBuilder: (context, index) {
+                final item = _shorts[index];
+                return SizedBox(
+                  width: width,
+                  child: _CardBtn(
+                    radius: 16,
+                    autofocus: tv && index == 0,
+                    onTap: () => _playAt(_shorts, index, title: 'KM Shorts'),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: kCardDark,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: Colors.white.withOpacity(0.10)),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: Column(children: [
+                        Expanded(child: Stack(fit: StackFit.expand, children: [
+                          CachedNetworkImage(
+                            imageUrl: item.coverUrl,
+                            fit: BoxFit.cover,
+                            errorWidget: (_, __, ___) => const ColoredBox(
+                              color: Colors.black,
+                              child: Icon(Icons.smart_display_rounded, color: kBlueSoft, size: 36),
+                            ),
+                          ),
+                          const Center(child: Icon(Icons.play_circle_fill_rounded,
+                            color: Colors.white, size: 42)),
+                        ])),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(10, 9, 10, 10),
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(item.title, maxLines: 2, overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800)),
+                            const SizedBox(height: 3),
+                            const Text('KM Music Hits', maxLines: 1,
+                              style: TextStyle(color: Colors.white54, fontSize: 10)),
+                          ]),
+                        ),
+                      ]),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+      ],
+    );
   }
 
   Future<void> _openCollection(KMCollectionItem item) async {
@@ -6152,6 +6271,8 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                     icon: Icon(Icons.favorite_rounded), label: 'Favoritos'),
                 BottomNavigationBarItem(
                     icon: Icon(Icons.live_tv_rounded), label: 'TV'),
+                BottomNavigationBarItem(
+                    icon: Icon(Icons.smart_display_rounded), label: 'Shorts'),
               ],
             ),
       body: _AmoledBlueBg(
@@ -6198,7 +6319,8 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                                           'Início',
                                           'Pesquisa',
                                           'Favoritos',
-                                          'TV'
+                                          'TV',
+                                          'Shorts'
                                         ].asMap().entries)
                                           Padding(
                                             padding: const EdgeInsets.symmetric(
@@ -6446,6 +6568,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                                               ),
                                             ),
                                           if (_tab == 2) _favoritesView(tv),
+                                          if (_tab == 4) _shortsView(tv),
                                         ],
                                       ),
                                     ),
