@@ -2711,14 +2711,16 @@ class _HomeScreenState extends State<HomeScreen>
       return candidates.take(8).map((entry) => entry.key).toList();
     }().timeout(const Duration(seconds: 10), onTimeout: () => <String>[]);
 
-    final sources = await Future.wait<List<String>>([newPipeFuture, youtubeFuture]);
-    final combined = <String>[];
-    // Keep NewPipe's official-channel scoring first, then append independent
-    // youtube_explode alternatives in case the first stream is unavailable.
-    for (final id in [...sources[0], ...sources[1]]) {
-      if (id.isNotEmpty && !combined.contains(id)) combined.add(id);
-    }
-    return combined.take(12).toList();
+    // Return the first usable search provider immediately. Waiting for both
+    // providers made the player sit on "A procurar" even when one already had
+    // a valid official-audio match. The other provider remains available as a
+    // fallback if the first stream cannot be extracted or played.
+    return Future.any<List<String>>([
+      newPipeFuture.then((ids) async =>
+          ids.isNotEmpty ? ids : await youtubeFuture),
+      youtubeFuture.then((ids) async =>
+          ids.isNotEmpty ? ids : await newPipeFuture),
+    ]);
   }
 
   Future<String?> _resolveStreamUrl(KMTrack t,
@@ -4997,7 +4999,7 @@ class _HomeScreenState extends State<HomeScreen>
                                 ),
                                 const SizedBox(height: 11),
                                 const Text(
-                                  'A procurar no YouTube…',
+                                  'A preparar áudio…',
                                   textAlign: TextAlign.center,
                                   style: TextStyle(color: Colors.white70, fontSize: 12),
                                 ),
@@ -5364,7 +5366,7 @@ class _HomeScreenState extends State<HomeScreen>
         Expanded(
           // Portrait video still preserves its source ratio, but leaves
           // enough vertical room for the related-track queue below.
-          flex: _musicVideoMode ? (ar < 1.0 ? 5 : 6) : 7,
+          flex: _musicVideoMode ? (ar < 1.0 ? 5 : 5) : 5,
           child: Center(
             child: AspectRatio(
               aspectRatio: ar,
@@ -5373,7 +5375,7 @@ class _HomeScreenState extends State<HomeScreen>
           ),
         ),
         const SizedBox(height: 8),
-        Expanded(flex: 3, child: secondaryCard),
+        Expanded(flex: 5, child: secondaryCard),
       ],
     );
   }
@@ -5631,7 +5633,7 @@ class _HomeScreenState extends State<HomeScreen>
             children: [
               Column(
                 children: [
-                  if (_cur == null || _minimized)
+                  if (_cur == null || _minimized || tv)
                     Padding(
                     padding: EdgeInsets.fromLTRB(20, tv ? 16 : 12, 20, 10),
                     child: tv
