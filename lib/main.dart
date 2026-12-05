@@ -2128,6 +2128,9 @@ class _HomeScreenState extends State<HomeScreen>
     _musicSessionBeforeTv = _cur != null;
     _musicWasPlayingBeforeTv = _nativePlaying || _youtubeEmbedPlaying;
     _musicVideoBeforeTv = _musicVideoMode;
+    if (_youtubeEmbedController != null) {
+      _musicPositionBeforeTvMs = _youtubeEmbedPositionMs.round();
+    }
     if (_nativeReady && _cur != null) {
       try {
         final state = await _newPipeChannel.invokeMapMethod<String, dynamic>('nativeState');
@@ -2168,10 +2171,16 @@ class _HomeScreenState extends State<HomeScreen>
         _musicSessionBeforeTv = false;
         _musicWasPlayingBeforeTv = false;
         if (_youtubeEmbedController != null && _youtubeEmbedVideoId != null) {
+          final resumeSeconds = _musicPositionBeforeTvMs / 1000.0;
+          await _youtubeEmbedController!.runJavaScript(
+            'player.seekTo($resumeSeconds, true);').catchError((_) {});
           if (wasPlaying) {
             await _youtubeEmbedController!.runJavaScript('player.playVideo();').catchError((_) {});
-            if (mounted) setState(() => _youtubeEmbedPlaying = true);
           }
+          if (mounted) setState(() {
+            _youtubeEmbedPositionMs = _musicPositionBeforeTvMs.toDouble();
+            _youtubeEmbedPlaying = wasPlaying;
+          });
         } else if ((track.youtubeVideoId ?? '').isNotEmpty) {
           _musicVideoMode = false;
           final restored = await _startAudioOnly(track.youtubeVideoId!, seq,
