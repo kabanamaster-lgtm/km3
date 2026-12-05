@@ -4729,7 +4729,11 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   double _mediaAspectRatio(KMTrack t, bool ready) {
-    return _musicVideoMode ? (16 / 9) : 1.0;
+    // Use the dimensions reported by the selected video stream, not a
+    // fixed 16:9 frame. Audio artwork remains square.
+    return _musicVideoMode
+        ? _musicVideoAspectRatio.clamp(0.5, 2.4).toDouble()
+        : 1.0;
   }
 
   String _formatPlayerTime(double milliseconds) {
@@ -5337,11 +5341,12 @@ class _HomeScreenState extends State<HomeScreen>
             flex: _musicVideoMode
                 ? (ar >= 1.55 ? 10 : (ar >= 1.0 ? 8 : 7))
                 : 8,
-            child: _musicVideoMode
-                ? playerCard
-                : Center(
-                    child: AspectRatio(aspectRatio: 1, child: playerCard),
-                  ),
+            child: Center(
+              child: AspectRatio(
+                aspectRatio: ar,
+                child: playerCard,
+              ),
+            ),
           ),
           const SizedBox(width: 8),
           Expanded(flex: 5, child: secondaryCard),
@@ -5354,12 +5359,13 @@ class _HomeScreenState extends State<HomeScreen>
         // No mobile, o cartão de áudio/letras também é quadrado; o vídeo
         // conserva a proporção real do conteúdo e adapta-se ao espaço.
         Expanded(
-          flex: _musicVideoMode ? 6 : 7,
-          child: _musicVideoMode
-              ? playerCard
-              : Center(
-                  child: AspectRatio(aspectRatio: 1, child: playerCard),
-                ),
+          flex: _musicVideoMode ? (ar < 1.0 ? 8 : 6) : 7,
+          child: Center(
+            child: AspectRatio(
+              aspectRatio: ar,
+              child: playerCard,
+            ),
+          ),
         ),
         const SizedBox(height: 8),
         Expanded(flex: 3, child: secondaryCard),
