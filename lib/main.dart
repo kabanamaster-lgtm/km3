@@ -5918,7 +5918,7 @@ class _HomeScreenState extends State<HomeScreen>
                       constraints: const BoxConstraints(maxWidth: 1280),
                       child: _tvScreenKey.currentState!.buildSharedMiniPlayer(tv),
                     ),
-                  if (_cur != null && _minimized)
+                  if (_tab != 3 && _cur != null && _minimized)
                     ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 1280),
                       child: _miniPlayer(tv, ready, durMs, maxMs, posMs, ar),
@@ -6003,11 +6003,10 @@ class _KMTvScreenState extends State<KMTvScreen> {
   Timer? _tvNativePollTimer;
   bool _loading = true, _starting = false, _fullScreen = false, _controls = true;
   bool _playerRouteOpen = false;
-  bool _showGuide = false, _muted = false;
+  bool _muted = false;
   bool _miniPlayerCollapsed = false;
   bool _webChannelMode = false;
   WebViewController? _webChannelController;
-  int _tvSection = 0;
   int _tvCategory = 0; // 0 = generalistas, 1 = desporto
   String? _message;
   String _filter = '';
@@ -6999,7 +6998,6 @@ Future<void> activateForTab() async {
 
     final hasPlayer = this.hasPlayer;
     final playlist = _channelPlaylist(shown, tv);
-    final guide = _tvSection == 1 ? _guideView(allMatching, tv, now) : null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -7009,28 +7007,11 @@ Future<void> activateForTab() async {
           child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(children: [
-              tab('Em direto', Icons.live_tv_rounded, _tvSection == 0,
-                () => setState(() { _tvSection = 0; _showGuide = false; })),
+              tab('Generalistas', Icons.tv_rounded, _tvCategory == 0,
+                () => setState(() => _tvCategory = 0)),
               const SizedBox(width: 7),
-              tab('Programação', Icons.calendar_month_rounded, _tvSection == 1,
-                () => setState(() { _tvSection = 1; _showGuide = true; })),
-              if (_tvSection == 0) ...[
-                const SizedBox(width: 14),
-                tab('Generalistas', Icons.tv_rounded, _tvCategory == 0,
-                  () => setState(() => _tvCategory = 0)),
-                const SizedBox(width: 7),
-                tab('Desporto', Icons.sports_soccer_rounded, _tvCategory == 1,
-                  () => setState(() => _tvCategory = 1)),
-              ],
-
-              if (!_loading && _programmes.isNotEmpty) ...[
-                const SizedBox(width: 12),
-                const Row(children: [
-                  Icon(Icons.circle, color: Color(0xFFE50935), size: 7),
-                  SizedBox(width: 5),
-                  Text('EPG disponível', style: TextStyle(color: Colors.white54, fontSize: 10)),
-                ]),
-              ],
+              tab('Desporto', Icons.sports_soccer_rounded, _tvCategory == 1,
+                () => setState(() => _tvCategory = 1)),
             ]),
           ),
         ),
@@ -7072,9 +7053,7 @@ Future<void> activateForTab() async {
                       icon: const Icon(Icons.refresh_rounded), label: const Text('Tentar novamente')),
                   ]),
                 ))
-              : guide != null
-                  ? guide
-                  : tv
+              : tv
                     ? Padding(
                       padding: const EdgeInsets.fromLTRB(30, 2, 30, 22),
                       child: Row(
