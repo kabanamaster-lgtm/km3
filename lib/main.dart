@@ -8,7 +8,6 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:youtube_explode_dart/youtube_explode_dart.dart' as yt;
-import 'package:video_player/video_player.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -645,9 +644,6 @@ class _HomeScreenState extends State<HomeScreen>
   final List<String> _searchHistory = [];
   final List<_LyricLine> _syncedLyrics = [];
   Timer? _lyricsTicker;
-  Timer? _bufferingRecoveryTimer;
-  bool _bufferRecoveryUsed = false;
-  bool _bufferRecoveryRunning = false;
   bool _lyricsEnabled = false;
   bool _lyricsLoading = false;
   String? _lyricsError;
@@ -714,7 +710,6 @@ class _HomeScreenState extends State<HomeScreen>
   double _dragMs = 0;
   int _tab = 0;
 
-  VideoPlayerController? _vc;
   Timer? _nativeStateTimer;
   DateTime? _nativeBufferingSince;
   bool _nativeBufferRecoveryUsed = false;
@@ -3482,99 +3477,6 @@ class _HomeScreenState extends State<HomeScreen>
     _prefetchNext(_queue, _qIdx);
   }
 
-  void _watchPlaybackController(
-      VideoPlayerController controller, KMTrack track, int seq) {
-    controller.addListener(() {
-      if (!mounted || _vc != controller || seq != _playSeq) return;
-      final value = controller.value;
-      if (!_dragging) setState(() {});
-
-      if (value.isBuffering && value.isPlaying &&
-          !_bufferRecoveryUsed &&
-          !_bufferRecoveryRunning) {
-        _bufferingRecoveryTimer ??= Timer(const Duration(seconds: 9), () {
-          if (mounted && _vc == controller && seq == _playSeq &&
-              controller.value.isBuffering && controller.value.isPlaying) {
-            unawaited(_recoverFromLongBuffer(controller, track, seq));
-          }
-        });
-      } else if (!value.isBuffering) {
-        _bufferingRecoveryTimer?.cancel();
-        _bufferingRecoveryTimer = null;
-      }
-
-      final ended = value.isCompleted;
-      if (ended && !_advancingOnEnd &&
-          _qIdx >= 0 && _qIdx + 1 < _queue.length) {
-        _advancingOnEnd = true;
-        final nextIndex = _qIdx + 1;
-        final activeQueue = _queue;
-        final activeTitle = _qTitle;
-        scheduleMicrotask(() {
-          if (mounted && _vc == controller && seq == _playSeq) {
-            _playAt(activeQueue, nextIndex, title: activeTitle);
-          }
-        });
-      }
-    });
-  }
-
-  Future<void> _recoverFromLongBuffer(
-      VideoPlayerController oldController, KMTrack track, int seq) async {
-    if (_bufferRecoveryRunning || _bufferRecoveryUsed ||
-        !mounted || _vc != oldController || seq != _playSeq) return;
-    _bufferRecoveryRunning = true;
-    _bufferRecoveryUsed = true;
-    final resumeAt = oldController.value.position;
-    final shouldPlay = oldController.value.isPlaying;
-    VideoPlayerController? replacement;
-    try {
-      final url = await _resolveStreamUrl(
-        track,
-        forceRefresh: true,
-        maxQuality: yt.VideoQuality.medium480,
-      ).timeout(const Duration(seconds: 14));
-      if (url == null || url.isEmpty || !mounted ||
-          seq != _playSeq || _vc != oldController) return;
-
-      replacement = VideoPlayerController.networkUrl(
-        Uri.parse(url),
-        httpHeaders: const {
-          'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36',
-          'Referer': 'https://www.youtube.com/',
-          'Origin': 'https://www.youtube.com',
-        },
-        videoPlayerOptions: VideoPlayerOptions(
-          allowBackgroundPlayback: false,
-        ),
-      );
-      await replacement.initialize().timeout(const Duration(seconds: 20));
-      if (!mounted || seq != _playSeq || _vc != oldController) {
-        await replacement.dispose();
-        return;
-      }
-      final duration = replacement.value.duration;
-      final safePosition = resumeAt < duration
-          ? resumeAt
-          : Duration.zero;
-      await replacement.seekTo(safePosition);
-      _vc = replacement;
-      _watchPlaybackController(replacement, track, seq);
-      if (shouldPlay) await replacement.play();
-      await oldController.dispose();
-    } catch (_) {
-      if (replacement != null) {
-        if (_vc == replacement) _vc = oldController;
-        await replacement.dispose();
-      }
-    } finally {
-      _bufferRecoveryRunning = false;
-      _bufferingRecoveryTimer?.cancel();
-      _bufferingRecoveryTimer = null;
-      if (mounted && seq == _playSeq) setState(() {});
-    }
-  }
-
   Future<void> _playAt(List<KMTrack> list, int idx,
       {String? title, KMCollectionItem? collection}) async {
     if (idx < 0 || idx >= list.length) return;
@@ -3593,9 +3495,6 @@ class _HomeScreenState extends State<HomeScreen>
     _nativePositionMs = 0; _nativeDurationMs = 0;
     _musicWasPlayingBeforeTv = false;
     final seq = ++_playSeq;
-    _bufferingRecoveryTimer?.cancel();
-    _bufferRecoveryUsed = false;
-    _bufferRecoveryRunning = false;
     _nativeBufferingSince = null;
     _nativeBufferRecoveryUsed = false;
     _nativeBufferRecoveryRunning = false;
@@ -3638,10 +3537,6 @@ class _HomeScreenState extends State<HomeScreen>
       final target = (idx * 62.0).clamp(0.0, _relatedTracksScroll.position.maxScrollExtent);
       _relatedTracksScroll.animateTo(target, duration: const Duration(milliseconds: 260), curve: Curves.easeOutCubic);
     });
-
-    final oldVc = _vc;
-    _vc = null;
-    if (oldVc != null) unawaited(oldVc.dispose());
 
     try {
       final queryKey = '${track.title.toLowerCase().trim()}__${track.artist.toLowerCase().trim()}';
@@ -3789,15 +3684,8 @@ class _HomeScreenState extends State<HomeScreen>
     _miniPlayerControlsHideTimer = null;
     _nativeStateTimer?.cancel(); _nativeStateTimer = null;
     unawaited(_newPipeChannel.invokeMethod('stopNative').catchError((_) {}));
-    _bufferingRecoveryTimer?.cancel();
-    _bufferingRecoveryTimer = null;
     _currentAudioStream = null;
     _musicVideoMode = false;
-    final oldVc = _vc;
-    _vc = null;
-    if (oldVc != null) {
-      unawaited(oldVc.dispose());
-    }
     if (mounted) {
       setState(() {
         _cur = null;
@@ -3830,8 +3718,6 @@ class _HomeScreenState extends State<HomeScreen>
   void dispose() {
     _nativeStateTimer?.cancel();
     unawaited(_newPipeChannel.invokeMethod('stopNative').catchError((_) {}));
-    _bufferingRecoveryTimer?.cancel();
-    _bufferingRecoveryTimer = null;
     _lyricsTicker?.cancel();
     _playerControlsHideTimer?.cancel();
     _playerControlsHideTimer = null;
@@ -3852,11 +3738,6 @@ class _HomeScreenState extends State<HomeScreen>
     _searchTimer?.cancel();
     _spotlightTimer?.cancel();
     _spotlightController.dispose();
-    final oldVc = _vc;
-    _vc = null;
-    if (oldVc != null) {
-      unawaited(oldVc.dispose());
-    }
     _yt.close();
     super.dispose();
   }
