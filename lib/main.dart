@@ -6417,7 +6417,15 @@ class _KMTvScreenState extends State<KMTvScreen> {
     if (_fullScreen) await _returnToChannels();
   }
 
-    int _preferredChannelIndex() => _channels.isEmpty ? -1 : 0;
+    int _preferredChannelIndex() {
+      if (_channels.isEmpty) return -1;
+      final cnnIndex = _channels.indexWhere(
+        (channel) => _normaliseTvName(channel.name) == 'cnnportugal',
+      );
+      // A CNN Portugal continua a abrir por defeito; a lista visível mantém
+      // a ordenação de prioridade definida para os restantes canais.
+      return cnnIndex >= 0 ? cnnIndex : 0;
+    }
 
 Future<void> activateForTab() async {
     if (_channels.isEmpty) {
