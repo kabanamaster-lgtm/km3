@@ -2136,8 +2136,9 @@ class _HomeScreenState extends State<HomeScreen>
         final state = await _newPipeChannel.invokeMapMethod<String, dynamic>('nativeState');
         _musicPositionBeforeTvMs =
             (state?['positionMs'] as num?)?.toInt() ?? _nativePositionMs.round();
-        if (state?['playing'] is bool) {
-          _musicWasPlayingBeforeTv = state!['playing'] == true;
+        final shouldResume = state?['playWhenReady'] ?? state?['playing'];
+        if (shouldResume is bool) {
+          _musicWasPlayingBeforeTv = shouldResume;
         }
       } catch (_) {
         _musicPositionBeforeTvMs = _nativePositionMs.round();
