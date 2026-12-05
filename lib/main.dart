@@ -5779,8 +5779,18 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
       return Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // O vídeo recebe mais largura; a capa quadrada mantém proporção equilibrada.
-          Expanded(flex: t.isShort ? 7 : (_musicVideoMode ? (ar >= 1.55 ? 10 : (ar >= 1.0 ? 8 : 7)) : 8), child: playerCard),
+          // Em áudio/letras, a própria caixa do leitor passa a ser 1:1.
+          // Assim a capa não fica centrada dentro de uma área 16:9 com barras.
+          Expanded(
+            flex: t.isShort ? 7 : (_musicVideoMode
+                ? (ar >= 1.55 ? 10 : (ar >= 1.0 ? 8 : 7))
+                : 8),
+            child: _musicVideoMode || t.isShort
+                ? playerCard
+                : Center(
+                    child: AspectRatio(aspectRatio: 1, child: playerCard),
+                  ),
+          ),
           const SizedBox(width: 8),
           Expanded(flex: t.isShort ? 6 : 5, child: secondaryCard),
         ],
@@ -5789,8 +5799,16 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
 
     return Column(
       children: [
-        // Em mobile, reduzir a altura disponível do leitor no modo 16:9.
-        Expanded(flex: t.isShort ? 6 : (_musicVideoMode ? 6 : 7), child: playerCard),
+        // No mobile, o cartão de áudio/letras também é quadrado; o vídeo
+        // conserva a proporção real do conteúdo e adapta-se ao espaço.
+        Expanded(
+          flex: t.isShort ? 6 : (_musicVideoMode ? 6 : 7),
+          child: _musicVideoMode || t.isShort
+              ? playerCard
+              : Center(
+                  child: AspectRatio(aspectRatio: 1, child: playerCard),
+                ),
+        ),
         const SizedBox(height: 8),
         Expanded(flex: t.isShort ? 5 : 3, child: secondaryCard),
       ],
