@@ -4098,7 +4098,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
               setState(() {
                 _musicVideoMode = true;
                 _musicVideoAspectRatio = width > 0 && height > 0
-                    ? (width / height).clamp(0.5, 2.4)
+                    ? (width / height).clamp(0.5, 2.4).toDouble()
                     : 16 / 9;
                 _nativeReady = true;
                 _loadingPlayer = false;
