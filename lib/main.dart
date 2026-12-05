@@ -5716,7 +5716,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                         fontSize: 12.5)),
               ),
 
-              if (!t.isShort && ready && _currentAudioStream != null) ...[
+              if (!t.isShort && ready) ...[
                 _CardBtn(
                   radius: 18,
                   active: _lyricsEnabled,
@@ -5911,7 +5911,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                         fontSize: 13.5,
                         fontWeight: FontWeight.w700)),
               ),
-              if (!t.isShort && ready) ...[
+              if (!t.isShort && ready && _currentAudioStream != null) ...[
                 _CardBtn(
                   radius: 18,
                   active: _musicVideoMode,
