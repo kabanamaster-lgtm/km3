@@ -6463,7 +6463,7 @@ Future<void> activateForTab() async {
               child: Row(children: [
                 ClipRRect(borderRadius: BorderRadius.circular(7), child: SizedBox(
                   width: tv ? 88 : 58, height: tv ? 60 : 40,
-                  child: ready
+                  child: ready && !_fullScreen
                     ? const AndroidView(viewType: 'km.exoplayer/player')
                     : const ColoredBox(color: Colors.black, child: Icon(Icons.live_tv_rounded, color: kBlueSoft)),
                 )),
@@ -7359,7 +7359,7 @@ Future<void> activateForTab() async {
                   border: Border.all(color: kBluePrimary.withOpacity(0.42), width: 1.2),
                 ),
                 child: Stack(fit: StackFit.expand, children: [
-                  if (ready)
+                  if (ready && !_fullScreen)
                     const AndroidView(viewType: 'km.exoplayer/player')
                   else
                     const Center(child: Icon(Icons.live_tv_rounded, color: Colors.white54, size: 42)),
