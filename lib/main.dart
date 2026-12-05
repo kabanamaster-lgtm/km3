@@ -6759,15 +6759,23 @@ Future<void> activateForTab() async {
   }
 
   Future<bool> _tryPlayExtractedWebStream(
-    String sourceUrl, String pageUrl, int channelIndex,
-  ) async {
+    String sourceUrl, String pageUrl, int channelIndex, {
+    String mimeHint = '',
+  }) async {
     final uri = Uri.tryParse(sourceUrl);
     if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) return false;
     final path = uri.path.toLowerCase();
+    final hint = mimeHint.toLowerCase();
     final mime = path.endsWith('.m3u8') ? 'application/x-mpegURL'
         : path.endsWith('.mpd') ? 'application/dash+xml'
         : path.endsWith('.mp4') ? 'video/mp4'
         : path.endsWith('.webm') ? 'video/webm'
+        : path.endsWith('.ts') ? 'video/mp2t'
+        : hint.contains('mpegurl') || hint.contains('m3u8')
+            ? 'application/x-mpegURL'
+        : hint.contains('dash') || hint.contains('mpd')
+            ? 'application/dash+xml'
+        : hint.startsWith('video/') ? hint
         : '';
     if (mime.isEmpty) return false;
 
@@ -6884,7 +6892,12 @@ Future<void> activateForTab() async {
         if (!mounted || _selected != index) return;
         final extractedSource = (webState['streamUrl'] ?? webState['currentSrc'] ?? webState['src'] ?? '').toString();
         if (extractedSource.isNotEmpty &&
-            await _tryPlayExtractedWebStream(extractedSource, officialUrl, index)) {
+            await _tryPlayExtractedWebStream(
+              extractedSource,
+              officialUrl,
+              index,
+              mimeHint: (webState['sourceType'] ?? '').toString(),
+            )) {
           return;
         }
         if (!mounted || _selected != index) return;
