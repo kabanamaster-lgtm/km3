@@ -53,6 +53,11 @@ internal object KMNativePlayer {
             true
         )
         p.repeatMode = Player.REPEAT_MODE_OFF
+        // KM intentionally plays without subtitles/captions in both audio
+        // and video modes.
+        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            .build()
         p.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 // Preserve ExoPlayer's error code so Flutter can abandon a
