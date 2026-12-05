@@ -3126,13 +3126,14 @@ class _HomeScreenState extends State<HomeScreen>
         item.artist.toLowerCase().trim() != artist.toLowerCase()).toList();
       final ordered = [...sameArtist, ...otherRelated].take(12).toList();
       if (ordered.isEmpty) {
-        _relatedQueuePrepared = true;
         if (startPlayback) {
+          _relatedQueuePrepared = true;
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
             content: Text('Não foram encontradas músicas relacionadas para continuar.'),
             duration: Duration(seconds: 3),
           ));
         }
+        // If the early prefetch found nothing, allow one fresh attempt at track end.
         return;
       }
       final nextQueue = <KMTrack>[track, ...ordered];
