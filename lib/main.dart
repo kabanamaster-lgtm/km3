@@ -6462,7 +6462,9 @@ Future<void> activateForTab() async {
       if (!mounted || _channels.isEmpty) return;
     }
     if (_selected >= 0 && _selected < _channels.length && _tvNativeReady) {
-      await _tvNativeChannel.invokeMethod('resumeNative');
+      if (!_webChannelMode) {
+        await _tvNativeChannel.invokeMethod('resumeNative');
+      }
       if (mounted) setState(() { _tvNativePlaying = true; _fullScreen = false; _controls = false; });
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
       widget.onStateChanged?.call();
@@ -6605,7 +6607,14 @@ Future<void> activateForTab() async {
 
   Future<void> _toggleTvPlayback() async {
     if (_webChannelMode && _webChannelController != null) {
-      await _webChannelController!.reload();
+      final shouldPlay = !_tvNativePlaying;
+      try {
+        await _webChannelController!.runJavaScript(
+          "document.querySelectorAll('video').forEach(v => { if (" +
+          (shouldPlay ? "true" : "false") +
+          ") { v.play().catch(()=>{}); } else { v.pause(); } });");
+      } catch (_) {}
+      if (mounted) setState(() => _tvNativePlaying = shouldPlay);
       _revealControls();
       return;
     }
@@ -7039,6 +7048,7 @@ Future<void> activateForTab() async {
     try {
       final officialUrl = _officialServiceUrl(channel);
       if (officialUrl != null) {
+        await _tvNativeChannel.invokeMethod('stopNative').catchError((_) {});
         final controller = await _createTvWebController(officialUrl)
             .timeout(const Duration(seconds: 20));
         if (!mounted || _selected != index) return;
@@ -7158,6 +7168,7 @@ Future<void> activateForTab() async {
   Future<void> _openOfficialService() async {
     if (_selected < 0 || _selected >= _channels.length) return;
     final url = _officialServiceUrl(_channels[_selected]);
+    if (url == null) return;
     try {
       final opened = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
       if (!opened && mounted) {
