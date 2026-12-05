@@ -6476,10 +6476,15 @@ Future<void> activateForTab() async {
       if (!channels.any((c) => _normaliseTvName(c.name) == 'cmtv')) {
         channels.add(const _KMTvChannel(
           name: 'CMTV',
-          url: 'https://oca-multimedia-tvemdireto.blogspot.com/p/cmtv.html',
+          url: 'https://live.cmjornal.pt/live/cmtv/playlist.m3u8',
           id: 'cmtv',
           logo: '',
           group: 'Generalistas',
+          headers: const {
+            'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
+            'Referer': 'https://www.cmjornal.pt/',
+            'Origin': 'https://www.cmjornal.pt',
+          },
         ));
       }
       if (!channels.any((c) => _normaliseTvName(c.name) == 'traceurban')) {
