@@ -2063,7 +2063,9 @@ class _HomeScreenState extends State<HomeScreen>
         _musicPositionBeforeTvMs = _nativePositionMs.round();
       }
     }
-    if (_nativePlaying) {
+    // Pause the shared ExoPlayer even while buffering so the TV stream
+    // never overlaps with music audio.
+    if (_cur != null) {
       await _newPipeChannel.invokeMethod('pauseNative').catchError((_) {});
       _nativePlaying = false;
     }
@@ -2079,6 +2081,8 @@ class _HomeScreenState extends State<HomeScreen>
     if (previousTab == 3) {
       await _tvScreenKey.currentState?.deactivateForTab();
       if (_musicSessionBeforeTv && _cur != null) {
+        if (mounted) setState(() => _miniPlayerControlsVisible = true);
+        _scheduleMiniPlayerControlsHide();
         final track = _cur!;
         final seq = _playSeq;
         final wasPlaying = _musicWasPlayingBeforeTv;
