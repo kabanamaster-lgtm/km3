@@ -6730,7 +6730,19 @@ Future<void> activateForTab() async {
       final key = _normaliseTvName(raw);
       final direct = aliases[key];
       if (direct != null) return direct;
-      final withoutQuality = key.replaceFirst(RegExp(r'(hd|fhd|uhd|4k|sd)$'), '');
+      var withoutQuality = key;
+      for (final suffix in ['portugal', 'pt']) {
+        if (withoutQuality.endsWith(suffix) && withoutQuality.length > suffix.length) {
+          withoutQuality = withoutQuality.substring(0, withoutQuality.length - suffix.length);
+          break;
+        }
+      }
+      for (final suffix in ['fullhd', 'fhd', 'uhd', '4k', 'hd', 'sd']) {
+        if (withoutQuality.endsWith(suffix) && withoutQuality.length > suffix.length) {
+          withoutQuality = withoutQuality.substring(0, withoutQuality.length - suffix.length);
+          break;
+        }
+      }
       final qualityMatch = aliases[withoutQuality];
       if (qualityMatch != null) return qualityMatch;
     }
@@ -6797,17 +6809,20 @@ Future<void> activateForTab() async {
           }
           return {found:false, playing:false, clicked:false};
         }
+        try {
+          Array.from(video.textTracks || []).forEach(track => { track.mode = 'disabled'; });
+        } catch (_) {}
         if (command === 'toggle') {
           if (video.paused || video.ended) {
-            video.muted = false;
-            video.volume = 1.0;
+            video.muted = ${muted};
+            video.volume = ${volume};
             video.play().catch(() => {});
           } else {
             video.pause();
           }
         } else if (command === 'play') {
-          video.muted = false;
-          video.volume = 1.0;
+          video.muted = ${muted};
+          video.volume = ${volume};
           video.play().catch(() => {});
         } else if (command === 'pause') {
           video.pause();
