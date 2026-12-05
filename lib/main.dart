@@ -6990,6 +6990,7 @@ Future<void> activateForTab() async {
         if (channel.drmScheme.isNotEmpty && channel.drmLicenseUrl.isNotEmpty) ...{
           'drmScheme': channel.drmScheme,
           'drmLicenseUrl': channel.drmLicenseUrl,
+          'drmHeaders': headers,
         },
         'playWhenReady': true,
         'startMediaService': false,
