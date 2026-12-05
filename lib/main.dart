@@ -22,8 +22,6 @@ const Color kBlueDeep = Color(0xFF760018);
 const Color kAmoledBlack = Color(0xFF000000);
 const Color kCardDark = Color(0xFF101010);
 const Color kGlassPill = Color(0xCC171014);
-const String kSubscribeUrl =
-    'https://www.youtube.com/@kmmusichits?sub_confirmation=1';
 
 enum KMCollectionType { playlist, artist, album }
 
@@ -37,7 +35,6 @@ class KMTrack {
   final String title;
   final String artist;
   final String coverUrl;
-  final bool isShort;
   final String category;
   String? youtubeVideoId;
 
@@ -45,7 +42,6 @@ class KMTrack {
     required this.title,
     required this.artist,
     required this.coverUrl,
-    required this.isShort,
     this.category = 'Chart',
     this.youtubeVideoId,
   });
@@ -57,7 +53,6 @@ class KMTrack {
         'title': title,
         'artist': artist,
         'coverUrl': coverUrl,
-        'isShort': isShort,
         'category': category,
         'youtubeVideoId': youtubeVideoId,
       };
@@ -66,7 +61,6 @@ class KMTrack {
         title: (j['title'] ?? '').toString(),
         artist: (j['artist'] ?? '').toString(),
         coverUrl: (j['coverUrl'] ?? '').toString(),
-        isShort: j['isShort'] == true,
         category: (j['category'] ?? 'Chart').toString(),
         youtubeVideoId: j['youtubeVideoId']?.toString(),
       );
@@ -612,7 +606,6 @@ class _HomeScreenState extends State<HomeScreen>
   static const _ytKey = String.fromEnvironment('YT_KEY');
   static const MethodChannel _newPipeChannel = MethodChannel('km.newpipe/extractor');
   static const MethodChannel _playerEventsChannel = MethodChannel('km.player/events');
-  static const _batch = 8;
   // LRCLIB fornece letras sincronizadas sem chave de API.
 
   // Charts carregados dos endpoints oficiais /chart da API pública Deezer.
@@ -660,8 +653,6 @@ class _HomeScreenState extends State<HomeScreen>
   String? _lyricsError;
   int _activeLyricIndex = -1;
 
-  List<KMTrack> _allShorts = [];
-  List<KMTrack> _shorts = [];
   List<KMTrack> _trendingTracks = [];
   List<KMTrack> _portugalTracks = [];
   List<KMTrack> _worldTracks = [];
@@ -702,7 +693,6 @@ class _HomeScreenState extends State<HomeScreen>
   bool _loading = true;
   bool _refreshing = false;
   bool _homeLoading = false;
-  bool _loadingMore = false;
   bool _searching = false;
   bool _loadingPlayer = false;
   bool _advancingOnEnd = false;
@@ -724,7 +714,7 @@ class _HomeScreenState extends State<HomeScreen>
   double _dragMs = 0;
   int _tab = 0;
 
-  VideoPlayerController? _vc; // Legacy player retained for TV channels and Shorts.
+  VideoPlayerController? _vc;
   Timer? _nativeStateTimer;
   DateTime? _nativeBufferingSince;
   bool _nativeBufferRecoveryUsed = false;
@@ -737,15 +727,6 @@ class _HomeScreenState extends State<HomeScreen>
   bool _musicVideoMode = false;
   bool _musicVideoFullscreen = false;
   double _musicVideoAspectRatio = 16 / 9;
-  WebViewController? _youtubeEmbedController;
-  String? _youtubeEmbedVideoId;
-  List<String> _youtubeEmbedCandidates = [];
-  int _youtubeEmbedCandidateIndex = 0;
-  bool _youtubeEmbedReady = false;
-  bool _youtubeEmbedPlaying = false;
-  bool _youtubeEmbedBuffering = false;
-  double _youtubeEmbedPositionMs = 0;
-  double _youtubeEmbedDurationMs = 0;
   KMTrack? _cur;
   final GlobalKey<_KMTvScreenState> _tvScreenKey = GlobalKey<_KMTvScreenState>();
 
@@ -760,7 +741,6 @@ class _HomeScreenState extends State<HomeScreen>
     _anim = AnimationController(
         vsync: this, duration: const Duration(seconds: 12))
       ..repeat();
-    _scrollCtrl.addListener(_onScroll);
     _spotlightTimer = Timer.periodic(const Duration(seconds: 4), (_) {
       if (!mounted || !_spotlightController.hasClients ||
           _spotlightTracks.length < 2 || _tab != 0 || _cur != null) return;
@@ -785,15 +765,6 @@ class _HomeScreenState extends State<HomeScreen>
         .replaceAll('&apos;', "'")
         .replaceAll('&lt;', '<')
         .replaceAll('&gt;', '>');
-  }
-
-  String _cleanShortTitle(String rawTitle, String fallbackArtist, int index) {
-    final t = _decodeHtmlEntities(rawTitle).trim();
-    final looksLikeId = RegExp(r'^[A-Za-z0-9_-]{10,12}$').hasMatch(t);
-    if (t.isEmpty || looksLikeId) {
-      return '$fallbackArtist · Short #${index + 1}';
-    }
-    return t;
   }
 
   String _cleanVideoTitle(String rawTitle) {
@@ -847,14 +818,6 @@ class _HomeScreenState extends State<HomeScreen>
         // mantidos para evitar voltar a pesquisar o mesmo tema no YouTube.
         _streamCache.clear();
         _streamCacheAt.clear();
-        final sh = ((s['shorts'] as List?) ?? [])
-            .whereType<Map>()
-            .map((e) => KMTrack.fromJson(e))
-            .toList();
-        if (sh.isNotEmpty) {
-          _allShorts = sh;
-          _shorts = sh.sublist(0, sh.length < _batch ? sh.length : _batch);
-        }
         _featuredPlaylists = ((s['playlists'] as List?) ?? [])
             .whereType<Map>()
             .map((e) => KMCollectionItem.fromJson(e))
@@ -1058,7 +1021,6 @@ class _HomeScreenState extends State<HomeScreen>
               title: _cleanVideoTitle(rawTitle),
               artist: _splitArtistFromTitle(rawTitle, owner),
               coverUrl: cover,
-              isShort: false,
               category: category,
               youtubeVideoId: vid,
             ));
@@ -1087,7 +1049,6 @@ class _HomeScreenState extends State<HomeScreen>
           title: _cleanVideoTitle(rawTitle),
           artist: _splitArtistFromTitle(rawTitle, v.author),
           coverUrl: cover,
-          isShort: false,
           category: category,
           youtubeVideoId: vid,
         ));
@@ -1281,7 +1242,6 @@ class _HomeScreenState extends State<HomeScreen>
           title: _cleanVideoTitle(rawTitle),
           artist: _splitArtistFromTitle(rawTitle, v.author),
           coverUrl: cover,
-          isShort: false,
           category: 'YouTube Music',
           youtubeVideoId: vid,
         ));
@@ -1322,7 +1282,6 @@ class _HomeScreenState extends State<HomeScreen>
         title: title,
         artist: '${artist['name'] ?? 'Deezer'}',
         coverUrl: '${album['cover_xl'] ?? album['cover_big'] ?? album['cover_medium'] ?? ''}',
-        isShort: false,
         category: category,
       ));
     }
@@ -1407,7 +1366,6 @@ class _HomeScreenState extends State<HomeScreen>
       title: track.title,
       artist: track.artist,
       coverUrl: track.coverUrl.isNotEmpty ? track.coverUrl : item.coverUrl,
-      isShort: track.isShort,
       category: track.category,
       youtubeVideoId: track.youtubeVideoId,
     )).toList();
@@ -1532,7 +1490,6 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _saveCatalog() => _cache.write({
-        'shorts': _allShorts.map((e) => e.toJson()).toList(),
         'playlists': _featuredPlaylists.map((e) => e.toJson()).toList(),
         'artists': _featuredArtists.map((e) => e.toJson()).toList(),
         'chartAlbums': _featuredAlbums.map((e) => e.toJson()).toList(),
@@ -1747,19 +1704,6 @@ class _HomeScreenState extends State<HomeScreen>
 
   Future<void> _loadSyncedLyrics(KMTrack track) async {
     _lyricsTicker?.cancel();
-    // Shorts não recebem letras sincronizadas no player.
-    if (track.isShort) {
-      if (mounted) {
-        setState(() {
-          _lyricsEnabled = false;
-          _lyricsLoading = false;
-          _lyricsError = null;
-          _syncedLyrics.clear();
-          _activeLyricIndex = -1;
-        });
-      }
-      return;
-    }
     if (mounted) {
       setState(() {
         _lyricsLoading = true;
@@ -1932,9 +1876,7 @@ class _HomeScreenState extends State<HomeScreen>
     _lyricsTicker?.cancel();
     _lyricsTicker = Timer.periodic(const Duration(milliseconds: 180), (_) {
       if (!mounted || !_lyricsEnabled || _syncedLyrics.isEmpty) return;
-      final seconds = _cur?.isShort == true
-          ? _youtubeEmbedPositionMs / 1000.0
-          : _nativePositionMs / 1000.0;
+      final seconds = _nativePositionMs / 1000.0;
       var index = -1;
       for (var i = 0; i < _syncedLyrics.length; i++) {
         if (_syncedLyrics[i].timeSeconds <= seconds + 0.08) {
@@ -1987,7 +1929,6 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   void _toggleLyrics() {
-    if (_cur?.isShort == true) return;
     final next = !_lyricsEnabled;
     _playerControlsHideTimer?.cancel();
     setState(() {
@@ -2108,29 +2049,12 @@ class _HomeScreenState extends State<HomeScreen>
     _saveFavs();
   }
 
-  void _onScroll() {
-    if (_tab != 0 || !_scrollCtrl.hasClients || _loadingMore) return;
-    if (_scrollCtrl.position.pixels >=
-            _scrollCtrl.position.maxScrollExtent - 240 &&
-        _shorts.length < _allShorts.length) {
-      setState(() {
-        _loadingMore = true;
-        final next = (_shorts.length + _batch).clamp(0, _allShorts.length);
-        _shorts = _allShorts.sublist(0, next);
-        _loadingMore = false;
-      });
-    }
-  }
-
   Future<void> _pauseMusicForTv() async {
     // The TV and music players share one native ExoPlayer. Save the exact
     // music position before TV replaces its media item.
     _musicSessionBeforeTv = _cur != null;
-    _musicWasPlayingBeforeTv = _nativePlaying || _youtubeEmbedPlaying;
+    _musicWasPlayingBeforeTv = _nativePlaying;
     _musicVideoBeforeTv = _musicVideoMode;
-    if (_youtubeEmbedController != null) {
-      _musicPositionBeforeTvMs = _youtubeEmbedPositionMs.round();
-    }
     if (_nativeReady && _cur != null) {
       try {
         final state = await _newPipeChannel.invokeMapMethod<String, dynamic>('nativeState');
@@ -2147,11 +2071,6 @@ class _HomeScreenState extends State<HomeScreen>
     if (_nativePlaying) {
       await _newPipeChannel.invokeMethod('pauseNative').catchError((_) {});
       _nativePlaying = false;
-    }
-    if (_youtubeEmbedPlaying) {
-      await (_youtubeEmbedController?.runJavaScript('player.pauseVideo();') ??
-          Future<void>.value()).catchError((_) {});
-      _youtubeEmbedPlaying = false;
     }
     if (mounted) setState(() {});
   }
@@ -2171,18 +2090,7 @@ class _HomeScreenState extends State<HomeScreen>
         final restoreVideo = _musicVideoBeforeTv;
         _musicSessionBeforeTv = false;
         _musicWasPlayingBeforeTv = false;
-        if (_youtubeEmbedController != null && _youtubeEmbedVideoId != null) {
-          final resumeSeconds = _musicPositionBeforeTvMs / 1000.0;
-          await _youtubeEmbedController!.runJavaScript(
-            'player.seekTo($resumeSeconds, true);').catchError((_) {});
-          if (wasPlaying) {
-            await _youtubeEmbedController!.runJavaScript('player.playVideo();').catchError((_) {});
-          }
-          if (mounted) setState(() {
-            _youtubeEmbedPositionMs = _musicPositionBeforeTvMs.toDouble();
-            _youtubeEmbedPlaying = wasPlaying;
-          });
-        } else if ((track.youtubeVideoId ?? '').isNotEmpty) {
+        if ((track.youtubeVideoId ?? '').isNotEmpty) {
           _musicVideoMode = false;
           final restored = await _startAudioOnly(track.youtubeVideoId!, seq,
               startPositionMs: _musicPositionBeforeTvMs,
@@ -2276,164 +2184,6 @@ class _HomeScreenState extends State<HomeScreen>
     );
     if (leave == true) await SystemNavigator.pop();
     return false;
-  }
-
-  Future<String> _fetchShortTitleFromWatch(String videoId) async {
-    try {
-      final res = await http
-          .get(
-            Uri.parse('https://www.youtube.com/watch?v=$videoId'),
-            headers: const {'Accept-Language': 'pt-PT,pt;q=0.9,en;q=0.8'},
-          )
-          .timeout(const Duration(seconds: 4));
-      if (res.statusCode == 200) {
-        final ogMatch = RegExp(
-          r'''<meta\s+property=["']og:title["']\s+content=["']([^"']+)["']''',
-          caseSensitive: false,
-        ).firstMatch(res.body);
-        if (ogMatch != null) {
-          final cand = _decodeHtmlEntities(ogMatch.group(1) ?? '').trim();
-          if (cand.isNotEmpty && cand.toLowerCase() != 'youtube') {
-            return cand;
-          }
-        }
-        final titleMatch = RegExp(
-          r'<title>([^<]+)</title>',
-          caseSensitive: false,
-        ).firstMatch(res.body);
-        if (titleMatch != null) {
-          var cand = _decodeHtmlEntities(titleMatch.group(1) ?? '').trim();
-          cand = cand.replaceAll(
-              RegExp(r'\s*-\s*YouTube$', caseSensitive: false), '');
-          if (cand.isNotEmpty && cand.toLowerCase() != 'youtube') {
-            return cand;
-          }
-        }
-      }
-    } catch (_) {}
-    return '';
-  }
-
-  Future<List<KMTrack>> _fetchShorts() async {
-    final out = <KMTrack>[];
-    if (_ytKey.trim().isNotEmpty) {
-      try {
-        final r = await http
-            .get(Uri.parse(
-                'https://www.googleapis.com/youtube/v3/channels?part=contentDetails,snippet&forHandle=kmmusichits&key=${_ytKey.trim()}'))
-            .timeout(const Duration(seconds: 5));
-        if (r.statusCode == 200) {
-          final items = json.decode(r.body)['items'] as List? ?? [];
-          if (items.isNotEmpty) {
-            final up = items.first['contentDetails']?['relatedPlaylists']
-                    ?['uploads']
-                ?.toString();
-            if (up != null && up.isNotEmpty) {
-              String? pageToken;
-              final seenIds = <String>{};
-              // Duas páginas de 50 dão até 100 Shorts recentes sem exceder
-              // o limite máximo da YouTube Data API por pedido.
-              for (var page = 0; page < 2; page++) {
-                final tokenParam = pageToken == null ? '' : '&pageToken=$pageToken';
-                final pr = await http
-                    .get(Uri.parse(
-                        'https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&playlistId=$up&maxResults=50$tokenParam&key=${_ytKey.trim()}'))
-                    .timeout(const Duration(seconds: 8));
-                if (pr.statusCode != 200) break;
-                final body = json.decode(pr.body) as Map<String, dynamic>;
-                for (final it in (body['items'] as List? ?? [])) {
-                  final sn = it['snippet'] ?? {};
-                  final vid = sn['resourceId']?['videoId']?.toString() ?? '';
-                  if (vid.length == 11 && seenIds.add(vid)) {
-                    const artist = 'Kabana Master Music';
-                    out.add(KMTrack(
-                      title: _cleanShortTitle('${sn['title'] ?? ''}', artist, out.length),
-                      artist: artist,
-                      coverUrl: '${sn['thumbnails']?['high']?['url'] ?? 'https://i.ytimg.com/vi/$vid/hqdefault.jpg'}',
-                      isShort: true,
-                      category: 'Shorts',
-                      youtubeVideoId: vid,
-                    ));
-                  }
-                }
-                pageToken = body['nextPageToken']?.toString();
-                if (pageToken == null || pageToken.isEmpty) break;
-              }
-            }
-          }
-        }
-      } catch (_) {}
-    }
-
-    if (out.isEmpty) {
-      try {
-        final ch = await _yt.channels
-            .getByHandle('@kmmusichits')
-            .timeout(const Duration(seconds: 5));
-        var n = 0;
-        await for (final v in _yt.channels.getUploads(ch.id)) {
-          n++;
-          if ((v.duration?.inSeconds ?? 0) <= 180) {
-            out.add(KMTrack(
-              title: _cleanShortTitle(v.title, ch.title, out.length),
-              artist: ch.title,
-              coverUrl: v.thumbnails.highResUrl,
-              isShort: true,
-              category: 'Shorts',
-              youtubeVideoId: v.id.value,
-            ));
-          }
-          if (n >= 100) break;
-        }
-      } catch (_) {}
-    }
-
-    if (out.isEmpty) {
-      final seen = <String>{};
-      final ids = <String>[];
-      try {
-        final r = await http
-            .get(
-              Uri.parse('https://www.youtube.com/@kmmusichits/shorts'),
-              headers: const {'Accept-Language': 'pt-PT,pt;q=0.9'},
-            )
-            .timeout(const Duration(seconds: 5));
-        if (r.statusCode == 200) {
-          for (final m
-              in RegExp(r'/shorts/([A-Za-z0-9_-]{11})').allMatches(r.body)) {
-            final id = m.group(1) ?? '';
-            if (id.length == 11 && seen.add(id)) {
-              ids.add(id);
-              if (ids.length >= 80) break;
-            }
-          }
-        }
-      } catch (_) {}
-
-      const artist = 'Kabana Master Music';
-      final titles = await Future.wait(ids.map((id) async {
-        try {
-          final meta = await _yt.videos
-              .get(id)
-              .timeout(const Duration(seconds: 3));
-          if (meta.title.trim().isNotEmpty) return meta.title.trim();
-        } catch (_) {}
-        return _fetchShortTitleFromWatch(id);
-      }));
-
-      for (var i = 0; i < ids.length; i++) {
-        final id = ids[i];
-        out.add(KMTrack(
-          title: _cleanShortTitle(titles[i], artist, out.length),
-          artist: artist,
-          coverUrl: 'https://i.ytimg.com/vi/$id/hqdefault.jpg',
-          isShort: true,
-          category: 'Shorts',
-          youtubeVideoId: id,
-        ));
-      }
-    }
-    return out;
   }
 
   Future<void> _openCollection(KMCollectionItem item) async {
@@ -2694,15 +2444,13 @@ class _HomeScreenState extends State<HomeScreen>
     final title = _cleanQuery(track.title);
     if (artist.isEmpty || title.isEmpty) return <String>[];
 
-    final queries = track.isShort
-        ? ['$artist $title official short', '$artist $title short']
-        : [
-            // Audio is the first target; video and lyrics are fallbacks.
-            '$artist $title official audio',
-            '$artist $title official music video',
-            if (broadSearch) '$artist $title official lyrics',
-            if (broadSearch) '$artist $title',
-          ];
+    final queries = [
+      // Audio is the first target; video and lyrics are fallbacks.
+      '$artist $title official audio',
+      '$artist $title official music video',
+      if (broadSearch) '$artist $title official lyrics',
+      if (broadSearch) '$artist $title',
+    ];
     final selectedQueries = broadSearch ? queries : queries.take(2).toList();
 
     Future<List<Map<String, dynamic>>> search(String query) async {
@@ -2932,14 +2680,12 @@ class _HomeScreenState extends State<HomeScreen>
         }
       }
 
-      final allQueries = track.isShort
-          ? ['$artist $title official short', '$artist $title short']
-          : [
-              '$artist $title official audio',
-              '$artist $title official music video',
-              if (broadSearch) '$artist $title official lyrics',
-              if (broadSearch) '$artist $title',
-            ];
+      final allQueries = [
+        '$artist $title official audio',
+        '$artist $title official music video',
+        if (broadSearch) '$artist $title official lyrics',
+        if (broadSearch) '$artist $title',
+      ];
       final queries = broadSearch ? allQueries : allQueries.take(2).toList();
       final resultSets = await Future.wait(queries.map(searchQuery));
       final ranked = <String, MapEntry<int, int>>{};
@@ -3096,7 +2842,7 @@ class _HomeScreenState extends State<HomeScreen>
   void _startNativeStatePolling() {
     _nativeStateTimer?.cancel();
     _nativeStateTimer = Timer.periodic(const Duration(milliseconds: 350), (_) async {
-      if (!mounted || _cur?.isShort == true) return;
+      if (!mounted) return;
       try {
         final s = await _newPipeChannel.invokeMapMethod<String, dynamic>('nativeState');
         if (s == null || !mounted) return;
@@ -3393,7 +3139,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   Future<void> _toggleMusicVideo() async {
     final track = _cur;
-    if (track == null || track.isShort) return;
+    if (track == null) return;
     final seq = _playSeq;
     Map<String, dynamic>? currentState;
     try {
@@ -3699,108 +3445,6 @@ class _HomeScreenState extends State<HomeScreen>
     }());
   }
 
-  Future<void> _prepareYoutubeEmbed(String videoId, int seq, {required bool loop}) async {
-    final controller = WebViewController();
-    await controller.setJavaScriptMode(JavaScriptMode.unrestricted);
-    await controller.setBackgroundColor(const Color(0xFF000000));
-    await controller.addJavaScriptChannel('KMPlayer', onMessageReceived: (message) {
-      _onYoutubeEmbedMessage(message.message, seq, loop);
-    });
-    if (controller.platform is AndroidWebViewController) {
-      await (controller.platform as AndroidWebViewController)
-          .setMediaPlaybackRequiresUserGesture(false);
-    }
-
-    final html = '''<!doctype html>
-<html><head><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<style>html,body,#player{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#000}iframe{position:absolute;inset:0;width:100%;height:100%;border:0}</style>
-</head><body><div id="player"></div><script>
-var player;
-function onYouTubeIframeAPIReady(){
- player=new YT.Player('player',{width:'100%',height:'100%',videoId:'$videoId',
-  playerVars:{autoplay:1,controls:0,modestbranding:1,rel:0,playsinline:1,fs:0,disablekb:1,iv_load_policy:3,loop:${loop ? 1 : 0},playlist:'$videoId',origin:'https://www.youtube.com'},
-  events:{onReady:function(e){KMPlayer.postMessage('ready');e.target.playVideo();},
-   onStateChange:function(e){KMPlayer.postMessage('state:'+e.data);},
-   onError:function(e){KMPlayer.postMessage('error:'+e.data);}}
- });
-}
-setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessage('time:'+player.getCurrentTime()+'|'+player.getDuration());}}catch(e){}},500);
-</script><script src="https://www.youtube.com/iframe_api"></script></body></html>''';
-
-    if (!mounted || seq != _playSeq) return;
-    _youtubeEmbedController = controller;
-    _youtubeEmbedVideoId = videoId;
-    _youtubeEmbedReady = false;
-    _youtubeEmbedPlaying = false;
-    _youtubeEmbedBuffering = true;
-    _youtubeEmbedPositionMs = 0;
-    _youtubeEmbedDurationMs = 0;
-    setState(() {});
-    await controller.loadHtmlString(html, baseUrl: 'https://www.youtube.com');
-  }
-
-  void _onYoutubeEmbedMessage(String message, int seq, bool loop) {
-    if (!mounted || seq != _playSeq) return;
-    if (message == 'ready') {
-      setState(() {
-        _youtubeEmbedReady = true;
-        _youtubeEmbedBuffering = false;
-        _loadingPlayer = false;
-      });
-      unawaited(_youtubeEmbedController?.runJavaScript('player.playVideo();') ?? Future<void>.value());
-      if (_lyricsEnabled && _syncedLyrics.isNotEmpty) _startLyricsTicker();
-      return;
-    }
-    if (message.startsWith('state:')) {
-      final state = int.tryParse(message.substring(6)) ?? -1;
-      setState(() {
-        _youtubeEmbedPlaying = state == 1;
-        _youtubeEmbedBuffering = state == 3;
-      });
-      if (state == 0 && _youtubeEmbedReady && !loop && !_advancingOnEnd &&
-          _qIdx >= 0 && _qIdx + 1 < _queue.length) {
-        _advancingOnEnd = true;
-        scheduleMicrotask(() {
-          if (mounted && seq == _playSeq) _playAt(_queue, _qIdx + 1, title: _qTitle);
-        });
-      }
-      return;
-    }
-    if (message.startsWith('time:')) {
-      final parts = message.substring(5).split('|');
-      if (parts.length == 2) {
-        final position = (double.tryParse(parts[0]) ?? 0) * 1000;
-        final duration = (double.tryParse(parts[1]) ?? 0) * 1000;
-        if ((position - _youtubeEmbedPositionMs).abs() >= 300 || duration != _youtubeEmbedDurationMs) {
-          setState(() {
-            _youtubeEmbedPositionMs = position;
-            _youtubeEmbedDurationMs = duration;
-          });
-        }
-      }
-      return;
-    }
-    if (message.startsWith('error:')) {
-      final code = message.substring(6);
-      if (_youtubeEmbedCandidateIndex + 1 < _youtubeEmbedCandidates.length) {
-        _youtubeEmbedCandidateIndex++;
-        final nextId = _youtubeEmbedCandidates[_youtubeEmbedCandidateIndex];
-        final track = _cur;
-        if (track != null) {
-          track.youtubeVideoId = nextId;
-          _idCache['${track.title.toLowerCase().trim()}__${track.artist.toLowerCase().trim()}'] = nextId;
-        }
-        unawaited(_prepareYoutubeEmbed(nextId, seq, loop: loop));
-      } else {
-        setState(() { _youtubeEmbedReady = false; _youtubeEmbedBuffering = false; _loadingPlayer = false; });
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('O YouTube não permitiu incorporar este vídeo (código $code).'),
-          duration: const Duration(seconds: 4),
-        ));
-      }
-    }
-  }
-
   void _shuffleRelatedTracks() {
     if (_queue.length < 3 || _qIdx < 0 || _qIdx >= _queue.length - 1) return;
 
@@ -3846,7 +3490,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
       if (!_dragging) setState(() {});
 
       if (value.isBuffering && value.isPlaying &&
-          !track.isShort && !_bufferRecoveryUsed &&
+          !_bufferRecoveryUsed &&
           !_bufferRecoveryRunning) {
         _bufferingRecoveryTimer ??= Timer(const Duration(seconds: 9), () {
           if (mounted && _vc == controller && seq == _playSeq &&
@@ -3860,7 +3504,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
       }
 
       final ended = value.isCompleted;
-      if (ended && !_advancingOnEnd && !track.isShort &&
+      if (ended && !_advancingOnEnd &&
           _qIdx >= 0 && _qIdx + 1 < _queue.length) {
         _advancingOnEnd = true;
         final nextIndex = _qIdx + 1;
@@ -3981,13 +3625,6 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
       _musicVideoFullscreen = false;
       _musicVideoAspectRatio = 16 / 9;
       _currentAudioStream = null;
-      _youtubeEmbedController = null;
-      _youtubeEmbedVideoId = null;
-      _youtubeEmbedReady = false;
-      _youtubeEmbedPlaying = false;
-      _youtubeEmbedBuffering = true;
-      _youtubeEmbedPositionMs = 0;
-      _youtubeEmbedDurationMs = 0;
     });
     _recordHeardTrack(track);
     if (track.coverUrl.isNotEmpty) {
@@ -4027,13 +3664,11 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
       if (ids.isEmpty) {
         throw StateError('Não foi encontrada uma versão de áudio correspondente no YouTube.');
       }
-      _youtubeEmbedCandidates = ids;
-      _youtubeEmbedCandidateIndex = 0;
       track.youtubeVideoId = ids.first;
       _idCache[queryKey] = ids.first;
       unawaited(_savePlaybackCache());
 
-      if (!track.isShort) {
+      {
         Object? lastError;
         var started = false;
         final videoFallbackIds = <String>[...ids.take(3)];
@@ -4131,11 +3766,9 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
         unawaited(_prefetchOfficialArtistVideo(track, seq));
         return;
       }
-      await _prepareYoutubeEmbed(ids.first, seq, loop: true);
     } catch (error) {
       if (mounted && seq == _playSeq) {
         setState(() {
-          _youtubeEmbedBuffering = false;
           _loadingPlayer = false;
         });
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -4158,15 +3791,8 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
     unawaited(_newPipeChannel.invokeMethod('stopNative').catchError((_) {}));
     _bufferingRecoveryTimer?.cancel();
     _bufferingRecoveryTimer = null;
-    _youtubeEmbedController = null;
-    _youtubeEmbedVideoId = null;
     _currentAudioStream = null;
     _musicVideoMode = false;
-    _youtubeEmbedReady = false;
-    _youtubeEmbedPlaying = false;
-    _youtubeEmbedBuffering = false;
-    _youtubeEmbedPositionMs = 0;
-    _youtubeEmbedDurationMs = 0;
     final oldVc = _vc;
     _vc = null;
     if (oldVc != null) {
@@ -4641,7 +4267,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                             child: play
                                 ? _AudioWaveBars(
                                     anim: _anim,
-                                    playing: _youtubeEmbedPlaying,
+                                    playing: _nativePlaying,
                                     bars: 4,
                                     height: 18,
                                   )
@@ -5222,8 +4848,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
   }
 
   double _mediaAspectRatio(KMTrack t, bool ready) {
-    // O leitor incorporado do YouTube usa a área 16:9; Shorts mantêm o cartão vertical.
-    return t.isShort ? 0.62 : (_musicVideoMode ? (16 / 9) : 1.0);
+    return _musicVideoMode ? (16 / 9) : 1.0;
   }
 
   String _formatPlayerTime(double milliseconds) {
@@ -5402,36 +5027,12 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                 switchOutCurve: Curves.easeInCubic,
                 transitionBuilder: (child, animation) =>
                     FadeTransition(opacity: animation, child: child),
-                child: t.isShort && _youtubeEmbedController != null
-                    ? Focus(
-                        key: ValueKey<String>('km-youtube-embed-${_youtubeEmbedVideoId ?? ''}'),
-                        focusNode: _videoFocusNode,
-                        autofocus: horizontal,
-                        onKeyEvent: (_, event) {
-                          if (event is KeyDownEvent &&
-                              (event.logicalKey == LogicalKeyboardKey.select ||
-                               event.logicalKey == LogicalKeyboardKey.enter ||
-                               event.logicalKey == LogicalKeyboardKey.numpadEnter ||
-                               event.logicalKey == LogicalKeyboardKey.gameButtonA ||
-                               event.logicalKey == LogicalKeyboardKey.space)) {
-                            _revealPlayerControls(focusPlay: true);
-                            return KeyEventResult.handled;
-                          }
-                          return KeyEventResult.ignored;
-                        },
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () => _revealPlayerControls(),
-                          child: WebViewWidget(controller: _youtubeEmbedController!),
-                        ),
+                child: _lyricsEnabled
+                    ? Container(
+                        key: const ValueKey<String>('km-lyrics-media-hidden'),
+                        color: Colors.black,
                       )
-                    : (!t.isShort && _lyricsEnabled)
-                        ? Container(
-                            key: const ValueKey<String>('km-lyrics-media-hidden'),
-                            color: Colors.black,
-                          )
-                        : (!t.isShort)
-                        ? Focus(
+                    : Focus(
                             key: ValueKey<String>('km-native-video-${t.youtubeVideoId ?? t.favKey}'),
                             focusNode: _videoFocusNode,
                             autofocus: horizontal,
@@ -5526,7 +5127,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                         ),
                       ),
               ),
-              if (_lyricsEnabled && !t.isShort)
+              if (_lyricsEnabled)
                 Positioned.fill(child: IgnorePointer(ignoring: true, child: lyricsOverlay)),
               if (ready)
                 Positioned.fill(
@@ -5616,15 +5217,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                                 visualDensity: VisualDensity.standard,
                                 tooltip: playing ? 'Pausa' : 'Reproduzir',
                                 onPressed: () async {
-                                  if (t.isShort) {
-                                    if (_youtubeEmbedPlaying) {
-                                      await _youtubeEmbedController?.runJavaScript('player.pauseVideo();');
-                                    } else {
-                                      await _youtubeEmbedController?.runJavaScript('player.playVideo();');
-                                    }
-                                  } else {
-                                    await _musicPauseOrResume();
-                                  }
+                                  await _musicPauseOrResume();
                                   if (mounted) setState(() {});
                                 },
                                 icon: Icon(
@@ -5666,12 +5259,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                               }),
                               onChangeEnd: (value) async {
                                 if (ready) {
-                                  if (t.isShort && _youtubeEmbedController != null) {
-                                    final seconds = value / 1000.0;
-                                    await _youtubeEmbedController!.runJavaScript('player.seekTo($seconds, true);');
-                                  } else {
-                                    await _newPipeChannel.invokeMethod('seekNative', {'positionMs': value.round()});
-                                  }
+                                  await _newPipeChannel.invokeMethod('seekNative', {'positionMs': value.round()});
                                 }
                                 if (mounted) setState(() {
                                   _dragging = false;
@@ -5725,7 +5313,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                         fontSize: 12.5)),
               ),
 
-              if (!t.isShort && ready) ...[
+              if (ready) ...[
                 _CardBtn(
                   radius: 18,
                   active: _lyricsEnabled,
@@ -5865,17 +5453,17 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
           // Em áudio/letras, a própria caixa do leitor passa a ser 1:1.
           // Assim a capa não fica centrada dentro de uma área 16:9 com barras.
           Expanded(
-            flex: t.isShort ? 7 : (_musicVideoMode
+            flex: _musicVideoMode
                 ? (ar >= 1.55 ? 10 : (ar >= 1.0 ? 8 : 7))
-                : 8),
-            child: _musicVideoMode || t.isShort
+                : 8,
+            child: _musicVideoMode
                 ? playerCard
                 : Center(
                     child: AspectRatio(aspectRatio: 1, child: playerCard),
                   ),
           ),
           const SizedBox(width: 8),
-          Expanded(flex: t.isShort ? 6 : 5, child: secondaryCard),
+          Expanded(flex: 5, child: secondaryCard),
         ],
       );
     }
@@ -5885,15 +5473,15 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
         // No mobile, o cartão de áudio/letras também é quadrado; o vídeo
         // conserva a proporção real do conteúdo e adapta-se ao espaço.
         Expanded(
-          flex: t.isShort ? 6 : (_musicVideoMode ? 6 : 7),
-          child: _musicVideoMode || t.isShort
+          flex: _musicVideoMode ? 6 : 7,
+          child: _musicVideoMode
               ? playerCard
               : Center(
                   child: AspectRatio(aspectRatio: 1, child: playerCard),
                 ),
         ),
         const SizedBox(height: 8),
-        Expanded(flex: t.isShort ? 5 : 3, child: secondaryCard),
+        Expanded(flex: 3, child: secondaryCard),
       ],
     );
   }
@@ -5901,8 +5489,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
   Widget _playerView(BuildContext ctx, bool tv, bool ready, int durMs,
       double maxMs, double posMs) {
     final t = _cur!;
-    final playing = ready &&
-        (t.isShort ? _youtubeEmbedPlaying : _nativePlaying);
+    final playing = ready && _nativePlaying;
     final col = _activeCollection;
 
     return Padding(
@@ -5920,7 +5507,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                         fontSize: 13.5,
                         fontWeight: FontWeight.w700)),
               ),
-              if (!t.isShort && ready && _currentAudioStream != null) ...[
+              if (ready && _currentAudioStream != null) ...[
                 _CardBtn(
                   radius: 18,
                   active: _musicVideoMode,
@@ -5971,7 +5558,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
       double ar) {
     final t = _cur!;
     final playing = ready &&
-        (t.isShort ? _youtubeEmbedPlaying : _nativePlaying);
+        _nativePlaying;
     final progress = maxMs > 0 ? (posMs / maxMs).clamp(0.0, 1.0) : 0.0;
     return Padding(
       padding: EdgeInsets.fromLTRB(tv ? 24 : 10, 2, tv ? 24 : 10, tv ? 5 : 3),
@@ -6052,15 +5639,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                             icon: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
                               color: Colors.white, size: 23),
                             onPressed: !ready ? null : () async {
-                              if (t.isShort) {
-                                if (_youtubeEmbedPlaying) {
-                                  await _youtubeEmbedController?.runJavaScript('player.pauseVideo();');
-                                } else {
-                                  await _youtubeEmbedController?.runJavaScript('player.playVideo();');
-                                }
-                              } else {
-                                await _musicPauseOrResume();
-                              }
+                              await _musicPauseOrResume();
                               if (mounted) setState(() {});
                               _scheduleMiniPlayerControlsHide();
                             },
@@ -6102,17 +5681,11 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
   @override
   Widget build(BuildContext context) {
     final tv = MediaQuery.of(context).size.width > 700;
-    final ready = _cur?.isShort == true
-        ? _youtubeEmbedReady
-        : _nativeReady;
+    final ready = _nativeReady;
     final ar = _cur != null ? _mediaAspectRatio(_cur!, ready) : (16 / 9);
-    final durMs = _cur?.isShort == true
-        ? _youtubeEmbedDurationMs.round()
-        : _nativeDurationMs.round();
+    final durMs = _nativeDurationMs.round();
     final maxMs = durMs > 0 ? durMs.toDouble() : 1.0;
-    final currentPositionMs = _cur?.isShort == true
-        ? _youtubeEmbedPositionMs
-        : _nativePositionMs;
+    final currentPositionMs = _nativePositionMs;
     final posMs = (_dragging ? _dragMs : currentPositionMs).clamp(0.0, maxMs);
 
     final featuredTrack = _spotlightTracks.isNotEmpty
@@ -6674,7 +6247,7 @@ Future<void> activateForTab() async {
     'RTP 1', 'RTP 2', 'SIC', 'TVI', 'RTP Notícias', 'SIC Notícias',
     'CNN Portugal', 'CMTV', 'NOW', 'V+ TVI', 'TVI Ficção', 'TVI Reality',
     'Porto Canal', 'RTP Memória', 'RTP Açores', 'RTP Madeira',
-    'RTP África', 'RTP Internacional', 'TVI Internacional', 'ARTV',
+    'RTP África', 'RTP Internacional', 'TVI Internacional', 'ARTV', 'Trace Urban',
     'Sport TV 1', 'Sport TV 2', 'Sport TV 3', 'Sport TV 4', 'Sport TV 5',
     'DAZN 1', 'DAZN 2', 'DAZN 3', 'DAZN 4', 'DAZN 5',
     'Eurosport 1', 'Eurosport 2', 'Canal 11', 'A Bola TV',
@@ -6699,6 +6272,7 @@ Future<void> activateForTab() async {
       'sicnoticias':'SIC Notícias', 'sicnoticiashd':'SIC Notícias',
       'cnnportugal':'CNN Portugal', 'cnnportugalhd':'CNN Portugal', 'cnnpt':'CNN Portugal',
       'cmtv':'CMTV', 'cmtvhd':'CMTV',
+      'traceurban':'Trace Urban', 'traceurbanhd':'Trace Urban', 'traceurbanpt':'Trace Urban',
       'sporttv1':'Sport TV 1', 'sporttv1hd':'Sport TV 1',
       'sporttv2':'Sport TV 2', 'sporttv2hd':'Sport TV 2',
       'sporttv3':'Sport TV 3', 'sporttv3hd':'Sport TV 3',
@@ -6730,7 +6304,19 @@ Future<void> activateForTab() async {
       final key = _normaliseTvName(raw);
       final direct = aliases[key];
       if (direct != null) return direct;
-      final withoutQuality = key.replaceFirst(RegExp(r'(hd|fhd|uhd|4k|sd)$'), '');
+      var withoutQuality = key;
+      for (final suffix in ['portugal', 'pt']) {
+        if (withoutQuality.endsWith(suffix) && withoutQuality.length > suffix.length) {
+          withoutQuality = withoutQuality.substring(0, withoutQuality.length - suffix.length);
+          break;
+        }
+      }
+      for (final suffix in ['fullhd', 'fhd', 'uhd', '4k', 'hd', 'sd']) {
+        if (withoutQuality.endsWith(suffix) && withoutQuality.length > suffix.length) {
+          withoutQuality = withoutQuality.substring(0, withoutQuality.length - suffix.length);
+          break;
+        }
+      }
       final qualityMatch = aliases[withoutQuality];
       if (qualityMatch != null) return qualityMatch;
     }
@@ -6959,8 +6545,18 @@ Future<void> activateForTab() async {
           streamHeaders.clear(); drmScheme = null; drmLicenseUrl = null;
         }
       }
+      // Trace Urban não está sempre presente na M3U; garantir a sua entrada
+      // manual na categoria Generalistas com a página de emissão indicada.
+      if (!channels.any((c) => _normaliseTvName(c.name) == 'traceurban')) {
+        channels.add(const _KMTvChannel(
+          name: 'Trace Urban',
+          url: 'https://oca-multimedia-tvemdireto.blogspot.com/p/trace-urban.html',
+          id: 'traceurban',
+          logo: '',
+          group: 'Generalistas',
+        ));
+      }
       // HLS/DASH podem rejeitar pedidos Range ou usar content-types genéricos.
-      // Não testar os URLs antes da reprodução: o player negocia o formato real.
       final rank = {for (var i = 0; i < _tvChannelPriority.length; i++)
         _normaliseTvName(_tvChannelPriority[i]): i};
       channels.sort((a, b) {
@@ -7393,6 +6989,7 @@ Future<void> activateForTab() async {
     if (name == 'now') return 'https://www.nowcanal.pt/';
     if (name == 'cnnportugal') return 'https://cnnportugal.iol.pt/';
     if (name == 'cmtv') return 'https://oca-multimedia-tvemdireto.blogspot.com/p/cmtv.html';
+    if (name == 'traceurban') return 'https://oca-multimedia-tvemdireto.blogspot.com/p/trace-urban.html';
     if (name.startsWith('sporttv')) return 'https://www.sporttv.pt/';
     if (name.startsWith('dazn')) return 'https://www.dazn.com/pt-PT/home';
     if (name.startsWith('eurosport')) return 'https://www.eurosport.pt/';
