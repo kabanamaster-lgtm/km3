@@ -2,6 +2,9 @@ name: KM Android APK
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - km-next-player-tv-20261205
 
 permissions:
   contents: read
