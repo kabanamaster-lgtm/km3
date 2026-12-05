@@ -6363,7 +6363,13 @@ class _TvPill extends StatelessWidget {
 
 class _KMTvChannel {
   final String name, url, id, logo, group;
-  const _KMTvChannel({required this.name, required this.url, required this.id, required this.logo, required this.group});
+  final Map<String, String> headers;
+  final String drmScheme, drmLicenseUrl;
+  const _KMTvChannel({
+    required this.name, required this.url, required this.id, required this.logo,
+    required this.group, this.headers = const {}, this.drmScheme = '',
+    this.drmLicenseUrl = '',
+  });
 }
 class _KMTvProgramme {
   final String title, channelId;
@@ -6586,7 +6592,8 @@ Future<void> activateForTab() async {
       final playlistResponse = await _client.get(Uri.parse(_m3uUrl)).timeout(const Duration(seconds: 30));
       if (playlistResponse.statusCode < 200 || playlistResponse.statusCode >= 300) throw Exception('M3U HTTP error');
       final channels = <_KMTvChannel>[];
-      String? name, id, logo, group;
+      String? name, id, logo, group, drmScheme, drmLicenseUrl;
+      final streamHeaders = <String, String>{};
       final playlist = utf8.decode(playlistResponse.bodyBytes, allowMalformed: true);
       for (final raw in const LineSplitter().convert(playlist)) {
         final line = raw.trim();
@@ -6594,15 +6601,53 @@ Future<void> activateForTab() async {
           String attr(String key) => RegExp('$key="([^"]*)"').firstMatch(line)?.group(1) ?? '';
           id = attr('tvg-id'); logo = attr('tvg-logo'); group = attr('group-title');
           name = line.contains(',') ? _decode(line.substring(line.lastIndexOf(',') + 1)) : 'Canal';
+          streamHeaders.clear(); drmScheme = null; drmLicenseUrl = null;
+        } else if (line.startsWith('#EXTVLCOPT:')) {
+          final option = line.substring('#EXTVLCOPT:'.length);
+          final split = option.indexOf('=');
+          if (split > 0) {
+            final key = option.substring(0, split).trim().toLowerCase();
+            final value = option.substring(split + 1).trim();
+            if (key == 'http-user-agent') streamHeaders['User-Agent'] = value;
+            if (key == 'http-referrer' || key == 'http-referer') streamHeaders['Referer'] = value;
+          }
+        } else if (line.startsWith('#EXTHTTP:')) {
+          try {
+            final rawHeaders = jsonDecode(line.substring('#EXTHTTP:'.length));
+            if (rawHeaders is Map) {
+              for (final entry in rawHeaders.entries) {
+                streamHeaders[entry.key.toString()] = entry.value.toString();
+              }
+            }
+          } catch (_) {}
+        } else if (line.startsWith('#KODIPROP:')) {
+          final prop = line.substring('#KODIPROP:'.length);
+          final split = prop.indexOf('=');
+          if (split > 0) {
+            final key = prop.substring(0, split).trim().toLowerCase();
+            final value = prop.substring(split + 1).trim();
+            if (key.endsWith('license_type')) {
+              if (value.toLowerCase().contains('widevine')) drmScheme = 'widevine';
+              if (value.toLowerCase().contains('clearkey')) drmScheme = 'clearkey';
+            } else if (key.endsWith('license_key')) {
+              final candidate = value.split('|').first.trim();
+              if (candidate.startsWith('https://')) drmLicenseUrl = candidate;
+            }
+          }
         } else if (line.isNotEmpty && !line.startsWith('#') && name != null) {
           final uri = Uri.tryParse(line);
           final canonical = _canonicalTvChannel(name!, id ?? '');
           if (uri != null && (uri.scheme == 'http' || uri.scheme == 'https') &&
               canonical != null &&
               _isPortugueseTvChannel(name!, group ?? '', line, id ?? '')) {
-            channels.add(_KMTvChannel(name: canonical, url: line, id: id ?? '', logo: logo ?? '', group: group ?? 'Portugal'));
+            channels.add(_KMTvChannel(
+              name: canonical, url: line, id: id ?? '', logo: logo ?? '',
+              group: group ?? 'Portugal', headers: Map.unmodifiable(streamHeaders),
+              drmScheme: drmScheme ?? '', drmLicenseUrl: drmLicenseUrl ?? '',
+            ));
           }
           name = null; id = null; logo = null; group = null;
+          streamHeaders.clear(); drmScheme = null; drmLicenseUrl = null;
         }
       }
       // HLS/DASH podem rejeitar pedidos Range ou usar content-types genéricos.
@@ -6929,13 +6974,21 @@ Future<void> activateForTab() async {
     try {
       final lower = channel.url.toLowerCase();
       final mime = lower.contains('.mpd') ? 'application/dash+xml'
-          : lower.contains('.m3u8') ? 'application/x-mpegURL' : '';
+          : lower.contains('.m3u8') ? 'application/x-mpegURL'
+          : lower.contains('.ts') ? 'video/mp2t'
+          : 'application/x-mpegURL';
+      final headers = <String, String>{
+        'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
+        'Accept': '*/*',
+        ...channel.headers,
+      };
       await _tvNativeChannel.invokeMethod('playNative', {
         'videoUrl': channel.url,
         'videoMimeType': mime,
-        'headers': <String, String>{
-          'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
-          'Accept': '*/*',
+        'headers': headers,
+        if (channel.drmScheme.isNotEmpty && channel.drmLicenseUrl.isNotEmpty) ...{
+          'drmScheme': channel.drmScheme,
+          'drmLicenseUrl': channel.drmLicenseUrl,
         },
         'playWhenReady': true,
         'startMediaService': false,
