@@ -717,6 +717,9 @@ class _HomeScreenState extends State<HomeScreen>
   Timer? _miniPlayerControlsHideTimer;
   bool _backArmed = false;
   bool _musicWasPlayingBeforeTv = false;
+  bool _musicSessionBeforeTv = false;
+  bool _musicVideoBeforeTv = false;
+  int _musicPositionBeforeTvMs = 0;
   Timer? _backResetTimer;
   double _dragMs = 0;
   int _tab = 0;
@@ -2119,16 +2122,31 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
-  void _pauseMusicForTv() {
-    // Preserve queue, selected track and playback position while visiting TV.
+  Future<void> _pauseMusicForTv() async {
+    // The TV and music players share one native ExoPlayer. Save the exact
+    // music position before TV replaces its media item.
+    _musicSessionBeforeTv = _cur != null;
     _musicWasPlayingBeforeTv = _nativePlaying || _youtubeEmbedPlaying;
+    _musicVideoBeforeTv = _musicVideoMode;
+    if (_nativeReady && _cur != null) {
+      try {
+        final state = await _newPipeChannel.invokeMapMethod<String, dynamic>('nativeState');
+        _musicPositionBeforeTvMs =
+            (state?['positionMs'] as num?)?.toInt() ?? _nativePositionMs.round();
+        if (state?['playing'] is bool) {
+          _musicWasPlayingBeforeTv = state!['playing'] == true;
+        }
+      } catch (_) {
+        _musicPositionBeforeTvMs = _nativePositionMs.round();
+      }
+    }
     if (_nativePlaying) {
-      unawaited(_newPipeChannel.invokeMethod('pauseNative').catchError((_) {}));
+      await _newPipeChannel.invokeMethod('pauseNative').catchError((_) {});
       _nativePlaying = false;
     }
     if (_youtubeEmbedPlaying) {
-      unawaited(_youtubeEmbedController?.runJavaScript('player.pauseVideo();') ??
-          Future<void>.value());
+      await (_youtubeEmbedController?.runJavaScript('player.pauseVideo();') ??
+          Future<void>.value()).catchError((_) {});
       _youtubeEmbedPlaying = false;
     }
     if (mounted) setState(() {});
@@ -2136,21 +2154,35 @@ class _HomeScreenState extends State<HomeScreen>
 
   Future<void> _syncPlaybackForTab(int idx, int previousTab) async {
     if (idx == 3) {
-      _pauseMusicForTv();
+      await _pauseMusicForTv();
       await _tvScreenKey.currentState?.activateForTab();
       return;
     }
     if (previousTab == 3) {
       await _tvScreenKey.currentState?.deactivateForTab();
-      if (_musicWasPlayingBeforeTv) {
+      if (_musicSessionBeforeTv && _cur != null) {
+        final track = _cur!;
+        final seq = _playSeq;
+        final wasPlaying = _musicWasPlayingBeforeTv;
+        final restoreVideo = _musicVideoBeforeTv;
+        _musicSessionBeforeTv = false;
         _musicWasPlayingBeforeTv = false;
-        if (_cur != null) {
-          if (_musicVideoMode) {
-            await _newPipeChannel.invokeMethod('resumeNative').catchError((_) {});
-            if (mounted) setState(() => _nativePlaying = true);
-          } else if (_youtubeEmbedController != null) {
+        if (_youtubeEmbedController != null && _youtubeEmbedVideoId != null) {
+          if (wasPlaying) {
             await _youtubeEmbedController!.runJavaScript('player.playVideo();').catchError((_) {});
             if (mounted) setState(() => _youtubeEmbedPlaying = true);
+          }
+        } else if ((track.youtubeVideoId ?? '').isNotEmpty) {
+          _musicVideoMode = false;
+          final restored = await _startAudioOnly(track.youtubeVideoId!, seq,
+              startPositionMs: _musicPositionBeforeTvMs);
+          if (restored && mounted && seq == _playSeq) {
+            if (!wasPlaying) {
+              await _newPipeChannel.invokeMethod('pauseNative').catchError((_) {});
+              setState(() => _nativePlaying = false);
+            } else if (restoreVideo) {
+              await _toggleMusicVideo();
+            }
           }
         }
       }
