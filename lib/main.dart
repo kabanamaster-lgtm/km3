@@ -6801,15 +6801,15 @@ Future<void> activateForTab() async {
         } catch (_) {}
         if (command === 'toggle') {
           if (video.paused || video.ended) {
-            video.muted = false;
-            video.volume = 1.0;
+            video.muted = ${muted};
+            video.volume = ${volume};
             video.play().catch(() => {});
           } else {
             video.pause();
           }
         } else if (command === 'play') {
-          video.muted = false;
-          video.volume = 1.0;
+          video.muted = ${muted};
+          video.volume = ${volume};
           video.play().catch(() => {});
         } else if (command === 'pause') {
           video.pause();
