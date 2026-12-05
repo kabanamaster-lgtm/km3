@@ -6668,22 +6668,22 @@ Future<void> activateForTab() async {
       (() => {
         const roots = [document];
         const seen = new Set();
-        const videos = [];
+        const mediaElements = [];
         while (roots.length) {
           const root = roots.shift();
           if (!root || seen.has(root)) continue;
           seen.add(root);
           try {
-            root.querySelectorAll('video').forEach(v => videos.push(v));
+            root.querySelectorAll('video,audio').forEach(media => mediaElements.push(media));
             root.querySelectorAll('iframe').forEach(frame => {
               try { if (frame.contentDocument) roots.push(frame.contentDocument); } catch (_) {}
             });
           } catch (_) {}
         }
-        videos.sort((a, b) =>
+        mediaElements.sort((a, b) =>
           (b.getBoundingClientRect().width * b.getBoundingClientRect().height) -
           (a.getBoundingClientRect().width * a.getBoundingClientRect().height));
-        const video = videos.find(v => v.readyState >= 2) || videos[0];
+        const video = mediaElements.find(v => v.readyState >= 2) || mediaElements[0];
         if (!video) return {found:false, playing:false};
         const command = ${jsonEncode(action)};
         if (command === 'toggle') {
