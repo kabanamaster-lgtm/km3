@@ -6860,12 +6860,23 @@ Future<void> activateForTab() async {
         _webChannelMode = true;
         await Future<void>.delayed(const Duration(milliseconds: 700));
         await _webVideoCommand('open', target: controller);
-        await Future<void>.delayed(const Duration(milliseconds: 900));
-        final playResult = await _webVideoCommand('play', target: controller);
-        await Future<void>.delayed(const Duration(milliseconds: 350));
-        final webState = playResult['found'] == true
-            ? await _webVideoCommand('state', target: controller)
-            : playResult;
+        // Official players often initialise their media element only after
+        // their scripts and consent/player shell finish loading. Retry briefly
+        // before deciding whether native stream extraction is possible.
+        Map<String, dynamic> webState = <String, dynamic>{};
+        for (var attempt = 0; attempt < 12; attempt++) {
+          if (!mounted || _selected != index) return;
+          await Future<void>.delayed(const Duration(milliseconds: 450));
+          final playResult = await _webVideoCommand('play', target: controller);
+          webState = playResult['found'] == true
+              ? await _webVideoCommand('state', target: controller)
+              : playResult;
+          final mediaSource =
+              (webState['currentSrc'] ?? webState['src'] ?? '').toString();
+          if (webState['playing'] == true || mediaSource.startsWith('http')) {
+            break;
+          }
+        }
         if (!mounted || _selected != index) return;
         final extractedSource = (webState['currentSrc'] ?? webState['src'] ?? '').toString();
         if (extractedSource.isNotEmpty &&
