@@ -6388,8 +6388,10 @@ class _KMTvScreenState extends State<KMTvScreen> {
   final Map<String, String> _epgChannelAliases = {};
   final _search = TextEditingController();
   final _tvPlayFocus = FocusNode(debugLabel: 'KM TV reproduzir ou pausar');
-  VideoPlayerController? _player;
+  static const MethodChannel _tvNativeChannel = MethodChannel('km.newpipe/extractor');
   int _selected = -1;
+  bool _tvNativeReady = false, _tvNativePlaying = false, _tvNativeBuffering = false;
+  Timer? _tvNativePollTimer;
   bool _loading = true, _starting = false, _fullScreen = false, _controls = true;
   bool _playerRouteOpen = false;
   bool _showGuide = false, _muted = false;
@@ -6398,7 +6400,8 @@ class _KMTvScreenState extends State<KMTvScreen> {
   String _filter = '';
   Timer? _hideTimer;
   Timer? _epgRefreshTimer;
-  bool get hasPlayer => _player != null && _selected >= 0 && _selected < _channels.length;
+  bool get hasPlayer => _selected >= 0 && _selected < _channels.length &&
+      (_tvNativeReady || _starting);
   Future<void> stopPlayback() async {
     if (_fullScreen) await _returnToChannels();
     await _closeMiniPlayer();
@@ -6422,23 +6425,19 @@ Future<void> activateForTab() async {
       }
       if (!mounted || _channels.isEmpty) return;
     }
-    if (_player != null && _selected >= 0 && _selected < _channels.length) {
-      final controller = _player!;
-      if (controller.value.isInitialized) {
-        if (!controller.value.isPlaying) await controller.play();
-        if (mounted) setState(() { _fullScreen = false; _controls = false; });
-        await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-        widget.onStateChanged?.call();
-        return;
-      }
+    if (_selected >= 0 && _selected < _channels.length && _tvNativeReady) {
+      await _tvNativeChannel.invokeMethod('resumeNative');
+      if (mounted) setState(() { _tvNativePlaying = true; _fullScreen = false; _controls = false; });
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+      widget.onStateChanged?.call();
+      return;
     }
     final preferred = _preferredChannelIndex();
-    await _playChannel(preferred, fullscreen: false);
+    await _playChannel(preferred, fullscreen: false, fallback: true);
   }
   Widget buildSharedMiniPlayer(bool tv) {
     final channel = _channels[_selected];
-    final controller = _player;
-    final ready = controller?.value.isInitialized == true;
+    final ready = _tvNativeReady;
     return Padding(
       padding: EdgeInsets.fromLTRB(tv ? 24 : 10, 2, tv ? 24 : 10, tv ? 5 : 3),
       child: ClipRRect(
@@ -6458,8 +6457,8 @@ Future<void> activateForTab() async {
               child: Row(children: [
                 ClipRRect(borderRadius: BorderRadius.circular(7), child: SizedBox(
                   width: tv ? 88 : 58, height: tv ? 60 : 40,
-                  child: ready ? FittedBox(fit: BoxFit.cover, child: SizedBox(
-                    width: controller!.value.aspectRatio * 56, height: 56, child: VideoPlayer(controller)))
+                  child: ready
+                    ? const AndroidView(viewType: 'km.exoplayer/player')
                     : const ColoredBox(color: Colors.black, child: Icon(Icons.live_tv_rounded, color: kBlueSoft)),
                 )),
                 const SizedBox(width: 10),
@@ -6468,7 +6467,7 @@ Future<void> activateForTab() async {
                   const SizedBox(height: 2),
                   const Text('EM DIRETO · KM TV', style: TextStyle(color: kBlueSoft, fontSize: 9, fontWeight: FontWeight.w800, letterSpacing: .6)),
                 ])),
-                IconButton(tooltip: 'Pausar/Reproduzir', onPressed: !ready ? null : () { controller!.value.isPlaying ? controller.pause() : controller.play(); }, icon: Icon(ready && controller!.value.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.white, size: 25)),
+                IconButton(tooltip: 'Pausar/Reproduzir', onPressed: !ready ? null : _toggleTvPlayback, icon: Icon(_tvNativePlaying ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.white, size: 25)),
               ]),
             ),
           ),
@@ -6479,7 +6478,11 @@ Future<void> activateForTab() async {
   @override
   void initState() { super.initState(); _loadChannels(); _epgRefreshTimer = Timer.periodic(const Duration(minutes: 30), (_) { if (mounted) _loadChannels(); }); }
   @override
-  void dispose() { _hideTimer?.cancel(); _epgRefreshTimer?.cancel(); _player?.dispose(); _client.close(); _search.dispose(); _tvPlayFocus.dispose(); super.dispose(); }
+  void dispose() {
+    _hideTimer?.cancel(); _epgRefreshTimer?.cancel(); _tvNativePollTimer?.cancel();
+    unawaited(_tvNativeChannel.invokeMethod('stopNative').catchError((_) {}));
+    _client.close(); _search.dispose(); _tvPlayFocus.dispose(); super.dispose();
+  }
   String _decode(String s) => s.replaceAll('&amp;', '&').replaceAll('&quot;', '"').replaceAll('&apos;', "'").trim();
 
   static const List<String> _tvChannelPriority = [
@@ -6535,6 +6538,43 @@ Future<void> activateForTab() async {
     final g = _normaliseTvName(group);
     if (RegExp(r'radio|beach|cam|webcam|test|teste|adult|xxx').hasMatch('$n$g')) return false;
     return _canonicalTvChannel(name, tvgId) != null;
+  }
+
+  Future<void> _toggleTvPlayback() async {
+    if (_tvNativePlaying) {
+      await _tvNativeChannel.invokeMethod('pauseNative');
+    } else {
+      await _tvNativeChannel.invokeMethod('resumeNative');
+    }
+    if (mounted) setState(() => _tvNativePlaying = !_tvNativePlaying);
+    _revealControls();
+  }
+
+  Future<void> _setTvVolume() async {
+    await _tvNativeChannel.invokeMethod('setVolumeNative', {'volume': _muted ? 0.0 : 1.0});
+  }
+
+  void _startTvNativePolling() {
+    _tvNativePollTimer?.cancel();
+    _tvNativePollTimer = Timer.periodic(const Duration(milliseconds: 600), (_) async {
+      if (!mounted || _selected < 0 || _selected >= _channels.length) return;
+      try {
+        final state = await _tvNativeChannel.invokeMapMethod<String, dynamic>('nativeState');
+        if (!mounted || state == null) return;
+        final ready = state['ready'] == true;
+        final playing = state['playing'] == true;
+        final buffering = state['buffering'] == true;
+        if (_tvNativeReady != ready || _tvNativePlaying != playing ||
+            _tvNativeBuffering != buffering) {
+          setState(() {
+            _tvNativeReady = ready; _tvNativePlaying = playing;
+            _tvNativeBuffering = buffering;
+            if (ready) _starting = false;
+          });
+          widget.onStateChanged?.call();
+        }
+      } catch (_) {}
+    });
   }
 
   Future<void> _loadChannels() async {
@@ -6867,14 +6907,17 @@ Future<void> activateForTab() async {
     });
   }
 
-  Future<void> _playChannel(int index, {bool fullscreen = true}) async {
+  Future<void> _playChannel(int index, {bool fullscreen = true, bool fallback = false}) async {
     if (index < 0 || index >= _channels.length) return;
-    final failedChannel = _channels[index];
+    final channel = _channels[index];
     widget.onPlaybackStarted?.call();
-    final previous = _player;
     final isTvDevice = MediaQuery.of(context).size.width > 700;
     final useFullscreen = fullscreen && isTvDevice;
-    setState(() { _selected = index; _fullScreen = useFullscreen; _starting = true; _controls = true; _message = null; });
+    setState(() {
+      _selected = index; _fullScreen = useFullscreen; _starting = true;
+      _controls = true; _message = null; _tvNativeReady = false;
+      _tvNativePlaying = false; _tvNativeBuffering = true;
+    });
     widget.onStateChanged?.call();
     if (useFullscreen) {
       _openFullscreenRoute(true);
@@ -6883,29 +6926,51 @@ Future<void> activateForTab() async {
     } else {
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     }
-    _player = null; await previous?.dispose();
-    final controller = VideoPlayerController.networkUrl(Uri.parse(_channels[index].url), videoPlayerOptions: VideoPlayerOptions(allowBackgroundPlayback: false));
-    _player = controller;
     try {
-      await controller.initialize().timeout(const Duration(seconds: 35));
-      if (!mounted || _player != controller) { await controller.dispose(); return; }
-      await controller.setVolume(_muted ? 0 : 1);
-      await controller.play();
-      if (!mounted) return;
-      setState(() => _starting = false); widget.onStateChanged?.call();
-      _controls = false;
-    } catch (_) {
-      if (_player == controller) _player = null;
-      await controller.dispose();
-      if (mounted) {
-        setState(() {
-          _channels.removeWhere((channel) => identical(channel, failedChannel));
-          _selected = -1;
-          _starting = false;
-          _message = 'A transmissão deixou de estar disponível e o canal foi ocultado.';
-        });
-        widget.onStateChanged?.call();
+      final lower = channel.url.toLowerCase();
+      final mime = lower.contains('.mpd') ? 'application/dash+xml'
+          : lower.contains('.m3u8') ? 'application/x-mpegURL' : '';
+      await _tvNativeChannel.invokeMethod('playNative', {
+        'videoUrl': channel.url,
+        'videoMimeType': mime,
+        'headers': <String, String>{
+          'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
+          'Accept': '*/*',
+        },
+        'playWhenReady': true,
+        'startMediaService': false,
+      }).timeout(const Duration(seconds: 12));
+      _startTvNativePolling();
+      var ready = false;
+      for (var attempt = 0; attempt < 70 && mounted && _selected == index; attempt++) {
+        await Future.delayed(const Duration(milliseconds: 400));
+        final state = await _tvNativeChannel.invokeMapMethod<String, dynamic>('nativeState');
+        if (state?['ready'] == true) { ready = true; break; }
+        final error = (state?['error'] ?? '').toString();
+        if (error.isNotEmpty) throw StateError(error);
       }
+      if (!ready) throw TimeoutException('A transmissão não ficou pronta a tempo.');
+      if (!mounted || _selected != index) return;
+      await _setTvVolume();
+      setState(() {
+        _tvNativeReady = true; _tvNativePlaying = true;
+        _tvNativeBuffering = false; _starting = false; _controls = false;
+      });
+      widget.onStateChanged?.call();
+      _scheduleHide();
+    } catch (error) {
+      if (!mounted || _selected != index) return;
+      await _tvNativeChannel.invokeMethod('stopNative').catchError((_) {});
+      setState(() {
+        _tvNativeReady = false; _tvNativePlaying = false;
+        _tvNativeBuffering = false; _starting = false;
+      });
+      if (fallback && index + 1 < _channels.length) {
+        await _playChannel(index + 1, fullscreen: fullscreen, fallback: true);
+      } else {
+        setState(() => _message = 'Não foi possível reproduzir ${channel.name}. ${error.toString()}');
+      }
+      widget.onStateChanged?.call();
     }
   }
 
@@ -6947,16 +7012,18 @@ Future<void> activateForTab() async {
     await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp, DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
   }
   Future<void> _closeMiniPlayer() async {
-    _hideTimer?.cancel();
-    final old = _player; _player = null;
-    if (mounted) setState(() { _selected = -1; _starting = false; _message = null; });
+    _hideTimer?.cancel(); _tvNativePollTimer?.cancel();
+    if (mounted) setState(() {
+      _selected = -1; _starting = false; _message = null;
+      _tvNativeReady = false; _tvNativePlaying = false; _tvNativeBuffering = false;
+    });
     widget.onStateChanged?.call();
-    await old?.dispose();
+    await _tvNativeChannel.invokeMethod('stopNative');
   }
   Future<bool> _onBack() async { if (_fullScreen) { await _returnToChannels(); return false; } return true; }
   void _scheduleHide() {
     _hideTimer?.cancel();
-    _hideTimer = Timer(const Duration(seconds: 5), () { if (mounted && _fullScreen && _player?.value.isPlaying == true) setState(() => _controls = false); });
+    _hideTimer = Timer(const Duration(seconds: 5), () { if (mounted && _fullScreen && _tvNativePlaying) setState(() => _controls = false); });
   }
   void _revealControls({bool focusPlay = false}) {
     if (!_controls) setState(() => _controls = true);
@@ -6989,7 +7056,7 @@ Future<void> activateForTab() async {
     Widget tab(String label, IconData icon, bool active, VoidCallback onTap) =>
       _TvPill(label: label, icon: icon, active: active, onTap: onTap);
 
-    final hasPlayer = _player != null && _selected >= 0 && _selected < _channels.length;
+    final hasPlayer = this.hasPlayer;
     final playlist = _channelPlaylist(shown, tv);
     final guide = _tvSection == 1 ? _guideView(allMatching, tv, now) : null;
 
@@ -7205,8 +7272,7 @@ Future<void> activateForTab() async {
 
   Widget _miniChannelPlayer(bool tv) {
     final channel = _channels[_selected];
-    final controller = _player;
-    final ready = controller?.value.isInitialized == true;
+    final ready = _tvNativeReady;
     final current = _programme(channel);
     return Focus(
       autofocus: tv,
@@ -7241,14 +7307,7 @@ Future<void> activateForTab() async {
                 ),
                 child: Stack(fit: StackFit.expand, children: [
                   if (ready)
-                    FittedBox(
-                      fit: BoxFit.contain,
-                      child: SizedBox(
-                        width: controller!.value.size.width,
-                        height: controller.value.size.height,
-                        child: VideoPlayer(controller),
-                      ),
-                    )
+                    const AndroidView(viewType: 'km.exoplayer/player')
                   else
                     const Center(child: Icon(Icons.live_tv_rounded, color: Colors.white54, size: 42)),
                   if (!tv) Positioned(
@@ -7345,8 +7404,8 @@ Future<void> activateForTab() async {
   }
 
   Widget _playerView(bool tv) {
-    final channel = _channels[_selected]; final c = _player;
-    final ready = c?.value.isInitialized == true; final playing = ready && c!.value.isPlaying;
+    final channel = _channels[_selected];
+    final ready = _tvNativeReady; final playing = _tvNativePlaying;
     final current = _programme(channel); final upcoming = _programme(channel, next: true);
     return Focus(autofocus: true, onKeyEvent: (_, event) {
       if (event is KeyDownEvent) {
@@ -7366,18 +7425,9 @@ Future<void> activateForTab() async {
       }
       return KeyEventResult.ignored;
     }, child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () {}, child: Stack(fit: StackFit.expand, children: [
-      if (ready) Positioned.fill(
-        child: ClipRect(
-          child: FittedBox(
-            fit: BoxFit.contain,
-            child: SizedBox(
-              width: c!.value.size.width,
-              height: c.value.size.height,
-              child: VideoPlayer(c),
-            ),
-          ),
-        ),
-      ) else const Center(child: CircularProgressIndicator(color: kBluePrimary)),
+      if (ready)
+        const Positioned.fill(child: AndroidView(viewType: 'km.exoplayer/player'))
+      else const Center(child: CircularProgressIndicator(color: kBluePrimary)),
       if (_starting) const Center(child: CircularProgressIndicator(color: kBluePrimary)),
       if (_controls && !tv) Container(
         decoration: BoxDecoration(
@@ -7398,7 +7448,7 @@ Future<void> activateForTab() async {
             tooltip: _muted ? 'Ativar som' : 'Silenciar',
             onPressed: () async {
               _muted = !_muted;
-              await c?.setVolume(_muted ? 0 : 1);
+              await _setTvVolume();
               if (mounted) setState(() {});
               _revealControls();
             },
@@ -7426,7 +7476,7 @@ Future<void> activateForTab() async {
             focusNode: _tvPlayFocus,
             autofocus: true,
             iconSize: tv ? 58 : 48,
-            onPressed: () { if (ready) { playing ? c!.pause() : c!.play(); } _revealControls(); },
+            onPressed: () { if (ready) unawaited(_toggleTvPlayback()); _revealControls(); },
             icon: Icon(playing ? Icons.pause_circle_filled : Icons.play_circle_fill, color: Colors.white)), 
           IconButton(iconSize: tv ? 46 : 38, onPressed: () => _changeChannel(1), icon: const Icon(Icons.chevron_right, color: Colors.white)),
         ]),
