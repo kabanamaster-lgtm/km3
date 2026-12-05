@@ -6657,58 +6657,79 @@ Future<void> activateForTab() async {
     return _canonicalTvChannel(name, tvgId) != null;
   }
 
+  Future<Map<String, dynamic>> _webVideoCommand(
+    String action, {WebViewController? target}
+  ) async {
+    final controller = target ?? _webChannelController;
+    if (controller == null) return <String, dynamic>{};
+    final volume = _muted ? 0.0 : 1.0;
+    final muted = _muted ? 'true' : 'false';
+    final script = '''
+      (() => {
+        const roots = [document];
+        const seen = new Set();
+        const videos = [];
+        while (roots.length) {
+          const root = roots.shift();
+          if (!root || seen.has(root)) continue;
+          seen.add(root);
+          try {
+            root.querySelectorAll('video').forEach(v => videos.push(v));
+            root.querySelectorAll('iframe').forEach(frame => {
+              try { if (frame.contentDocument) roots.push(frame.contentDocument); } catch (_) {}
+            });
+          } catch (_) {}
+        }
+        videos.sort((a, b) =>
+          (b.getBoundingClientRect().width * b.getBoundingClientRect().height) -
+          (a.getBoundingClientRect().width * a.getBoundingClientRect().height));
+        const video = videos.find(v => v.readyState >= 2) || videos[0];
+        if (!video) return {found:false, playing:false};
+        const command = ${jsonEncode(action)};
+        if (command === 'toggle') {
+          if (video.paused || video.ended) {
+            video.muted = false;
+            video.volume = 1.0;
+            video.play().catch(() => {});
+          } else {
+            video.pause();
+          }
+        } else if (command === 'play') {
+          video.muted = false;
+          video.volume = 1.0;
+          video.play().catch(() => {});
+        } else if (command === 'pause') {
+          video.pause();
+        } else if (command === 'volume') {
+          video.muted = ${muted};
+          video.volume = ${volume};
+        }
+        return {found:true, playing:!video.paused && !video.ended,
+          muted:video.muted, volume:video.volume};
+      })()
+    ''';
+    try {
+      final raw = await controller.runJavaScriptReturningResult(script);
+      if (raw is Map) return Map<String, dynamic>.from(raw);
+      if (raw is String) {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) return Map<String, dynamic>.from(decoded);
+      }
+    } catch (_) {}
+    return <String, dynamic>{};
+  }
+
   Future<void> _toggleTvPlayback() async {
     if (_webChannelMode && _webChannelController != null) {
-      // Controla o elemento HTML5 real do serviço, incluindo iframes da
-      // mesma origem. Iframes de terceiros/DRM permanecem sob controlo do
-      // próprio serviço e não são extraídos nem contornados.
-      try {
-        final raw = await _webChannelController!.runJavaScriptReturningResult(r'''
-          (() => {
-            const roots = [document];
-            const seen = new Set();
-            const videos = [];
-            while (roots.length) {
-              const root = roots.shift();
-              if (!root || seen.has(root)) continue;
-              seen.add(root);
-              try {
-                root.querySelectorAll('video').forEach(v => videos.push(v));
-                root.querySelectorAll('iframe').forEach(frame => {
-                  try {
-                    if (frame.contentDocument) roots.push(frame.contentDocument);
-                  } catch (_) {}
-                });
-              } catch (_) {}
-            }
-            videos.sort((a, b) =>
-              (b.getBoundingClientRect().width * b.getBoundingClientRect().height) -
-              (a.getBoundingClientRect().width * a.getBoundingClientRect().height));
-            const video = videos.find(v => v.readyState >= 2) || videos[0];
-            if (!video) return JSON.stringify({found:false, playing:false});
-            if (video.paused || video.ended) {
-              video.muted = false;
-              video.volume = 1.0;
-              video.play().catch(() => {});
-            } else {
-              video.pause();
-            }
-            return JSON.stringify({found:true, playing:!video.paused});
-          })()
-        ''');
-        final decoded = jsonDecode(raw.toString());
-        if (decoded is Map && decoded['found'] == true) {
-          if (mounted) setState(() => _tvNativePlaying = decoded['playing'] == true);
-        } else if (mounted) {
-          setState(() {
-            _tvNativePlaying = false;
-            _message = 'O serviço abriu, mas não expôs um leitor HTML5 controlável pela KM. Usa os controlos do próprio canal.';
-          });
-        }
-      } catch (_) {
-        if (mounted) setState(() {
+      // Liga os controlos KM ao vídeo HTML5 do serviço sempre que o site o
+      // disponibiliza no documento ou num iframe da mesma origem.
+      final state = await _webVideoCommand('toggle');
+      if (mounted && state['found'] == true) {
+        setState(() => _tvNativePlaying = state['playing'] == true);
+      } else if (mounted) {
+        setState(() {
           _tvNativePlaying = false;
-          _message = 'Este canal mantém os controlos no leitor oficial da página.';
+          _message = 'O leitor deste serviço está protegido ou isolado num iframe externo. Usa os controlos oficiais apresentados na página.';
         });
       }
       _revealControls();
@@ -6725,12 +6746,7 @@ Future<void> activateForTab() async {
 
   Future<void> _setTvVolume() async {
     if (_webChannelMode && _webChannelController != null) {
-      final volume = _muted ? 0.0 : 1.0;
-      final muted = _muted ? 'true' : 'false';
-      try {
-        await _webChannelController!.runJavaScript(
-          "document.querySelectorAll('video,audio').forEach(m=>{m.muted=$muted;m.volume=$volume;});");
-      } catch (_) {}
+      await _webVideoCommand('volume');
       return;
     }
     await _tvNativeChannel.invokeMethod('setVolumeNative', {'volume': _muted ? 0.0 : 1.0});
@@ -7157,15 +7173,20 @@ Future<void> activateForTab() async {
         final controller = await _createTvWebController(officialUrl)
             .timeout(const Duration(seconds: 20));
         if (!mounted || _selected != index) return;
+        _webChannelController = controller;
+        _webChannelMode = true;
+        await Future<void>.delayed(const Duration(milliseconds: 900));
+        final webState = await _webVideoCommand('play', target: controller);
+        if (!mounted || _selected != index) return;
         setState(() {
-          _webChannelController = controller;
-          _webChannelMode = true;
           _tvNativeReady = true;
-          _tvNativePlaying = true;
+          _tvNativePlaying = webState['playing'] == true;
           _tvNativeBuffering = false;
           _starting = false;
-          _controls = false;
-          _message = null;
+          _controls = true;
+          _message = webState['found'] == true
+              ? null
+              : 'Página do serviço aberta. O leitor não ficou acessível aos controlos KM; se necessário, inicia a emissão no próprio site.';
         });
         widget.onStateChanged?.call();
         _scheduleHide();
@@ -7254,10 +7275,17 @@ Future<void> activateForTab() async {
 
   Future<WebViewController> _createTvWebController(String url) async {
     final controller = WebViewController();
+    final pageLoaded = Completer<void>();
     await controller.setJavaScriptMode(JavaScriptMode.unrestricted);
     await controller.setBackgroundColor(const Color(0xFF000000));
     await controller.setNavigationDelegate(NavigationDelegate(
+      onPageFinished: (_) {
+        if (!pageLoaded.isCompleted) pageLoaded.complete();
+      },
       onWebResourceError: (error) {
+        if (error.isForMainFrame == true && !pageLoaded.isCompleted) {
+          pageLoaded.completeError(StateError(error.description));
+        }
         if (!mounted || error.isForMainFrame != true) return;
         setState(() => _message =
           'O serviço web não conseguiu carregar (${error.description}). Confirma a ligação ou tenta novamente.');
@@ -7268,6 +7296,12 @@ Future<void> activateForTab() async {
           .setMediaPlaybackRequiresUserGesture(false);
     }
     await controller.loadRequest(Uri.parse(url));
+    try {
+      await pageLoaded.future.timeout(const Duration(seconds: 15));
+    } catch (_) {
+      // Alguns serviços mantêm pedidos de página abertos; o WebView continua
+      // visível e a verificação do leitor é feita depois da navegação.
+    }
     return controller;
   }
 
