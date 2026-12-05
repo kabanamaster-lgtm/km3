@@ -98,21 +98,29 @@ internal object NewPipeExtractorBridge {
                 ensureInitialized()
                 val info = StreamInfo.getInfo("https://www.youtube.com/watch?v=$videoId")
                 val audios = info.getAudioStreams().filter { it.getContent().startsWith("http") }
-                val videoOnly = info.getVideoOnlyStreams().filter {
+                val videoCandidates = info.getVideoOnlyStreams().filter {
                     it.getContent().startsWith("http") && it.getHeight() > 0 && it.getHeight() <= maxHeight
-                }.maxByOrNull { it.getHeight() }
+                }
+                val videoOnly = videoCandidates.firstOrNull { it.getHeight() == 1080 }
+                    ?: videoCandidates.firstOrNull { it.getHeight() == 720 }
+                    ?: videoCandidates.maxByOrNull { it.getHeight() }
                 val muxedList = info.getVideoStreams().filter { !it.isVideoOnly() && it.getContent().startsWith("http") }
-                val muxed = muxedList.filter { it.getHeight() > 0 && it.getHeight() <= maxHeight }
-                    .maxByOrNull { it.getHeight() } ?: muxedList.maxByOrNull { it.getHeight() }
+                val muxedCandidates = muxedList.filter { it.getHeight() > 0 && it.getHeight() <= maxHeight }
+                val muxed = muxedCandidates.firstOrNull { it.getHeight() == 1080 }
+                    ?: muxedCandidates.firstOrNull { it.getHeight() == 720 }
+                    ?: muxedCandidates.maxByOrNull { it.getHeight() }
+                    ?: muxedList.maxByOrNull { it.getHeight() }
                 val audio = audios.maxByOrNull { it.getAverageBitrate() }
                 val data = if (videoOnly != null && audio != null) mapOf(
                     "videoUrl" to videoOnly.getContent(), "audioUrl" to audio.getContent(),
                     "videoMimeType" to (videoOnly.getFormat()?.getMimeType() ?: ""),
-                    "audioMimeType" to (audio.getFormat()?.getMimeType() ?: ""), "mode" to "separate"
+                    "audioMimeType" to (audio.getFormat()?.getMimeType() ?: ""),
+                    "width" to videoOnly.getWidth(), "height" to videoOnly.getHeight(), "mode" to "separate"
                 ) else if (muxed != null) mapOf(
                     "videoUrl" to muxed.getContent(), "audioUrl" to "",
                     "videoMimeType" to (muxed.getFormat()?.getMimeType() ?: ""),
-                    "audioMimeType" to "", "mode" to "muxed"
+                    "audioMimeType" to "",
+                    "width" to muxed.getWidth(), "height" to muxed.getHeight(), "mode" to "muxed"
                 ) else throw IllegalStateException("NewPipe não encontrou streams compatíveis.")
                 mainHandler.post { result.success(data) }
             } catch (e: Throwable) {

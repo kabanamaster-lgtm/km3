@@ -723,6 +723,7 @@ class _HomeScreenState extends State<HomeScreen>
   Map<String, dynamic>? _currentAudioStream;
   bool _musicVideoMode = false;
   bool _musicVideoFullscreen = false;
+  double _musicVideoAspectRatio = 16 / 9;
   WebViewController? _youtubeEmbedController;
   String? _youtubeEmbedVideoId;
   List<String> _youtubeEmbedCandidates = [];
@@ -1930,7 +1931,10 @@ class _HomeScreenState extends State<HomeScreen>
   void _toggleLyrics() {
     if (_cur?.isShort == true) return;
     final next = !_lyricsEnabled;
-    setState(() => _lyricsEnabled = next);
+    setState(() {
+      _lyricsEnabled = next;
+      _playerControlsVisible = true;
+    });
     if (!next) { _lyricsTicker?.cancel(); return; }
     final track = _cur;
     if (track != null) unawaited(_loadSyncedLyrics(track));
@@ -3001,6 +3005,11 @@ class _HomeScreenState extends State<HomeScreen>
         {'videoId': officialVideoId, 'maxHeight': 2160},
       ).timeout(const Duration(seconds: 18));
       final videoUrl = (streams?['videoUrl'] ?? '').toString().trim();
+      final videoWidth = (streams?['width'] as num?)?.toDouble() ?? 0;
+      final videoHeight = (streams?['height'] as num?)?.toDouble() ?? 0;
+      final detectedAspect = videoWidth > 0 && videoHeight > 0
+          ? (videoWidth / videoHeight).clamp(0.45, 3.2).toDouble()
+          : 16 / 9;
       if (!videoUrl.startsWith('http')) {
         throw StateError('Não foi encontrado um vídeo compatível.');
       }
@@ -3016,6 +3025,7 @@ class _HomeScreenState extends State<HomeScreen>
       if (!ready) throw StateError('O vídeo não conseguiu iniciar.');
       if (mounted && seq == _playSeq) setState(() {
         _musicVideoMode = true;
+        _musicVideoAspectRatio = detectedAspect;
         _loadingPlayer = false;
       });
     } catch (error) {
@@ -3412,6 +3422,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
       _lyricsEnabled = false;
       _musicVideoMode = false;
       _musicVideoFullscreen = false;
+      _musicVideoAspectRatio = 16 / 9;
       _currentAudioStream = null;
       _youtubeEmbedController = null;
       _youtubeEmbedVideoId = null;
@@ -4565,7 +4576,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
 
   double _mediaAspectRatio(KMTrack t, bool ready) {
     // O leitor incorporado do YouTube usa a área 16:9; Shorts mantêm o cartão vertical.
-    return t.isShort ? 0.62 : (_musicVideoMode ? 16 / 9 : 1.0);
+    return t.isShort ? 0.62 : (_musicVideoMode ? _musicVideoAspectRatio : 1.0);
   }
 
   String _formatPlayerTime(double milliseconds) {
@@ -4592,9 +4603,9 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
         gradient: LinearGradient(
           begin: Alignment.topLeft, end: Alignment.bottomRight,
           colors: [
-            lyricPalette[0].withOpacity(0.48),
-            lyricPalette[1].withOpacity(0.46),
-            lyricPalette[2].withOpacity(0.94),
+            Color.lerp(lyricPalette[0], Colors.black, 0.72)!.withOpacity(0.30),
+            Color.lerp(lyricPalette[1], Colors.black, 0.78)!.withOpacity(0.22),
+            Colors.black.withOpacity(0.96),
           ],
         ),
       ),
@@ -4770,7 +4781,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                                 if (_musicVideoMode && !_musicVideoFullscreen)
                                   Center(
                                     child: AspectRatio(
-                                      aspectRatio: 16 / 9,
+                                      aspectRatio: _musicVideoAspectRatio,
                                       child: const AndroidView(viewType: 'km.exoplayer/player'),
                                     ),
                                   )
@@ -4854,7 +4865,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                   ),
                 ),
         
-      if (_playerControlsVisible && ready && !_lyricsEnabled)
+      if (_playerControlsVisible && ready)
                 Positioned(
                   left: 8,
                   right: 8,
@@ -5061,6 +5072,26 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                     ),
                   ),
                 ),
+              if (!t.isShort && ready) ...[
+                const SizedBox(width: 7),
+                _CardBtn(
+                  radius: 18,
+                  active: _lyricsEnabled,
+                  onTap: _toggleLyrics,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: _lyricsEnabled ? kBlueDeep.withOpacity(0.55) : Colors.white.withOpacity(0.045),
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(Icons.lyrics_rounded, color: kBlueSoft, size: 15),
+                      const SizedBox(width: 4),
+                      const Text('Letra', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700)),
+                    ]),
+                  ),
+                ),
+              ],
               const SizedBox(width: 7),
               Text('${_queue.length}',
                   style: const TextStyle(
@@ -5218,26 +5249,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                         fontSize: 13.5,
                         fontWeight: FontWeight.w700)),
               ),
-              if (!t.isShort && ready) ...[
-                _CardBtn(
-                  radius: 18,
-                  active: _lyricsEnabled,
-                  onTap: _toggleLyrics,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
-                    decoration: BoxDecoration(
-                      color: _lyricsEnabled ? kBlueDeep.withOpacity(0.55) : kCardDark,
-                      borderRadius: BorderRadius.circular(18),
-                    ),
-                    child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      Icon(Icons.lyrics_rounded, color: kBlueSoft, size: 16),
-                      const SizedBox(width: 5),
-                      const Text('Letra', style: TextStyle(color: Colors.white,
-                        fontSize: 11, fontWeight: FontWeight.w700)),
-                    ]),
-                  ),
-                ),
-                const SizedBox(width: 7),
+              if (!t.isShort && ready)
                 _CardBtn(
                   radius: 18,
                   active: _musicVideoMode,
@@ -5252,7 +5264,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                       Icon(_musicVideoMode ? Icons.album_rounded : Icons.play_circle_outline_rounded,
                         color: kBlueSoft, size: 16),
                       const SizedBox(width: 5),
-                      Text(_musicVideoMode ? 'Capa' : 'Vídeo',
+                      Text(_musicVideoMode ? 'Áudio' : 'Vídeo',
                         style: const TextStyle(color: Colors.white, fontSize: 11,
                           fontWeight: FontWeight.w700)),
                     ]),
