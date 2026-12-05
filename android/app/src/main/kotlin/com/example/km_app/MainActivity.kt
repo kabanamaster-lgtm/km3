@@ -61,6 +61,10 @@ class MainActivity : FlutterActivity() {
                     result.success(true)
                 }
                 "seekNative" -> { KMNativePlayer.seek(call.argument<Number>("positionMs")?.toLong() ?: 0L); result.success(true) }
+                "setVolumeNative" -> {
+                    KMNativePlayer.setVolume(call.argument<Number>("volume")?.toFloat() ?: 1f)
+                    result.success(true)
+                }
                 "stopNative" -> {
                     KMNativePlayer.stop()
                     stopService(Intent(this, KMPlaybackService::class.java))
