@@ -6587,6 +6587,10 @@ Future<void> activateForTab() async {
   @override
   void dispose() {
     _hideTimer?.cancel(); _epgRefreshTimer?.cancel(); _tvNativePollTimer?.cancel();
+    final webController = _webChannelController;
+    if (webController != null) {
+      unawaited(webController.loadRequest(Uri.parse('about:blank')).catchError((_) {}));
+    }
     unawaited(_tvNativeChannel.invokeMethod('stopNative').catchError((_) {}));
     _client.close(); _search.dispose(); _tvPlayFocus.dispose(); super.dispose();
   }
