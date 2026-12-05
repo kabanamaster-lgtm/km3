@@ -4027,6 +4027,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
       if (!track.isShort) {
         Object? lastError;
         var started = false;
+        final videoFallbackIds = <String>[...ids.take(3)];
         for (final videoId in ids.take(3)) {
           if (!mounted || seq != _playSeq) return;
           track.youtubeVideoId = videoId;
@@ -4044,7 +4045,8 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
         if (!started) {
           final broaderIds = await _findMatchingVideoIds(track, broadSearch: true)
               .timeout(const Duration(seconds: 9), onTimeout: () => <String>[]);
-          final extraIds = broaderIds.where((id) => !ids.contains(id)).take(3);
+          final extraIds = broaderIds.where((id) => !ids.contains(id)).take(3).toList();
+          videoFallbackIds.addAll(extraIds);
           for (final videoId in extraIds) {
             if (!mounted || seq != _playSeq) return;
             track.youtubeVideoId = videoId;
@@ -4056,8 +4058,63 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
           }
         }
         if (!started) {
+          // Última alternativa: se nenhum áudio isolado for acessível,
+          // reproduzir a stream de vídeo com áudio (muxed ou áudio/vídeo
+          // separados) em vez de deixar a música sem reprodução.
+          for (final videoId in videoFallbackIds.take(6)) {
+            if (!mounted || seq != _playSeq) return;
+            try {
+              final streams = await _newPipeChannel.invokeMapMethod<String, dynamic>(
+                'extractYouTubeStreams',
+                {'videoId': videoId, 'maxHeight': 2160},
+              ).timeout(const Duration(seconds: 18));
+              final videoUrl = (streams?['videoUrl'] ?? '').toString().trim();
+              if (!videoUrl.startsWith('http')) continue;
+              final audioUrl = (streams?['audioUrl'] ?? '').toString().trim();
+              final videoMime = (streams?['videoMimeType'] ?? '').toString();
+              final audioMime = (streams?['audioMimeType'] ?? '').toString();
+              await _newPipeChannel.invokeMethod('playNative', {
+                'videoUrl': videoUrl,
+                'audioUrl': audioUrl,
+                'videoMimeType': videoMime,
+                'audioMimeType': audioMime,
+                'title': track.title,
+                'artist': track.artist,
+                'startPositionMs': 0,
+                'playWhenReady': true,
+                'startMediaService': true,
+              }).timeout(const Duration(seconds: 10));
+              if (!await _waitForNativeReady(seq)) {
+                await _newPipeChannel.invokeMethod('stopNative').catchError((_) {});
+                continue;
+              }
+              final width = (streams?['width'] as num?)?.toDouble() ?? 0;
+              final height = (streams?['height'] as num?)?.toDouble() ?? 0;
+              if (!mounted || seq != _playSeq) return;
+              track.youtubeVideoId = videoId;
+              _currentAudioStream = audioUrl.startsWith('http')
+                  ? {'audioUrl': audioUrl, 'audioMimeType': audioMime}
+                  : null;
+              setState(() {
+                _musicVideoMode = true;
+                _musicVideoAspectRatio = width > 0 && height > 0
+                    ? (width / height).clamp(0.5, 2.4)
+                    : 16 / 9;
+                _nativeReady = true;
+                _loadingPlayer = false;
+                _playerControlsVisible = false;
+              });
+              started = true;
+              break;
+            } catch (error) {
+              lastError = error;
+              await _newPipeChannel.invokeMethod('stopNative').catchError((_) {});
+            }
+          }
+        }
+        if (!started) {
           throw StateError(lastError?.toString() ??
-              'Não foi possível iniciar o áudio desta música nas fontes disponíveis.');
+              'Não foi possível iniciar áudio ou vídeo para esta música.');
         }
         unawaited(_savePlaybackCache());
         _prefetchNext(_queue, _qIdx);
@@ -5659,7 +5716,7 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                         fontSize: 12.5)),
               ),
 
-              if (!t.isShort && ready) ...[
+              if (!t.isShort && ready && _currentAudioStream != null) ...[
                 _CardBtn(
                   radius: 18,
                   active: _lyricsEnabled,
