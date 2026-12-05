@@ -6102,7 +6102,7 @@ Future<void> activateForTab() async {
                 ClipRRect(borderRadius: BorderRadius.circular(7), child: SizedBox(
                   width: tv ? 88 : 58, height: tv ? 60 : 40,
                   child: _webChannelMode && _webChannelController != null && !_fullScreen
-                    ? WebViewWidget(controller: _webChannelController!)
+                    ? Offstage(offstage: true, child: SizedBox.expand(child: WebViewWidget(controller: _webChannelController!)))
                     : ready && !_fullScreen
                       ? const AndroidView(viewType: 'km.exoplayer/player')
                       : const ColoredBox(color: Colors.black, child: Icon(Icons.live_tv_rounded, color: kBlueSoft)),
@@ -7393,7 +7393,7 @@ Future<void> activateForTab() async {
             child: ClipRRect(
               borderRadius: BorderRadius.circular(7),
               child: _webChannelMode && _webChannelController != null
-                  ? WebViewWidget(controller: _webChannelController!)
+                  ? Offstage(offstage: true, child: SizedBox.expand(child: WebViewWidget(controller: _webChannelController!)))
                   : const ColoredBox(color: Colors.black,
                       child: Icon(Icons.live_tv_rounded, color: kBlueSoft, size: 24)),
             ),
@@ -7444,7 +7444,7 @@ Future<void> activateForTab() async {
                 ),
                 child: Stack(fit: StackFit.expand, children: [
                   if (_webChannelMode && _webChannelController != null && !_fullScreen)
-                    WebViewWidget(controller: _webChannelController!)
+                    Offstage(offstage: true, child: SizedBox.expand(child: WebViewWidget(controller: _webChannelController!)))
                   else if (ready && !_fullScreen)
                     const AndroidView(viewType: 'km.exoplayer/player')
                   else
@@ -7540,7 +7540,7 @@ Future<void> activateForTab() async {
       return KeyEventResult.ignored;
     }, child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: _revealControls, child: Stack(fit: StackFit.expand, children: [
       if (_webChannelMode && _webChannelController != null)
-        Positioned.fill(child: WebViewWidget(controller: _webChannelController!))
+        Positioned.fill(child: Offstage(offstage: true, child: SizedBox.expand(child: WebViewWidget(controller: _webChannelController!))))
       else if (ready)
         const Positioned.fill(child: AndroidView(viewType: 'km.exoplayer/player'))
       else const Center(child: CircularProgressIndicator(color: kBluePrimary)),
