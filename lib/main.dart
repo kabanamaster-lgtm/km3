@@ -6659,14 +6659,58 @@ Future<void> activateForTab() async {
 
   Future<void> _toggleTvPlayback() async {
     if (_webChannelMode && _webChannelController != null) {
-      final shouldPlay = !_tvNativePlaying;
+      // Controla o elemento HTML5 real do serviço, incluindo iframes da
+      // mesma origem. Iframes de terceiros/DRM permanecem sob controlo do
+      // próprio serviço e não são extraídos nem contornados.
       try {
-        await _webChannelController!.runJavaScript(
-          "document.querySelectorAll('video').forEach(v => { if (" +
-          (shouldPlay ? "true" : "false") +
-          ") { v.play().catch(()=>{}); } else { v.pause(); } });");
-      } catch (_) {}
-      if (mounted) setState(() => _tvNativePlaying = shouldPlay);
+        final raw = await _webChannelController!.runJavaScriptReturningResult(r'''
+          (() => {
+            const roots = [document];
+            const seen = new Set();
+            const videos = [];
+            while (roots.length) {
+              const root = roots.shift();
+              if (!root || seen.has(root)) continue;
+              seen.add(root);
+              try {
+                root.querySelectorAll('video').forEach(v => videos.push(v));
+                root.querySelectorAll('iframe').forEach(frame => {
+                  try {
+                    if (frame.contentDocument) roots.push(frame.contentDocument);
+                  } catch (_) {}
+                });
+              } catch (_) {}
+            }
+            videos.sort((a, b) =>
+              (b.getBoundingClientRect().width * b.getBoundingClientRect().height) -
+              (a.getBoundingClientRect().width * a.getBoundingClientRect().height));
+            const video = videos.find(v => v.readyState >= 2) || videos[0];
+            if (!video) return JSON.stringify({found:false, playing:false});
+            if (video.paused || video.ended) {
+              video.muted = false;
+              video.volume = 1.0;
+              video.play().catch(() => {});
+            } else {
+              video.pause();
+            }
+            return JSON.stringify({found:true, playing:!video.paused});
+          })()
+        ''');
+        final decoded = jsonDecode(raw.toString());
+        if (decoded is Map && decoded['found'] == true) {
+          if (mounted) setState(() => _tvNativePlaying = decoded['playing'] == true);
+        } else if (mounted) {
+          setState(() {
+            _tvNativePlaying = false;
+            _message = 'O serviço abriu, mas não expôs um leitor HTML5 controlável pela KM. Usa os controlos do próprio canal.';
+          });
+        }
+      } catch (_) {
+        if (mounted) setState(() {
+          _tvNativePlaying = false;
+          _message = 'Este canal mantém os controlos no leitor oficial da página.';
+        });
+      }
       _revealControls();
       return;
     }
