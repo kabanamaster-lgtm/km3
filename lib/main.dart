@@ -6703,6 +6703,8 @@ Future<void> activateForTab() async {
         } else if (command === 'volume') {
           video.muted = ${muted};
           video.volume = ${volume};
+        } else if (command === 'state') {
+          // Read the real HTML5 playback state after asynchronous play().
         }
         return {found:true, playing:!video.paused && !video.ended,
           muted:video.muted, volume:video.volume};
@@ -6723,7 +6725,11 @@ Future<void> activateForTab() async {
     if (_webChannelMode && _webChannelController != null) {
       // Liga os controlos KM ao vídeo HTML5 do serviço sempre que o site o
       // disponibiliza no documento ou num iframe da mesma origem.
-      final state = await _webVideoCommand('toggle');
+      final result = await _webVideoCommand('toggle');
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      final state = result['found'] == true
+          ? await _webVideoCommand('state')
+          : result;
       if (mounted && state['found'] == true) {
         setState(() => _tvNativePlaying = state['playing'] == true);
       } else if (mounted) {
@@ -7176,7 +7182,11 @@ Future<void> activateForTab() async {
         _webChannelController = controller;
         _webChannelMode = true;
         await Future<void>.delayed(const Duration(milliseconds: 900));
-        final webState = await _webVideoCommand('play', target: controller);
+        final playResult = await _webVideoCommand('play', target: controller);
+        await Future<void>.delayed(const Duration(milliseconds: 350));
+        final webState = playResult['found'] == true
+            ? await _webVideoCommand('state', target: controller)
+            : playResult;
         if (!mounted || _selected != index) return;
         setState(() {
           _tvNativeReady = true;
@@ -7284,7 +7294,7 @@ Future<void> activateForTab() async {
       },
       onWebResourceError: (error) {
         if (error.isForMainFrame == true && !pageLoaded.isCompleted) {
-          pageLoaded.completeError(StateError(error.description));
+          pageLoaded.complete();
         }
         if (!mounted || error.isForMainFrame != true) return;
         setState(() => _message =
