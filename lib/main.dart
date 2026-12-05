@@ -7241,7 +7241,7 @@ Future<void> activateForTab() async {
               : 'Página do serviço aberta. O leitor não ficou acessível aos controlos KM; se necessário, inicia a emissão no próprio site.';
         });
         widget.onStateChanged?.call();
-        _scheduleHide();
+        _revealControls(focusPlay: true);
         return;
       }
       final lower = channel.url.toLowerCase();
@@ -7841,8 +7841,11 @@ Future<void> activateForTab() async {
           }
           if (key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.arrowDown ||
               key == LogicalKeyboardKey.arrowLeft || key == LogicalKeyboardKey.arrowRight) {
-            _revealControls(focusPlay: !_controls);
-            return KeyEventResult.handled;
+            if (!_controls) {
+              _revealControls(focusPlay: true);
+              return KeyEventResult.handled;
+            }
+            return KeyEventResult.ignored;
           }
           if (key == LogicalKeyboardKey.select || key == LogicalKeyboardKey.enter ||
               key == LogicalKeyboardKey.numpadEnter || key == LogicalKeyboardKey.gameButtonA ||
