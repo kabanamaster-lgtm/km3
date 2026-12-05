@@ -4919,7 +4919,8 @@ class _HomeScreenState extends State<HomeScreen>
                         key: const ValueKey<String>('km-lyrics-media-hidden'),
                         color: Colors.black,
                       )
-                    : Focus(
+                    : _nativeReady
+                        ? Focus(
                             key: ValueKey<String>('km-native-video-${t.youtubeVideoId ?? t.favKey}'),
                             focusNode: _videoFocusNode,
                             autofocus: horizontal,
