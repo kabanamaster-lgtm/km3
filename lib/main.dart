@@ -6724,6 +6724,15 @@ Future<void> activateForTab() async {
   }
 
   Future<void> _setTvVolume() async {
+    if (_webChannelMode && _webChannelController != null) {
+      final volume = _muted ? 0.0 : 1.0;
+      final muted = _muted ? 'true' : 'false';
+      try {
+        await _webChannelController!.runJavaScript(
+          "document.querySelectorAll('video,audio').forEach(m=>{m.muted=$muted;m.volume=$volume;});");
+      } catch (_) {}
+      return;
+    }
     await _tvNativeChannel.invokeMethod('setVolumeNative', {'volume': _muted ? 0.0 : 1.0});
   }
 
@@ -7159,6 +7168,7 @@ Future<void> activateForTab() async {
           _message = null;
         });
         widget.onStateChanged?.call();
+        _scheduleHide();
         return;
       }
       final lower = channel.url.toLowerCase();
@@ -7736,6 +7746,21 @@ Future<void> activateForTab() async {
             _returnToChannels();
             return KeyEventResult.handled;
           }
+          if (key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.arrowDown ||
+              key == LogicalKeyboardKey.arrowLeft || key == LogicalKeyboardKey.arrowRight) {
+            _revealControls(focusPlay: !_controls);
+            return KeyEventResult.handled;
+          }
+          if (key == LogicalKeyboardKey.select || key == LogicalKeyboardKey.enter ||
+              key == LogicalKeyboardKey.numpadEnter || key == LogicalKeyboardKey.gameButtonA ||
+              key == LogicalKeyboardKey.space) {
+            if (!_controls) {
+              _revealControls(focusPlay: true);
+            } else {
+              unawaited(_toggleTvPlayback());
+            }
+            return KeyEventResult.handled;
+          }
           return KeyEventResult.ignored;
         }
         if (key == LogicalKeyboardKey.arrowRight) {
@@ -7752,14 +7777,14 @@ Future<void> activateForTab() async {
         if (key == LogicalKeyboardKey.escape || key == LogicalKeyboardKey.goBack || key == LogicalKeyboardKey.browserBack) { _returnToChannels(); return KeyEventResult.handled; }
       }
       return KeyEventResult.ignored;
-    }, child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () {}, child: Stack(fit: StackFit.expand, children: [
+    }, child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: _revealControls, child: Stack(fit: StackFit.expand, children: [
       if (_webChannelMode && _webChannelController != null)
         Positioned.fill(child: WebViewWidget(controller: _webChannelController!))
       else if (ready)
         const Positioned.fill(child: AndroidView(viewType: 'km.exoplayer/player'))
       else const Center(child: CircularProgressIndicator(color: kBluePrimary)),
       if (_starting) const Center(child: CircularProgressIndicator(color: kBluePrimary)),
-      if (_controls && !tv) Container(
+      if (_controls) Container(
         decoration: BoxDecoration(
           gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
             colors: [Colors.black.withOpacity(0.62), Colors.transparent, Colors.black.withOpacity(0.70)],
