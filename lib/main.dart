@@ -3066,44 +3066,85 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<bool> _startAudioOnly(String videoId, int seq) async {
-    Map<String, dynamic>? streams = _nativeAudioCache.remove(videoId);
-    var audioUrl = (streams?['audioUrl'] ?? '').toString().trim();
-    var audioMimeType = (streams?['audioMimeType'] ?? '').toString();
+    final cached = _nativeAudioCache.remove(videoId);
+    var audioUrl = (cached?['audioUrl'] ?? '').toString().trim();
+    var audioMimeType = (cached?['audioMimeType'] ?? '').toString();
+    var newPipeSource = audioUrl.startsWith('http');
+
     if (!audioUrl.startsWith('http')) {
       try {
-        streams = await _newPipeChannel.invokeMapMethod<String, dynamic>(
+        final streams = await _newPipeChannel.invokeMapMethod<String, dynamic>(
           'extractYouTubeAudio', {'videoId': videoId},
         ).timeout(const Duration(seconds: 14));
         audioUrl = (streams?['audioUrl'] ?? '').toString().trim();
         audioMimeType = (streams?['audioMimeType'] ?? '').toString();
-      } catch (_) { audioUrl = ''; }
+        newPipeSource = audioUrl.startsWith('http');
+      } catch (_) {
+        audioUrl = '';
+      }
     }
-    // Segunda via independente: obter apenas áudio com youtube_explode_dart.
-    if (!audioUrl.startsWith('http')) {
+
+    Future<bool> tryAudioUrl(String url, String mimeType) async {
+      if (!url.startsWith('http') || !mounted || seq != _playSeq) return false;
       try {
-        final manifest = await _yt.videos.streamsClient
-            .getManifest(videoId)
-            .timeout(const Duration(seconds: 12));
-        final audioStreams = manifest.audioOnly.toList()
-          ..sort((a, b) => a.bitrate.bitsPerSecond.compareTo(b.bitrate.bitsPerSecond));
-        if (audioStreams.isNotEmpty) {
-          audioUrl = audioStreams.last.url.toString();
-          audioMimeType = '';
-        }
-      } catch (_) { audioUrl = ''; }
+        await _newPipeChannel.invokeMethod('playAudioNative', {
+          'audioUrl': url,
+          'audioMimeType': mimeType,
+          'startPositionMs': 0,
+          'playWhenReady': true,
+        }).timeout(const Duration(seconds: 8));
+        if (!mounted || seq != _playSeq) return false;
+        return await _waitForNativeReady(seq);
+      } catch (_) {
+        return false;
+      }
     }
-    if (!audioUrl.startsWith('http') || !mounted || seq != _playSeq) return false;
-    _currentAudioStream = {'audioUrl': audioUrl, 'audioMimeType': audioMimeType};
-    await _newPipeChannel.invokeMethod('playAudioNative', {
-      'audioUrl': audioUrl,
-      'audioMimeType': audioMimeType,
-      'startPositionMs': 0,
-      'playWhenReady': true,
-    }).timeout(const Duration(seconds: 8));
-    if (!mounted || seq != _playSeq) return false;
-    _musicVideoMode = false;
-    _startNativeStatePolling();
-    return _waitForNativeReady(seq);
+
+    if (await tryAudioUrl(audioUrl, audioMimeType)) {
+      _currentAudioStream = {
+        'audioUrl': audioUrl,
+        'audioMimeType': audioMimeType,
+      };
+      _musicVideoMode = false;
+      _startNativeStatePolling();
+      return true;
+    }
+
+    // Se o URL do NewPipe foi obtido mas não iniciou, libertar o leitor nativo
+    // antes de tentar a segunda fonte para a mesma música.
+    if (newPipeSource) {
+      try {
+        await _newPipeChannel.invokeMethod('stopNative');
+      } catch (_) {}
+    }
+
+    // Fallback: procurar streams exclusivamente de áudio com youtube_explode_dart.
+    // Tenta até três qualidades, começando pela mais alta, caso uma falhe.
+    try {
+      final manifest = await _yt.videos.streamsClient
+          .getManifest(videoId)
+          .timeout(const Duration(seconds: 12));
+      final audioStreams = manifest.audioOnly.toList()
+        ..sort((a, b) => a.bitrate.bitsPerSecond.compareTo(b.bitrate.bitsPerSecond));
+      for (final stream in audioStreams.reversed.take(3)) {
+        if (!mounted || seq != _playSeq) return false;
+        final fallbackUrl = stream.url.toString();
+        if (await tryAudioUrl(fallbackUrl, '')) {
+          _currentAudioStream = {
+            'audioUrl': fallbackUrl,
+            'audioMimeType': '',
+          };
+          _musicVideoMode = false;
+          _startNativeStatePolling();
+          return true;
+        }
+        try {
+          await _newPipeChannel.invokeMethod('stopNative');
+        } catch (_) {}
+      }
+    } catch (_) {}
+
+    return false;
   }
 
   Future<bool> _waitForNativeReady(int seq) async {
@@ -5278,14 +5319,6 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                                 icon: const Icon(Icons.skip_next_rounded,
                                     color: Colors.white, size: 21),
                               ),
-                              if (_musicVideoMode)
-                                IconButton(
-                                  visualDensity: VisualDensity.compact,
-                                  tooltip: 'Ecrã inteiro',
-                                  onPressed: () => unawaited(_openMusicVideoFullscreen()),
-                                  icon: const Icon(Icons.fullscreen_rounded,
-                                      color: Colors.white, size: 21),
-                                ),
                             ],
                           ),
                           SliderTheme(
