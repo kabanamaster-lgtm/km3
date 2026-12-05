@@ -5982,7 +5982,6 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
           ? null
           : BottomNavigationBar(
               type: BottomNavigationBarType.fixed,
-              height: 54,
               iconSize: 18,
               selectedFontSize: 9,
               unselectedFontSize: 8,
