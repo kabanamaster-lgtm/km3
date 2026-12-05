@@ -2120,10 +2120,18 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   void _pauseMusicForTv() {
-    // A TV playback session replaces music playback completely.
-    // Dispose the music controller and clear its queue/player UI.
-    _musicWasPlayingBeforeTv = false;
-    _closePlayer();
+    // Preserve queue, selected track and playback position while visiting TV.
+    _musicWasPlayingBeforeTv = _nativePlaying || _youtubeEmbedPlaying;
+    if (_nativePlaying) {
+      unawaited(_newPipeChannel.invokeMethod('pauseNative').catchError((_) {}));
+      _nativePlaying = false;
+    }
+    if (_youtubeEmbedPlaying) {
+      unawaited(_youtubeEmbedController?.runJavaScript('player.pauseVideo();') ??
+          Future<void>.value());
+      _youtubeEmbedPlaying = false;
+    }
+    if (mounted) setState(() {});
   }
 
   Future<void> _syncPlaybackForTab(int idx, int previousTab) async {
@@ -2134,7 +2142,18 @@ class _HomeScreenState extends State<HomeScreen>
     }
     if (previousTab == 3) {
       await _tvScreenKey.currentState?.deactivateForTab();
-      _musicWasPlayingBeforeTv = false;
+      if (_musicWasPlayingBeforeTv) {
+        _musicWasPlayingBeforeTv = false;
+        if (_cur != null) {
+          if (_musicVideoMode) {
+            await _newPipeChannel.invokeMethod('resumeNative').catchError((_) {});
+            if (mounted) setState(() => _nativePlaying = true);
+          } else if (_youtubeEmbedController != null) {
+            await _youtubeEmbedController!.runJavaScript('player.playVideo();').catchError((_) {});
+            if (mounted) setState(() => _youtubeEmbedPlaying = true);
+          }
+        }
+      }
     }
   }
 
@@ -6401,6 +6420,8 @@ class _KMTvScreenState extends State<KMTvScreen> {
   bool _playerRouteOpen = false;
   bool _showGuide = false, _muted = false;
   bool _miniPlayerCollapsed = false;
+  bool _webChannelMode = false;
+  WebViewController? _webChannelController;
   int _tvSection = 0;
   int _tvCategory = 0; // 0 = generalistas, 1 = desporto
   String? _message;
@@ -6583,6 +6604,11 @@ Future<void> activateForTab() async {
   }
 
   Future<void> _toggleTvPlayback() async {
+    if (_webChannelMode && _webChannelController != null) {
+      await _webChannelController!.reload();
+      _revealControls();
+      return;
+    }
     if (_tvNativePlaying) {
       await _tvNativeChannel.invokeMethod('pauseNative');
     } else {
@@ -6996,6 +7022,8 @@ Future<void> activateForTab() async {
     final useFullscreen = fullscreen && isTvDevice;
     setState(() {
       _miniPlayerCollapsed = false;
+      _webChannelMode = false;
+      _webChannelController = null;
       _selected = index; _fullScreen = useFullscreen; _starting = true;
       _controls = true; _message = null; _tvNativeReady = false;
       _tvNativePlaying = false; _tvNativeBuffering = true;
@@ -7009,6 +7037,24 @@ Future<void> activateForTab() async {
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     }
     try {
+      final officialUrl = _officialServiceUrl(channel);
+      if (officialUrl != null) {
+        final controller = await _createTvWebController(officialUrl)
+            .timeout(const Duration(seconds: 20));
+        if (!mounted || _selected != index) return;
+        setState(() {
+          _webChannelController = controller;
+          _webChannelMode = true;
+          _tvNativeReady = true;
+          _tvNativePlaying = true;
+          _tvNativeBuffering = false;
+          _starting = false;
+          _controls = false;
+          _message = null;
+        });
+        widget.onStateChanged?.call();
+        return;
+      }
       final lower = channel.url.toLowerCase();
       final mime = lower.contains('.mpd') ? 'application/dash+xml'
           : lower.contains('.m3u8') ? 'application/x-mpegURL'
@@ -7068,17 +7114,45 @@ Future<void> activateForTab() async {
   }
 
 
-  String _officialServiceUrl(_KMTvChannel channel) {
+  String? _officialServiceUrl(_KMTvChannel channel) {
     final name = _normaliseTvName(channel.name);
-    if (name.startsWith('sic')) return 'https://opto.sic.pt/';
-    if (name.startsWith('tvi') || name == 'vmais') return 'https://tviplayer.iol.pt/';
+    if (name == 'rtp1') return 'https://www.rtp.pt/play/direto/rtp1';
+    if (name == 'rtp2') return 'https://www.rtp.pt/play/direto/rtp2';
+    if (name == 'rtpnoticias' || name == 'rtp3') return 'https://www.rtp.pt/play/direto/rtp3';
+    if (name.startsWith('rtp')) return 'https://www.rtp.pt/play/';
+    if (name == 'sic' || name == 'sicnoticias') return 'https://sic.pt/direto/';
+    if (name == 'tvi' || name == 'vmais' || name == 'tvificcao' ||
+        name == 'tvireality' || name == 'tviinternacional') return 'https://tviplayer.iol.pt/direto';
     if (name == 'now') return 'https://www.nowcanal.pt/';
-    if (name.startsWith('rtp')) {
-      if (name == 'rtp2') return 'https://www.rtp.pt/play/direto/rtp2';
-      if (name == 'rtp3' || name == 'rtpnoticias') return 'https://www.rtp.pt/play/direto/rtp3';
-      return 'https://www.rtp.pt/play/direto/rtp1';
+    if (name == 'cnnportugal') return 'https://cnnportugal.iol.pt/';
+    if (name == 'cmtv') return 'https://oca-multimedia-tvemdireto.blogspot.com/p/cmtv.html';
+    if (name.startsWith('sporttv')) return 'https://www.sporttv.pt/';
+    if (name.startsWith('dazn')) return 'https://www.dazn.com/pt-PT/home';
+    if (name.startsWith('eurosport')) return 'https://www.eurosport.pt/';
+    if (name == 'canal11') return 'https://www.canal11.pt/';
+    if (name == 'abolatv') return 'https://www.abola.pt/tv';
+    if (name == 'portocanal') return 'https://portocanal.sapo.pt/';
+    if (name == 'artv') return 'https://www.parlamento.pt/TV/';
+    return null;
+  }
+
+  Future<WebViewController> _createTvWebController(String url) async {
+    final controller = WebViewController();
+    await controller.setJavaScriptMode(JavaScriptMode.unrestricted);
+    await controller.setBackgroundColor(const Color(0xFF000000));
+    await controller.setNavigationDelegate(NavigationDelegate(
+      onWebResourceError: (error) {
+        if (!mounted || error.isForMainFrame != true) return;
+        setState(() => _message =
+          'O serviço web não conseguiu carregar (${error.description}). Confirma a ligação ou tenta novamente.');
+      },
+    ));
+    if (controller.platform is AndroidWebViewController) {
+      await (controller.platform as AndroidWebViewController)
+          .setMediaPlaybackRequiresUserGesture(false);
     }
-    return 'https://www.rtp.pt/play/';
+    await controller.loadRequest(Uri.parse(url));
+    return controller;
   }
 
   Future<void> _openOfficialService() async {
@@ -7105,6 +7179,8 @@ Future<void> activateForTab() async {
   }
   Future<void> _closeMiniPlayer() async {
     _hideTimer?.cancel(); _tvNativePollTimer?.cancel();
+    _webChannelController = null;
+    _webChannelMode = false;
     if (mounted) setState(() {
       _miniPlayerCollapsed = false;
       _selected = -1; _starting = false; _message = null;
@@ -7427,7 +7503,9 @@ Future<void> activateForTab() async {
                   border: Border.all(color: kBluePrimary.withOpacity(0.42), width: 1.2),
                 ),
                 child: Stack(fit: StackFit.expand, children: [
-                  if (ready && !_fullScreen)
+                  if (_webChannelMode && _webChannelController != null && !_fullScreen)
+                    WebViewWidget(controller: _webChannelController!)
+                  else if (ready && !_fullScreen)
                     const AndroidView(viewType: 'km.exoplayer/player')
                   else
                     const Center(child: Icon(Icons.live_tv_rounded, color: Colors.white54, size: 42)),
@@ -7549,7 +7627,9 @@ Future<void> activateForTab() async {
       }
       return KeyEventResult.ignored;
     }, child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () {}, child: Stack(fit: StackFit.expand, children: [
-      if (ready)
+      if (_webChannelMode && _webChannelController != null)
+        Positioned.fill(child: WebViewWidget(controller: _webChannelController!))
+      else if (ready)
         const Positioned.fill(child: AndroidView(viewType: 'km.exoplayer/player'))
       else const Center(child: CircularProgressIndicator(color: kBluePrimary)),
       if (_starting) const Center(child: CircularProgressIndicator(color: kBluePrimary)),
