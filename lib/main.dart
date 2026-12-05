@@ -2184,13 +2184,13 @@ class _HomeScreenState extends State<HomeScreen>
         } else if ((track.youtubeVideoId ?? '').isNotEmpty) {
           _musicVideoMode = false;
           final restored = await _startAudioOnly(track.youtubeVideoId!, seq,
-              startPositionMs: _musicPositionBeforeTvMs);
+              startPositionMs: _musicPositionBeforeTvMs,
+              playWhenReady: wasPlaying);
           if (restored && mounted && seq == _playSeq) {
-            if (!wasPlaying) {
-              await _newPipeChannel.invokeMethod('pauseNative').catchError((_) {});
-              setState(() => _nativePlaying = false);
-            } else if (restoreVideo) {
+            if (restoreVideo) {
               await _toggleMusicVideo();
+            } else if (!wasPlaying) {
+              setState(() => _nativePlaying = false);
             }
           }
         }
@@ -3241,7 +3241,7 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<bool> _startAudioOnly(String videoId, int seq,
-      {int startPositionMs = 0}) async {
+      {int startPositionMs = 0, bool playWhenReady = true}) async {
     final cached = _nativeAudioCache.remove(videoId);
     var audioUrl = (cached?['audioUrl'] ?? '').toString().trim();
     var audioMimeType = (cached?['audioMimeType'] ?? '').toString();
@@ -3257,7 +3257,7 @@ class _HomeScreenState extends State<HomeScreen>
           'title': _cur?.title ?? 'KM Music',
           'artist': _cur?.artist ?? '',
           'startPositionMs': startPositionMs,
-          'playWhenReady': true,
+          'playWhenReady': playWhenReady,
         }).timeout(const Duration(seconds: 10));
         if (!mounted || seq != _playSeq) return false;
         return await _waitForNativeReady(seq);
@@ -3372,8 +3372,7 @@ class _HomeScreenState extends State<HomeScreen>
           .timeout(const Duration(milliseconds: 900));
       final error = (state?['error'] ?? '').toString();
       if (error.isNotEmpty) return false;
-      if (state?['ready'] == true &&
-          (state?['playing'] == true || state?['playWhenReady'] == true)) {
+      if (state?['ready'] == true) {
         if (mounted && seq == _playSeq) {
           setState(() {
             _nativeReady = true;
