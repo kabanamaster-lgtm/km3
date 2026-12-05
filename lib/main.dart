@@ -6400,6 +6400,7 @@ class _KMTvScreenState extends State<KMTvScreen> {
   bool _loading = true, _starting = false, _fullScreen = false, _controls = true;
   bool _playerRouteOpen = false;
   bool _showGuide = false, _muted = false;
+  bool _miniPlayerCollapsed = false;
   int _tvSection = 0;
   String? _message;
   String _filter = '';
@@ -6449,6 +6450,7 @@ Future<void> activateForTab() async {
     await _playChannel(preferred, fullscreen: false, fallback: true);
   }
   Widget buildSharedMiniPlayer(bool tv) {
+    if (_selected < 0 || _selected >= _channels.length) return const SizedBox.shrink();
     final channel = _channels[_selected];
     final ready = _tvNativeReady;
     return Padding(
@@ -6480,7 +6482,8 @@ Future<void> activateForTab() async {
                   const SizedBox(height: 2),
                   const Text('EM DIRETO · KM TV', style: TextStyle(color: kBlueSoft, fontSize: 9, fontWeight: FontWeight.w800, letterSpacing: .6)),
                 ])),
-                IconButton(tooltip: 'Pausar/Reproduzir', onPressed: !ready ? null : _toggleTvPlayback, icon: Icon(_tvNativePlaying ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.white, size: 25)),
+                IconButton(tooltip: _tvNativePlaying ? 'Pausar' : 'Reproduzir', onPressed: !ready ? null : _toggleTvPlayback, icon: Icon(_tvNativePlaying ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.white, size: 25)),
+                IconButton(tooltip: 'Fechar leitor e parar transmissão', onPressed: _closeMiniPlayer, icon: const Icon(Icons.close_rounded, color: Colors.white70, size: 19)),
               ]),
             ),
           ),
@@ -6967,6 +6970,7 @@ Future<void> activateForTab() async {
     final isTvDevice = MediaQuery.of(context).size.width > 700;
     final useFullscreen = fullscreen && isTvDevice;
     setState(() {
+      _miniPlayerCollapsed = false;
       _selected = index; _fullScreen = useFullscreen; _starting = true;
       _controls = true; _message = null; _tvNativeReady = false;
       _tvNativePlaying = false; _tvNativeBuffering = true;
@@ -7077,6 +7081,7 @@ Future<void> activateForTab() async {
   Future<void> _closeMiniPlayer() async {
     _hideTimer?.cancel(); _tvNativePollTimer?.cancel();
     if (mounted) setState(() {
+      _miniPlayerCollapsed = false;
       _selected = -1; _starting = false; _message = null;
       _tvNativeReady = false; _tvNativePlaying = false; _tvNativeBuffering = false;
     });
@@ -7336,6 +7341,24 @@ Future<void> activateForTab() async {
   Widget _miniChannelPlayer(bool tv) {
     final channel = _channels[_selected];
     final ready = _tvNativeReady;
+    if (_miniPlayerCollapsed) {
+      return Container(
+        height: tv ? 76 : 58,
+        padding: EdgeInsets.symmetric(horizontal: tv ? 14 : 9, vertical: 5),
+        decoration: BoxDecoration(color: const Color(0xFF090D14), borderRadius: BorderRadius.circular(13), border: Border.all(color: Colors.white.withOpacity(0.10))),
+        child: Row(children: [
+          const Icon(Icons.live_tv_rounded, color: kBlueSoft, size: 24),
+          const SizedBox(width: 10),
+          Expanded(child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(channel.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12)),
+            const SizedBox(height: 2),
+            Text(_tvNativeBuffering ? 'A ligar…' : (_tvNativePlaying ? 'EM DIRETO' : 'EM PAUSA'), style: const TextStyle(color: kBlueSoft, fontSize: 9, fontWeight: FontWeight.w800, letterSpacing: .6)),
+          ])),
+          IconButton(tooltip: _tvNativePlaying ? 'Pausar' : 'Reproduzir', onPressed: !ready ? null : _toggleTvPlayback, icon: Icon(_tvNativePlaying ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.white, size: 25)),
+          IconButton(tooltip: 'Fechar leitor e parar transmissão', onPressed: _closeMiniPlayer, icon: const Icon(Icons.close_rounded, color: Colors.white70, size: 19)),
+        ]),
+      );
+    }
     final current = _programme(channel);
     return Focus(
       autofocus: tv,
@@ -7374,12 +7397,15 @@ Future<void> activateForTab() async {
                   else
                     const Center(child: Icon(Icons.live_tv_rounded, color: Colors.white54, size: 42)),
                   if (!tv) Positioned(
-                    right: 12, top: 10,
+                    right: 7, top: 7,
                     child: IconButton(
-                      tooltip: 'Fechar reprodução',
-                      onPressed: _closeMiniPlayer,
+                      tooltip: 'Recolher para mini player',
+                      onPressed: () { if (mounted) setState(() => _miniPlayerCollapsed = true); widget.onStateChanged?.call(); },
+                      visualDensity: VisualDensity.compact,
+                      constraints: const BoxConstraints.tightFor(width: 30, height: 30),
+                      padding: EdgeInsets.zero,
                       style: IconButton.styleFrom(backgroundColor: Colors.black54),
-                      icon: const Icon(Icons.close_rounded, color: Colors.white),
+                      icon: const Icon(Icons.close_rounded, color: Colors.white, size: 17),
                     ),
                   ),
                 ]),
