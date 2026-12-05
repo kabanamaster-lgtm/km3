@@ -46,7 +46,9 @@ internal object KMNativePlayer {
         p.repeatMode = Player.REPEAT_MODE_OFF
         p.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
-                lastError = error.message ?: error.errorCodeName
+                // Preserve ExoPlayer's error code so Flutter can abandon a
+                // broken URL promptly and try the next resolver candidate.
+                lastError = "${error.errorCodeName}: ${error.message ?: error.cause?.message ?: "Playback failed"}"
             }
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_READY) lastError = null

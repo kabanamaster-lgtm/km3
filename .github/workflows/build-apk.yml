@@ -11,7 +11,6 @@ on:
       - km-newpipe-test-20261204
       - km-youtube-embed-test-20261204
       - km-audio-first-music-test-20261204
-      - km-tv-navigation-stream-fast-20261205
 
 permissions:
   contents: read

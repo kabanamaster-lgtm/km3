@@ -2668,7 +2668,7 @@ class _HomeScreenState extends State<HomeScreen>
         final raw = await _newPipeChannel.invokeMethod<List<dynamic>>(
           'searchYouTube',
           {'query': query, 'limit': 14},
-        ).timeout(const Duration(seconds: 7));
+        ).timeout(const Duration(seconds: 5));
         return (raw ?? const <dynamic>[])
             .whereType<Map>()
             .map((item) => Map<String, dynamic>.from(item))
@@ -2678,7 +2678,10 @@ class _HomeScreenState extends State<HomeScreen>
       }
     }
 
-    final resultSets = await Future.wait(selectedQueries.map(search));
+    // Search official-audio and official-video variants concurrently, with
+    // a hard upper bound so one stalled endpoint cannot freeze playback.
+    final resultSets = await Future.wait(selectedQueries.map(search))
+        .timeout(const Duration(seconds: 6), onTimeout: () => <List<Map<String, dynamic>>>[]);
     final ranked = <String, MapEntry<int, int>>{};
     var order = 0;
     for (final results in resultSets) {
@@ -3145,8 +3148,9 @@ class _HomeScreenState extends State<HomeScreen>
       audioMimeType = '';
     }
 
-    // Prepare the independent youtube_explode fallback while NewPipe resolves
-    // its fresh URL, instead of making the two extraction stages sequential.
+    // Start the independent youtube_explode fallback while NewPipe resolves.
+    // This layered approach avoids waiting for one extractor to fail before
+    // preparing the alternative source.
     final fallbackManifestFuture = () async {
       try {
         return await _yt.videos.streamsClient
@@ -3165,16 +3169,35 @@ class _HomeScreenState extends State<HomeScreen>
         audioUrl = (streams?['audioUrl'] ?? '').toString().trim();
         audioMimeType = (streams?['audioMimeType'] ?? '').toString();
         newPipeSource = audioUrl.startsWith('http');
+
+        // NewPipe can expose several audio formats for the same video.
+        // Try a small ranked set instead of trusting a single URL/codec.
+        final rawCandidates = streams?['audioCandidates'];
+        final candidates = rawCandidates is List
+            ? rawCandidates.whereType<Map>()
+                .map((item) => Map<String, dynamic>.from(item)).toList()
+            : <Map<String, dynamic>>[];
+        if (candidates.isEmpty && audioUrl.startsWith('http')) {
+          candidates.add({'audioUrl': audioUrl, 'audioMimeType': audioMimeType});
+        }
+        for (final candidate in candidates.take(5)) {
+          if (!mounted || seq != _playSeq) return false;
+          final candidateUrl = (candidate['audioUrl'] ?? '').toString().trim();
+          final candidateMime = (candidate['audioMimeType'] ?? '').toString();
+          if (await tryAudioUrl(candidateUrl, candidateMime)) {
+            _currentAudioStream = {
+              'audioUrl': candidateUrl,
+              'audioMimeType': candidateMime,
+            };
+            _musicVideoMode = false;
+            _startNativeStatePolling();
+            return true;
+          }
+          try { await _newPipeChannel.invokeMethod('stopNative'); } catch (_) {}
+        }
       } catch (_) {
         audioUrl = '';
       }
-    }
-
-    if (await tryAudioUrl(audioUrl, audioMimeType)) {
-      _currentAudioStream = {'audioUrl': audioUrl, 'audioMimeType': audioMimeType};
-      _musicVideoMode = false;
-      _startNativeStatePolling();
-      return true;
     }
 
     if (newPipeSource) {
@@ -3207,12 +3230,18 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<bool> _waitForNativeReady(int seq) async {
-    // Bound startup waiting so a dead extractor does not freeze the queue.
-    for (var i = 0; i < 40; i++) {
+    // Use one real deadline. The old 40 x 1.5s RPC loop could leave the UI
+    // spinning for over a minute before it ever reached another source.
+    final deadline = DateTime.now().add(const Duration(seconds: 15));
+    while (DateTime.now().isBefore(deadline)) {
       if (!mounted || seq != _playSeq) return false;
-      final state = await _newPipeChannel.invokeMapMethod<String, dynamic>('nativeState')
-          .timeout(const Duration(milliseconds: 1500));
-      if (state?['ready'] == true) {
+      final state = await _newPipeChannel
+          .invokeMapMethod<String, dynamic>('nativeState')
+          .timeout(const Duration(milliseconds: 900));
+      final error = (state?['error'] ?? '').toString();
+      if (error.isNotEmpty) return false;
+      if (state?['ready'] == true &&
+          (state?['playing'] == true || state?['playWhenReady'] == true)) {
         if (mounted && seq == _playSeq) {
           setState(() {
             _nativeReady = true;
@@ -3225,8 +3254,7 @@ class _HomeScreenState extends State<HomeScreen>
         }
         return true;
       }
-      if ((state?['error'] ?? '').toString().isNotEmpty) return false;
-      await Future<void>.delayed(const Duration(milliseconds: 200));
+      await Future<void>.delayed(const Duration(milliseconds: 250));
     }
     return false;
   }
@@ -3837,13 +3865,17 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
       final cachedId = (track.youtubeVideoId?.trim().isNotEmpty == true)
           ? track.youtubeVideoId!.trim() : _idCache[queryKey];
       List<String> ids = <String>[];
+      // A known YouTube ID is the fastest and most reliable lookup. Do not
+      // block playback by repeating a search before trying a cached match.
       if (cachedId != null && cachedId.isNotEmpty) ids.add(cachedId);
-      final quickMatches = await _findMatchingVideoIds(track, broadSearch: false)
-          .timeout(const Duration(seconds: 9), onTimeout: () => <String>[]);
-      for (final id in quickMatches) { if (!ids.contains(id)) ids.add(id); }
+      if (ids.isEmpty) {
+        final quickMatches = await _findMatchingVideoIds(track, broadSearch: false)
+            .timeout(const Duration(seconds: 7), onTimeout: () => <String>[]);
+        for (final id in quickMatches) { if (!ids.contains(id)) ids.add(id); }
+      }
       if (ids.isEmpty) {
         ids = await _findMatchingVideoIds(track, broadSearch: true)
-            .timeout(const Duration(seconds: 11), onTimeout: () => <String>[]);
+            .timeout(const Duration(seconds: 9), onTimeout: () => <String>[]);
       }
       if (!mounted || seq != _playSeq) return;
       if (ids.isEmpty) {
