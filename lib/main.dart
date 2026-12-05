@@ -6388,7 +6388,6 @@ setInterval(function(){try{if(player&&player.getCurrentTime){KMPlayer.postMessag
                               KMTvScreen(
                                 key: _tvScreenKey,
                                 embedded: true,
-                                onPlaybackStarted: _pauseMusicForTv,
                                 onStateChanged: () { if (mounted) setState(() {}); },
                                 onOpenTvTab: () => _selectTab(3),
                               ),
@@ -6463,10 +6462,9 @@ class _KMTvProgramme {
 }
 class KMTvScreen extends StatefulWidget {
   final bool embedded;
-  final VoidCallback? onPlaybackStarted;
   final VoidCallback? onStateChanged;
   final VoidCallback? onOpenTvTab;
-  const KMTvScreen({super.key, this.embedded = false, this.onPlaybackStarted, this.onStateChanged, this.onOpenTvTab});
+  const KMTvScreen({super.key, this.embedded = false, this.onStateChanged, this.onOpenTvTab});
   @override
   State<KMTvScreen> createState() => _KMTvScreenState();
 }
@@ -7193,7 +7191,6 @@ Future<void> activateForTab() async {
     if (_webChannelMode && _webChannelController != null) {
       await _webVideoCommand('pause');
     }
-    widget.onPlaybackStarted?.call();
     final isTvDevice = MediaQuery.of(context).size.width > 700;
     final useFullscreen = fullscreen && isTvDevice;
     setState(() {
