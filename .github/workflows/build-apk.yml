@@ -2,16 +2,6 @@ name: KM Android APK
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - main
-      - km-music-only-v1
-      - tv-close-music-player-20261204
-      - km-launcher-icon-black-20261204
-      - km-newpipe-test-20261204
-      - km-youtube-embed-test-20261204
-      - km-audio-first-music-test-20261204
-      - km-tv-navigation-stream-fast-20261205
 
 permissions:
   contents: read
@@ -50,7 +40,7 @@ jobs:
           cp /tmp/km-android-backup/KMNativePlayer.kt android/app/src/main/kotlin/com/example/km_app/KMNativePlayer.kt
           cp /tmp/km-android-backup/KMPlaybackService.kt android/app/src/main/kotlin/com/example/km_app/KMPlaybackService.kt
           python3 tools/configure_newpipe_gradle.py
-          
+
       - name: Flutter version
         run: flutter --version
 
@@ -60,7 +50,6 @@ jobs:
       - name: Install icon generator dependency
         run: python3 -m pip install --user Pillow
 
-      # Build the pure-black, white-KM installation artwork.
       - name: Generate the in-app KM logo asset
         run: python3 tools/generate_launcher_icon.py
 
