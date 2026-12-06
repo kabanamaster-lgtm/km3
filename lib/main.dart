@@ -5484,22 +5484,22 @@ class _HomeScreenState extends State<HomeScreen>
       );
     }
 
-    return Column(
-      children: [
-        // Swipe up over the Apple Music-style player to reveal the related
-        // queue; swipe down to bring the single artwork and controls forward.
-        Expanded(
-          flex: _relatedExpanded ? 4 : 7,
-          child: GestureDetector(
-            behavior: HitTestBehavior.translucent,
-            onVerticalDragEnd: (details) {
-              final velocity = details.primaryVelocity ?? 0;
-              if (velocity < -120 && !_relatedExpanded) {
-                setState(() => _relatedExpanded = true);
-              } else if (velocity > 120 && _relatedExpanded) {
-                setState(() => _relatedExpanded = false);
-              }
-            },
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      // The related queue is a separate swipe-up screen: it is not shown
+      // or allocated any space until the user asks for it.
+      onVerticalDragEnd: (details) {
+        final velocity = details.primaryVelocity ?? 0;
+        if (velocity < -120 && !_relatedExpanded) {
+          setState(() => _relatedExpanded = true);
+        } else if (velocity > 120 && _relatedExpanded) {
+          setState(() => _relatedExpanded = false);
+        }
+      },
+      child: Column(
+        children: [
+          Expanded(
+            flex: _relatedExpanded ? 4 : 1,
             child: Column(
               children: [
                 Expanded(
@@ -5514,13 +5514,15 @@ class _HomeScreenState extends State<HomeScreen>
               ],
             ),
           ),
-        ),
-        const SizedBox(height: 8),
-        Expanded(
-          flex: _relatedExpanded ? 7 : 4,
-          child: secondaryCard,
-        ),
-      ],
+          if (_relatedExpanded) ...[
+            const SizedBox(height: 8),
+            Expanded(
+              flex: 7,
+              child: secondaryCard,
+            ),
+          ],
+        ],
+      ),
     );
   }
 
