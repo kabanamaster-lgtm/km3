@@ -3089,6 +3089,7 @@ class _HomeScreenState extends State<HomeScreen>
     // Use one real deadline. The old 40 x 1.5s RPC loop could leave the UI
     // spinning for over a minute before it ever reached another source.
     final deadline = DateTime.now().add(const Duration(seconds: 25));
+    DateTime? firstNativeErrorAt;
     while (DateTime.now().isBefore(deadline)) {
       if (!mounted || seq != _playSeq) return false;
       final state = await _newPipeChannel
@@ -3109,6 +3110,16 @@ class _HomeScreenState extends State<HomeScreen>
           });
         }
         return true;
+      }
+      final nativeError = (state?['error'] ?? '').toString();
+      if (nativeError.isNotEmpty) {
+        firstNativeErrorAt ??= DateTime.now();
+        // Dar uma janela curta para READY: algumas fontes reportam erro
+        // transitório durante a substituição, mas começam logo a transmitir.
+        if (DateTime.now().difference(firstNativeErrorAt) >
+            const Duration(seconds: 4)) return false;
+      } else {
+        firstNativeErrorAt = null;
       }
       await Future<void>.delayed(const Duration(milliseconds: 250));
     }
