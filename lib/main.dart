@@ -5559,6 +5559,32 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
+  Widget _mobileNavItem(IconData icon, String label, int index) {
+    final selected = _tab == index;
+    return Expanded(
+      child: InkWell(
+        onTap: () => _selectTab(index),
+        child: SizedBox(
+          height: 54,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 19,
+                color: selected ? kBluePrimary : Colors.white54),
+              const SizedBox(height: 2),
+              Text(label, maxLines: 1,
+                style: TextStyle(
+                  color: selected ? Colors.white : Colors.white54,
+                  fontSize: 9,
+                  fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
+                )),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final tv = MediaQuery.of(context).size.width > 700;
@@ -7144,32 +7170,6 @@ Future<void> activateForTab() async {
     });
   }
   Future<void> _changeChannel(int delta) async { if (_channels.isNotEmpty) await _playChannel((_selected + delta + _channels.length) % _channels.length); }
-
-  Widget _mobileNavItem(IconData icon, String label, int index) {
-    final selected = _tab == index;
-    return Expanded(
-      child: InkWell(
-        onTap: () => _selectTab(index),
-        child: SizedBox(
-          height: 54,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, size: 19,
-                color: selected ? kBluePrimary : Colors.white54),
-              const SizedBox(height: 2),
-              Text(label, maxLines: 1,
-                style: TextStyle(
-                  color: selected ? Colors.white : Colors.white54,
-                  fontSize: 9,
-                  fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
-                )),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
