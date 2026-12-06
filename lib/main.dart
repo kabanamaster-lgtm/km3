@@ -3192,23 +3192,9 @@ class _HomeScreenState extends State<HomeScreen>
     }
 
     try {
-      // A música já foi identificada pelo YouTube quando o áudio começou.
-      // Tentar primeiro esse ID conhecido: não voltar a pesquisar antes de
-      // carregar o vídeo, pois isso tornava o botão lento e podia falhar.
-      final candidates = <String>[];
-      final knownId = (track.youtubeVideoId ?? '').trim();
-      final cachedId = (_idCache['${track.title.toLowerCase().trim()}__${track.artist.toLowerCase().trim()}'] ?? '').trim();
-      if (knownId.length == 11) candidates.add(knownId);
-      if (cachedId.length == 11 && !candidates.contains(cachedId)) candidates.add(cachedId);
-      final searched = await _findMatchingVideoIds(track)
-          .timeout(const Duration(seconds: 18), onTimeout: () => <String>[]);
-      for (final id in searched) {
-        if (id.length == 11 && !candidates.contains(id)) candidates.add(id);
-      }
-      if (!mounted || seq != _playSeq) return;
-      for (final videoId in candidates.toSet()) {
-        if (videoId.isEmpty) continue;
-        // NewPipe: muxed stream (or HLS) as used by the earlier working player.
+      Future<bool> tryVideoId(String videoId) async {
+        if (videoId.length != 11 || !mounted || seq != _playSeq) return false;
+        // NewPipe é a primeira fonte, tal como no método que já funcionou.
         try {
           final extracted = await _newPipeChannel.invokeMapMethod<String, dynamic>(
             'extractYouTubeStream',
@@ -3220,17 +3206,37 @@ class _HomeScreenState extends State<HomeScreen>
               await startMuxedVideo(url,
                   mimeType: type == 'hls' ? 'application/x-mpegURL' : '',
                   width: (extracted?['width'] as num?)?.toInt() ?? 16,
-                  height: (extracted?['height'] as num?)?.toInt() ?? 9)) return;
+                  height: (extracted?['height'] as num?)?.toInt() ?? 9)) return true;
         } catch (_) {}
-        if (!mounted || seq != _playSeq) return;
-        // YouTubeExplode: free fallback, muxed/HLS with embedded audio.
+        if (!mounted || seq != _playSeq) return false;
+        // Fallback gratuito YouTubeExplode, também limitado a 1080p.
         try {
           final url = await _resolveYoutubeExplodeStreamUrl(videoId,
               maxQuality: yt.VideoQuality.high1080)
               .timeout(const Duration(seconds: 18));
           if (url != null && url.startsWith('http') &&
-              await startMuxedVideo(url)) return;
+              await startMuxedVideo(url)) return true;
         } catch (_) {}
+        return false;
+      }
+
+      // Primeiro usar o ID que já está a fornecer o áudio da música atual.
+      final knownIds = <String>[];
+      final knownId = (track.youtubeVideoId ?? '').trim();
+      final cachedId = (_idCache['${track.title.toLowerCase().trim()}__${track.artist.toLowerCase().trim()}'] ?? '').trim();
+      if (knownId.length == 11) knownIds.add(knownId);
+      if (cachedId.length == 11 && !knownIds.contains(cachedId)) knownIds.add(cachedId);
+      for (final id in knownIds) {
+        if (await tryVideoId(id)) return;
+      }
+
+      // Só pesquisar outros vídeos se a fonte já associada à música falhar.
+      final searched = await _findMatchingVideoIds(track)
+          .timeout(const Duration(seconds: 18), onTimeout: () => <String>[]);
+      if (!mounted || seq != _playSeq) return;
+      for (final id in searched) {
+        if (knownIds.contains(id)) continue;
+        if (await tryVideoId(id)) return;
       }
       throw StateError('Não foi possível obter uma stream de vídeo compatível.');
     } catch (_) {
