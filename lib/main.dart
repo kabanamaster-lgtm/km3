@@ -727,11 +727,15 @@ class _HomeScreenState extends State<HomeScreen>
   int _tab = 0;
 
   Timer? _nativeStateTimer;
+  Timer? _playbackStartRetryTimer;
+  int _playbackStartRetryCount = 0;
+  bool _automaticPlaybackRetry = false;
   DateTime? _nativeBufferingSince;
   DateTime? _nativeLastProgressAt;
   DateTime? _nativeLastRecoveryAt;
   DateTime? _nativeErrorSince;
   double _nativeLastObservedPositionMs = -1;
+  double _nativeLastGoodPositionMs = 0;
   int _nativeRecoveryAttempts = 0;
   bool _nativePollingInFlight = false;
   bool _nativeBufferRecoveryRunning = false;
@@ -2945,6 +2949,7 @@ class _HomeScreenState extends State<HomeScreen>
             positionMs > _nativeLastObservedPositionMs + 350) {
           _nativeLastProgressAt = now;
           _nativeLastObservedPositionMs = positionMs;
+          _nativeLastGoodPositionMs = positionMs;
           if (playing) {
             _nativeRecoveryAttempts = 0;
             _nativeErrorSince = null;
@@ -2953,6 +2958,7 @@ class _HomeScreenState extends State<HomeScreen>
           // A seek or a new media item resets the progress watchdog.
           _nativeLastProgressAt = now;
           _nativeLastObservedPositionMs = positionMs;
+          _nativeLastGoodPositionMs = positionMs;
         }
 
         setState(() {
@@ -3111,6 +3117,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   Future<void> _recoverNativeBuffer(KMTrack track, int seq, int resumeAtMs) async {
     final videoId = (track.youtubeVideoId ?? '').trim();
+    final safeResumeAtMs = math.max(resumeAtMs, _nativeLastGoodPositionMs.round()).toInt();
     if (videoId.length != 11) {
       _nativeBufferRecoveryRunning = false;
       return;
@@ -3133,7 +3140,7 @@ class _HomeScreenState extends State<HomeScreen>
             'audioUrl': audioUrl,
             'videoMimeType': (streams?['videoMimeType'] ?? '').toString(),
             'audioMimeType': (streams?['audioMimeType'] ?? '').toString(),
-            'startPositionMs': resumeAtMs,
+            'startPositionMs': safeResumeAtMs,
             'playWhenReady': true,
           }).timeout(const Duration(seconds: 12));
           recovered = await _waitForNativeReady(seq);
@@ -3155,7 +3162,7 @@ class _HomeScreenState extends State<HomeScreen>
         _streamCache.remove(videoId);
         _streamCacheAt.remove(videoId);
         recovered = await _startAudioOnly(videoId, seq,
-            startPositionMs: resumeAtMs, playWhenReady: true,
+            startPositionMs: safeResumeAtMs, playWhenReady: true,
             preservePlaybackOnFailure: true);
         if (recovered && mounted && seq == _playSeq) {
           setState(() {
@@ -3176,7 +3183,7 @@ class _HomeScreenState extends State<HomeScreen>
           if (!mounted || seq != _playSeq || alternativeId == videoId) continue;
           _nativeAudioCache.remove(alternativeId);
           if (await _startAudioOnly(alternativeId, seq,
-              startPositionMs: resumeAtMs, playWhenReady: true,
+              startPositionMs: safeResumeAtMs, playWhenReady: true,
               preservePlaybackOnFailure: true)) {
             track.youtubeVideoId = alternativeId;
             _idCache[queryKey] = alternativeId;
@@ -4021,6 +4028,11 @@ class _HomeScreenState extends State<HomeScreen>
       {String? title, KMCollectionItem? collection}) async {
     _lastMiniPlayer = 'music';
     if (idx < 0 || idx >= list.length) return;
+    _playbackStartRetryTimer?.cancel();
+    _playbackStartRetryTimer = null;
+    final automaticRetry = _automaticPlaybackRetry;
+    _automaticPlaybackRetry = false;
+    if (!automaticRetry) _playbackStartRetryCount = 0;
     final keepShuffle = identical(list, _queue) && _queueShuffled;
     await _tvScreenKey.currentState?.pauseForTab();
     _nativeStateTimer?.cancel();
@@ -4041,6 +4053,7 @@ class _HomeScreenState extends State<HomeScreen>
     _nativeLastRecoveryAt = null;
     _nativeErrorSince = null;
     _nativeLastObservedPositionMs = -1;
+    _nativeLastGoodPositionMs = 0;
     _nativeRecoveryAttempts = 0;
     _nativeBufferRecoveryRunning = false;
     _advancingOnEnd = false;
@@ -4168,6 +4181,8 @@ class _HomeScreenState extends State<HomeScreen>
           throw StateError(lastError?.toString() ??
               'Não foi possível iniciar o áudio desta música nas fontes disponíveis.');
         }
+        _playbackStartRetryCount = 0;
+        _playbackStartRetryTimer?.cancel();
         unawaited(_savePlaybackCache());
         _prefetchNext(_queue, _qIdx);
         return;
@@ -4177,10 +4192,24 @@ class _HomeScreenState extends State<HomeScreen>
         setState(() {
           _loadingPlayer = false;
         });
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(error is StateError ? error.message : 'Não foi possível abrir o vídeo do YouTube.'),
-          duration: const Duration(seconds: 4),
-        ));
+        if (_playbackStartRetryCount == 0) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(error is StateError ? error.message : 'A ligação falhou. A KM vai tentar novamente automaticamente.'),
+            duration: const Duration(seconds: 4),
+          ));
+        }
+        // Se a primeira extração falhou, renovar a pesquisa e voltar a tentar
+        // a mesma faixa, com intervalo crescente até a ligação recuperar.
+        _playbackStartRetryCount++;
+        final retryExponent = (_playbackStartRetryCount - 1).clamp(0, 3).toInt();
+        final retryDelaySeconds = math.min(30, 4 * (1 << retryExponent)).toInt();
+        _playbackStartRetryTimer = Timer(Duration(seconds: retryDelaySeconds), () {
+          if (!mounted || seq != _playSeq || _cur?.favKey != track.favKey) return;
+          track.youtubeVideoId = null;
+          _idCache.remove('${track.title.toLowerCase().trim()}__${track.artist.toLowerCase().trim()}');
+          _automaticPlaybackRetry = true;
+          unawaited(_playAt(list, idx, title: title, collection: collection));
+        });
       }
     } finally {
       if (seq == _playSeq && mounted) setState(() => _loadingPlayer = false);
@@ -4188,6 +4217,10 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   void _closePlayer() {
+    _playbackStartRetryTimer?.cancel();
+    _playbackStartRetryTimer = null;
+    _automaticPlaybackRetry = false;
+    _playbackStartRetryCount = 0;
     _playSeq++;
     _playerControlsHideTimer?.cancel();
     _playerControlsHideTimer = null;
@@ -4227,6 +4260,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   @override
   void dispose() {
+    _playbackStartRetryTimer?.cancel();
     _nativeStateTimer?.cancel();
     unawaited(_newPipeChannel.invokeMethod('stopNative').catchError((_) {}));
     _lyricsTicker?.cancel();
