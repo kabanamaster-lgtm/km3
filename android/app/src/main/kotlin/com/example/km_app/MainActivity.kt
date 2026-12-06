@@ -15,6 +15,11 @@ class MainActivity : FlutterActivity() {
             "km.newpipe/extractor"
         ).setMethodCallHandler { call, result ->
             when (call.method) {
+                "isTvDevice" -> {
+                    result.success(
+                        packageManager.hasSystemFeature("android.software.leanback")
+                    )
+                }
                 "searchYouTube" -> {
                     val query = call.argument<String>("query")?.trim().orEmpty()
                     if (query.isEmpty()) {
