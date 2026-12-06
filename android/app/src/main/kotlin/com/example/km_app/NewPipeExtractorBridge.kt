@@ -108,16 +108,19 @@ internal object NewPipeExtractorBridge {
                 val muxedCandidates = muxedList.filter { it.getHeight() > 0 && it.getHeight() <= maxHeight }
                 val muxed = muxedCandidates.maxByOrNull { it.getHeight() }
                 val audio = audios.maxByOrNull { it.getAverageBitrate() }
-                val data = if (videoOnly != null && audio != null) mapOf(
-                    "videoUrl" to videoOnly.getContent(), "audioUrl" to audio.getContent(),
-                    "videoMimeType" to (videoOnly.getFormat()?.getMimeType() ?: ""),
-                    "audioMimeType" to (audio.getFormat()?.getMimeType() ?: ""),
-                    "width" to videoOnly.getWidth(), "height" to videoOnly.getHeight(), "mode" to "separate"
-                ) else if (muxed != null) mapOf(
+                // Preferir primeiro uma stream muxed: uma única ligação é mais
+                // rápida e evita erros de sincronização entre áudio e vídeo.
+                // Só usar streams separadas quando não existir muxed <=1080p.
+                val data = if (muxed != null) mapOf(
                     "videoUrl" to muxed.getContent(), "audioUrl" to "",
                     "videoMimeType" to (muxed.getFormat()?.getMimeType() ?: ""),
                     "audioMimeType" to "",
                     "width" to muxed.getWidth(), "height" to muxed.getHeight(), "mode" to "muxed"
+                ) else if (videoOnly != null && audio != null) mapOf(
+                    "videoUrl" to videoOnly.getContent(), "audioUrl" to audio.getContent(),
+                    "videoMimeType" to (videoOnly.getFormat()?.getMimeType() ?: ""),
+                    "audioMimeType" to (audio.getFormat()?.getMimeType() ?: ""),
+                    "width" to videoOnly.getWidth(), "height" to videoOnly.getHeight(), "mode" to "separate"
                 ) else throw IllegalStateException("NewPipe não encontrou streams compatíveis.")
                 mainHandler.post { result.success(data) }
             } catch (e: Throwable) {
