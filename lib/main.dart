@@ -1757,90 +1757,103 @@ class _HomeScreenState extends State<HomeScreen>
       });
     }
     try {
-      // Lyrics are independent from YouTube playback: never wait for stream
-      // extraction or video metadata before querying LRCLIB.
-      const videoDurationSeconds = 0;
+      // Esperar brevemente pela duração real do stream iniciado. A duração
+      // do áudio reproduzido é a melhor pista para distinguir edições.
+      final durationDeadline = DateTime.now().add(const Duration(seconds: 5));
+      while (mounted && _cur?.favKey == track.favKey &&
+          _nativeDurationMs <= 0 && DateTime.now().isBefore(durationDeadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      }
+      if (!mounted || _cur?.favKey != track.favKey) return;
+      final playbackDuration = _nativeDurationMs > 0
+          ? _nativeDurationMs / 1000.0 : 0.0;
 
+      String normalize(String value) => value
+          .toLowerCase()
+          .replaceAll(RegExp(r'\\([^)]*\\)|\\[[^]]*\\]'), ' ')
+          .replaceAll(RegExp(r'\\b(feat|featuring|ft)\\.?\\b.*$'), '')
+          .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
+          .trim()
+          .replaceAll(RegExp(r'\\s+'), ' ');
+
+      final wantedTitle = normalize(track.title);
+      final wantedArtist = normalize(track.artist);
       final query = <String, String>{
         'artist_name': track.artist,
         'track_name': track.title,
-        if (videoDurationSeconds > 0)
-          'duration': videoDurationSeconds.toString(),
       };
       final response = await http.get(
-        Uri.https('lrclib.net', '/api/get', query),
+        Uri.https('lrclib.net', '/api/search', query),
         headers: const {
           'Accept': 'application/json',
           'User-Agent': 'KM Music/1.0 (Android)',
         },
-      ).timeout(const Duration(seconds: 10));
-
-      Map<String, dynamic>? lyricData;
-      if (response.statusCode == 200) {
-        final decoded = json.decode(response.body);
-        if (decoded is Map<String, dynamic>) lyricData = decoded;
-      } else if (response.statusCode == 404) {
-        final searchQuery = <String, String>{
-          'artist_name': track.artist,
-          'track_name': track.title,
-        };
-        final searchResponse = await http.get(
-          Uri.https('lrclib.net', '/api/search', searchQuery),
-          headers: const {
-            'Accept': 'application/json',
-            'User-Agent': 'KM Music/1.0 (Android)',
-          },
-        ).timeout(const Duration(seconds: 10));
-        if (searchResponse.statusCode == 200) {
-          final results = json.decode(searchResponse.body);
-          if (results is List) {
-            final candidates = results.whereType<Map>().where((candidate) =>
-              (candidate['syncedLyrics'] ?? '').toString().trim().isNotEmpty
-            ).toList();
-            int durationDistance(Map candidate) {
-              final candidateDuration = (candidate['duration'] as num?)?.toDouble();
-              if (candidateDuration == null || videoDurationSeconds <= 0) {
-                return 999999;
-              }
-              return (candidateDuration - videoDurationSeconds).abs().round();
-            }
-            candidates.sort((a, b) {
-              final aDistance = durationDistance(a);
-              final bDistance = durationDistance(b);
-              if (aDistance != bDistance) return aDistance.compareTo(bDistance);
-              final aScore =
-                  ((a['trackName'] ?? '').toString().toLowerCase().trim() == track.title.toLowerCase().trim() ? 2 : 0) +
-                  ((a['artistName'] ?? '').toString().toLowerCase().trim() == track.artist.toLowerCase().trim() ? 2 : 0);
-              final bScore =
-                  ((b['trackName'] ?? '').toString().toLowerCase().trim() == track.title.toLowerCase().trim() ? 2 : 0) +
-                  ((b['artistName'] ?? '').toString().toLowerCase().trim() == track.artist.toLowerCase().trim() ? 2 : 0);
-              return bScore.compareTo(aScore);
-            });
-            for (final candidate in candidates) {
-              // Não apresentar uma letra sincronizada com outra edição/
-              // versão quando a duração do vídeo é claramente diferente.
-              final distance = durationDistance(candidate);
-              if (videoDurationSeconds > 0 && distance > 12) continue;
-              lyricData = Map<String, dynamic>.from(candidate);
-              break;
-            }
-          }
-        }
-      } else {
+      ).timeout(const Duration(seconds: 12));
+      if (response.statusCode != 200) {
         throw Exception('LRCLIB indisponível (${response.statusCode}).');
+      }
+      final decoded = json.decode(response.body);
+      if (decoded is! List) {
+        throw Exception('Resposta inválida da LRCLIB.');
+      }
+
+      final candidates = decoded.whereType<Map>().where((candidate) =>
+          (candidate['syncedLyrics'] ?? '').toString().trim().isNotEmpty
+      ).toList();
+
+      int scoreCandidate(Map candidate) {
+        final title = normalize((candidate['trackName'] ?? '').toString());
+        final artist = normalize((candidate['artistName'] ?? '').toString());
+        var score = 0;
+        if (title == wantedTitle) score += 100;
+        else if (title.contains(wantedTitle) || wantedTitle.contains(title)) score += 35;
+        if (artist == wantedArtist) score += 100;
+        else if (artist.contains(wantedArtist) || wantedArtist.contains(artist)) score += 35;
+
+        final candidateDuration = (candidate['duration'] as num?)?.toDouble();
+        if (playbackDuration > 0 && candidateDuration != null) {
+          final difference = (candidateDuration - playbackDuration).abs();
+          if (difference <= 2) score += 100;
+          else if (difference <= 5) score += 75;
+          else if (difference <= 10) score += 45;
+          else if (difference <= 15) score += 10;
+          else score -= 100;
+        } else if (candidateDuration != null) {
+          score += 5;
+        }
+
+        final versionText = '${candidate['trackName'] ?? ''} ${candidate['albumName'] ?? ''}'.toLowerCase();
+        if (RegExp(r'\\b(live|remix|karaoke|cover|demo|acoustic|sped up|slowed|reverb)\\b').hasMatch(versionText)) {
+          score -= 35;
+        }
+        return score;
+      }
+
+      candidates.sort((a, b) => scoreCandidate(b).compareTo(scoreCandidate(a)));
+      Map<String, dynamic>? lyricData;
+      for (final candidate in candidates) {
+        final title = normalize((candidate['trackName'] ?? '').toString());
+        final artist = normalize((candidate['artistName'] ?? '').toString());
+        final titleMatches = title == wantedTitle ||
+            (title.isNotEmpty && wantedTitle.isNotEmpty &&
+             (title.contains(wantedTitle) || wantedTitle.contains(title)));
+        final artistMatches = artist == wantedArtist ||
+            (artist.isNotEmpty && wantedArtist.isNotEmpty &&
+             (artist.contains(wantedArtist) || wantedArtist.contains(artist)));
+        if (!titleMatches || !artistMatches) continue;
+
+        final candidateDuration = (candidate['duration'] as num?)?.toDouble();
+        if (playbackDuration > 0 && candidateDuration != null &&
+            (candidateDuration - playbackDuration).abs() > 15) {
+          continue;
+        }
+        if (scoreCandidate(candidate) < 150) continue;
+        lyricData = Map<String, dynamic>.from(candidate);
+        break;
       }
 
       if (lyricData == null) {
-        throw Exception('Não encontrei uma letra sincronizada compatível com este vídeo.');
-      }
-
-      // LRCLIB has already been queried with the exact Deezer artist/title.
-      // Avoid rejecting valid synchronized lyrics because YouTube metadata
-      // or a particular edit's duration could not be resolved.
-      final lyricDuration = (lyricData['duration'] as num?)?.toDouble();
-      if (lyricDuration != null && videoDurationSeconds > 0 &&
-          (lyricDuration - videoDurationSeconds).abs() > 12) {
-        throw Exception('A duração desta versão é demasiado diferente.');
+        throw Exception('Não encontrei uma letra sincronizada suficientemente próxima desta versão.');
       }
 
       final lrc = (lyricData['syncedLyrics'] ?? '').toString().trim();
@@ -1849,8 +1862,8 @@ class _HomeScreenState extends State<HomeScreen>
       }
 
       final lines = <_LyricLine>[];
-      final stampPattern = RegExp(r'\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]');
-      for (final rawLine in lrc.split(RegExp(r'\r?\n'))) {
+      final stampPattern = RegExp(r'\\[(\\d{1,2}):(\\d{2})(?:\\.(\\d{1,3}))?\\]');
+      for (final rawLine in lrc.split(RegExp(r'\\r?\\n'))) {
         final stamps = stampPattern.allMatches(rawLine).toList();
         if (stamps.isEmpty) continue;
         final lineText = rawLine.replaceAll(stampPattern, '').trim();
@@ -1880,11 +1893,8 @@ class _HomeScreenState extends State<HomeScreen>
     } catch (e) {
       if (!mounted || _cur?.favKey != track.favKey) return;
       setState(() {
-        // Manter a opção ligada por defeito, mas não mostrar letras sem
-        // correspondência sincronizada e validada. O utilizador pode desligar
-        // a apresentação no botão Letra.
         _lyricsLoading = false;
-        _lyricsError = null;
+        _lyricsError = e.toString();
         _syncedLyrics.clear();
         _activeLyricIndex = -1;
       });
