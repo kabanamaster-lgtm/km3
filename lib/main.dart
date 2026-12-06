@@ -5416,6 +5416,16 @@ class _HomeScreenState extends State<HomeScreen>
         children: [
           Row(
             children: [
+              if (!tv)
+                IconButton(
+                  tooltip: 'Recolher leitor',
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints.tightFor(width: 42, height: 42),
+                  onPressed: _minimizePlayer,
+                  icon: const Icon(Icons.keyboard_arrow_down_rounded,
+                      color: Colors.white, size: 30),
+                ),
               Expanded(
                 child: Text(_qTitle.isNotEmpty ? _qTitle : t.category,
                     maxLines: 1,
@@ -5647,7 +5657,7 @@ class _HomeScreenState extends State<HomeScreen>
     return WillPopScope(
       onWillPop: _handleSystemBack,
       child: Scaffold(
-      bottomNavigationBar: tv
+      bottomNavigationBar: (tv || (_cur != null && !_minimized))
           ? null
           : SafeArea(
               top: false,
