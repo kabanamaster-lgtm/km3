@@ -5275,11 +5275,7 @@ class _HomeScreenState extends State<HomeScreen>
                               ] else ...[
                                 const Icon(Icons.play_circle_outline_rounded, color: kBlueSoft, size: 30),
                                 const SizedBox(height: 8),
-                                const Text(
-                                  'Não foi possível iniciar este vídeo. Tenta novamente.',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(color: Colors.white70, fontSize: 12),
-                                ),
+                                const SizedBox.shrink(),
                               ],
                             ],
                           ),
