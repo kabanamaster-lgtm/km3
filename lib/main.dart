@@ -4773,9 +4773,10 @@ class _HomeScreenState extends State<HomeScreen>
           ),
           LayoutBuilder(
             builder: (context, constraints) {
-              // Cartões quadrados mais compactos para mostrar várias músicas no ecrã.
-              final cardWidth = (constraints.maxWidth * 0.225).clamp(220.0, 280.0);
-              final cardHeight = cardWidth;
+              // Destaques panorâmicos para o ecrã grande: cartões 16:9
+              // que mostram mais informação e aproveitam a largura da TV.
+              final cardWidth = (constraints.maxWidth * 0.31).clamp(300.0, 420.0);
+              final cardHeight = (cardWidth * 0.5625).clamp(168.0, 236.0);
               return SizedBox(
                 height: cardHeight,
                 child: ListView.separated(
@@ -5564,7 +5565,7 @@ class _HomeScreenState extends State<HomeScreen>
 
     if (horizontal) {
       final playerPane = Expanded(
-        flex: 8,
+        flex: 7,
         child: Column(
           children: [
             Expanded(
@@ -5981,15 +5982,21 @@ class _HomeScreenState extends State<HomeScreen>
                               Align(
                                 alignment: Alignment.centerRight,
                                 child: Row(mainAxisSize: MainAxisSize.min, children: [
-                                  IconButton(
-                                    tooltip: 'Pesquisa',
-                                    onPressed: () {
+                                  _CardBtn(
+                                    radius: 22,
+                                    active: _tab == 1,
+                                    onTap: () {
                                       _selectTab(1);
                                       WidgetsBinding.instance.addPostFrameCallback((_) {
                                         if (mounted) FocusScope.of(context).requestFocus(_searchFocus);
                                       });
                                     },
-                                    icon: const Icon(Icons.search_rounded, color: Colors.white, size: 25),
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(9),
+                                      child: Icon(Icons.search_rounded,
+                                        color: _tab == 1 ? Colors.white : Colors.white70,
+                                        size: 25),
+                                    ),
                                   ),
                                   IconButton(
                                     tooltip: 'Definições',
@@ -6050,7 +6057,7 @@ class _HomeScreenState extends State<HomeScreen>
                             children: [
                               Center(
                             child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 1280),
+                              constraints: BoxConstraints(maxWidth: tv ? 1600 : 1280),
                               child: (_cur != null && !_minimized)
                                   ? _playerView(
                                       context, tv, ready, durMs, maxMs, posMs)
@@ -6345,11 +6352,11 @@ class _KMTvScreenState extends State<KMTvScreen> {
         value.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
     // CNN Portugal é o canal de entrada ao abrir a aba TV.
     // Se a playlist não disponibilizar CNN, recuar para o canal TVI principal.
-    final cnn = _channels.indexWhere((channel) {
+    final cnnPortugal = _channels.indexWhere((channel) {
       final name = normalise(channel.name);
-      return name == 'cnn' || name == 'cnnportugal' || name.startsWith('cnnportugalhd');
+      return name == 'cnnportugal' || name.startsWith('cnnportugalhd');
     });
-    if (cnn >= 0) return cnn;
+    if (cnnPortugal >= 0) return cnnPortugal;
     final tvi = _channels.indexWhere((channel) {
       final name = normalise(channel.name);
       return name == 'tvi' || name == 'tvihd';
@@ -6533,13 +6540,13 @@ Future<void> activateForTab() async {
           name = null; id = null; logo = null; group = null;
         }
       }
-      // CNN Portugal é o primeiro canal da lista.
-      // A CNN só é apresentada se existir na M3U e passar a validação técnica.
+      // CNN Portugal abre a lista; CNN fica deliberadamente no fim.
       int priority(_KMTvChannel channel) {
         final n = channel.name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
-        if (n == 'cnn' || n == 'cnnportugal' || n.startsWith('cnnportugalhd')) return 0;
+        if (n == 'cnnportugal' || n.startsWith('cnnportugalhd')) return 0;
         if (n == 'tvi' || n == 'tvihd') return 1;
         if (n.startsWith('tvi') || n.startsWith('vmaistvi') || n.startsWith('vtvi')) return 2;
+        if (n == 'cnn') return 4;
         return 3;
       }
 
