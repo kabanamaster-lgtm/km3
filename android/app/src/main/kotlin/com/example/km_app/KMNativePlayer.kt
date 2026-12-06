@@ -152,7 +152,7 @@ internal class KMExoPlayerPlatformView(
     private val playerView = PlayerView(context).apply {
         setBackgroundColor(Color.BLACK)
         useController = false
-        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
         setShutterBackgroundColor(Color.BLACK)
     }
     private val root = FrameLayout(context).apply {
