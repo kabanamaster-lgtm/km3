@@ -3565,12 +3565,8 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   void _handleMusicMediaTap() {
-    // Um toque aumenta o vídeo; o toque seguinte regressa ao leitor normal.
-    if (_musicVideoFullscreen) {
-      Navigator.of(context).maybePop();
-      return;
-    }
-    if (_musicVideoMode) unawaited(_openMusicVideoFullscreen());
+    // Tocar na capa/vídeo não altera o modo nem abre outro ecrã.
+    _revealPlayerControls(focusPlay: true);
   }
 
   Widget _musicVideoControlsOverlay(
@@ -3797,8 +3793,11 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _openMusicVideoFullscreen() async {
-    // Um toque no vídeo abre o ecrã completo em qualquer dispositivo.
-    if (!mounted || !_musicVideoMode || _musicVideoFullscreen) return;
+    // O leitor musical da Android TV permanece sempre integrado no ecrã
+    // dividido; o modo de ecrã completo fica reservado ao telemóvel.
+    final size = MediaQuery.sizeOf(context);
+    final wideScreen = _isTvDevice || (size.width >= 700 && size.width > size.height);
+    if (!mounted || wideScreen || !_musicVideoMode || _musicVideoFullscreen) return;
     final mobile = !_isTvDevice;
     final tv = _isTvDevice;
     setState(() {
@@ -3868,21 +3867,27 @@ class _HomeScreenState extends State<HomeScreen>
                       }
                       return KeyEventResult.handled;
                     }
-                    if (key == LogicalKeyboardKey.select ||
-                        key == LogicalKeyboardKey.enter ||
-                        key == LogicalKeyboardKey.numpadEnter ||
-                        key == LogicalKeyboardKey.gameButtonA ||
-                        key == LogicalKeyboardKey.space) {
-                      Navigator.of(routeContext).maybePop();
+                    if (tv &&
+                        (key == LogicalKeyboardKey.select ||
+                         key == LogicalKeyboardKey.enter ||
+                         key == LogicalKeyboardKey.numpadEnter ||
+                         key == LogicalKeyboardKey.gameButtonA ||
+                         key == LogicalKeyboardKey.space) &&
+                        FocusManager.instance.primaryFocus == null) {
+                      _fullscreenPlayerControlsFocusNode.requestFocus();
                       return KeyEventResult.handled;
                     }
                     return KeyEventResult.ignored;
                   },
                   child: GestureDetector(
                     behavior: HitTestBehavior.opaque,
-                    onTap: () => Navigator.of(routeContext).maybePop(),
-                    child: const SizedBox.expand(
-                      child: AndroidView(viewType: 'km.exoplayer/player'),
+                    onTap: _revealPlayerControls,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        const AndroidView(viewType: 'km.exoplayer/player'),
+                        _musicVideoControlsOverlay(routeContext, fullscreen: true),
+                      ],
                     ),
                   ),
                 ),
