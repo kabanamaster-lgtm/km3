@@ -6210,7 +6210,7 @@ class _HomeScreenState extends State<HomeScreen>
                                    if (!mounted) return;
                                    setState(() {
                                      if (_lastMiniPlayer == 'tv' &&
-                                         _tvScreenKey.currentState?.hasPlayer != true &&
+                                         _tvScreenKey.currentState?.hasSelection != true &&
                                          _cur != null) _lastMiniPlayer = 'music';
                                    });
                                  },
@@ -6319,6 +6319,7 @@ class _KMTvScreenState extends State<KMTvScreen> {
   Timer? _hideTimer;
   Timer? _epgRefreshTimer;
   bool get hasPlayer => _player != null && _selected >= 0 && _selected < _channels.length;
+  bool get hasSelection => _selected >= 0 && _selected < _channels.length;
   Future<void> stopPlayback() async {
     if (_fullScreen) await _returnToChannels();
     await _closeMiniPlayer();
