@@ -2528,7 +2528,10 @@ class _HomeScreenState extends State<HomeScreen>
       }
     }
 
-    final sets = await Future.wait(queries.map(search));
+    final sets = <List<Map<String, dynamic>>>[];
+    for (final query in queries) {
+      sets.add(await search(query));
+    }
     final candidates = <String, int>{};
     for (final item in sets.expand((items) => items)) {
       final id = (item['id'] ?? '').toString().trim();
@@ -2592,7 +2595,10 @@ class _HomeScreenState extends State<HomeScreen>
         return <Map<String, dynamic>>[];
       }
     }
-    final resultSets = await Future.wait(queries.map(search));
+    final resultSets = <List<Map<String, dynamic>>>[];
+    for (final query in queries) {
+      resultSets.add(await search(query));
+    }
     final titleWords = title.split(' ').where((word) => word.length > 1).toSet();
     final artistWords = artist.split(' ').where((word) => word.length > 1).toList();
     final ranked = <String, int>{};
@@ -3120,7 +3126,9 @@ class _HomeScreenState extends State<HomeScreen>
     if (!mounted || seq != _playSeq) return;
     var resumeAt = (currentState?['positionMs'] as num?)?.toInt() ??
         _nativePositionMs.round();
-    var wasPlaying = (currentState?['playing'] as bool?) ?? _nativePlaying;
+    var wasPlaying = _nativeReady
+        ? ((currentState?['playing'] as bool?) ?? _nativePlaying)
+        : true;
 
     Future<void> refreshAudioPlaybackState() async {
       try {
