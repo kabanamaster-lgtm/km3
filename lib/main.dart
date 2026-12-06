@@ -3237,11 +3237,8 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   void _handleMusicMediaTap() {
-    if (_musicVideoMode) {
-      unawaited(_openMusicVideoFullscreen());
-    } else {
-      _revealPlayerControls();
-    }
+    // Keep audio artwork and video inside the same square player surface.
+    _revealPlayerControls(focusPlay: true);
   }
 
   Future<void> _openMusicVideoFullscreen() async {
@@ -4863,11 +4860,7 @@ class _HomeScreenState extends State<HomeScreen>
                                   (event.logicalKey == LogicalKeyboardKey.select || event.logicalKey == LogicalKeyboardKey.enter ||
                                    event.logicalKey == LogicalKeyboardKey.numpadEnter || event.logicalKey == LogicalKeyboardKey.gameButtonA ||
                                    event.logicalKey == LogicalKeyboardKey.space)) {
-                                if (_musicVideoMode) {
-                                  unawaited(_openMusicVideoFullscreen());
-                                } else {
-                                  _revealPlayerControls(focusPlay: true);
-                                }
+                                _revealPlayerControls(focusPlay: true);
                                 return KeyEventResult.handled;
                               }
                               return KeyEventResult.ignored;
@@ -5067,6 +5060,7 @@ class _HomeScreenState extends State<HomeScreen>
                   color: Colors.white,
                   shape: const CircleBorder(),
                   child: IconButton(
+                    focusNode: _playerControlsFocusNode,
                     tooltip: playing ? 'Pausa' : 'Reproduzir',
                     onPressed: () async {
                       await _musicPauseOrResume();
