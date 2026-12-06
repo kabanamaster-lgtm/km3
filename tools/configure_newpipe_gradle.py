@@ -68,7 +68,7 @@ if wrapper.exists():
     wrapper_text = wrapper.read_text()
     wrapper_text = re.sub(
         r'gradle-[0-9.]+-(?:bin|all)\.zip',
-        'gradle-9.4.1-bin.zip',
+        'gradle-9.6.0-bin.zip',
         wrapper_text,
     )
     wrapper.write_text(wrapper_text)
