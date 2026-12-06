@@ -3082,9 +3082,6 @@ class _HomeScreenState extends State<HomeScreen>
       youtubeExplodeCandidatesFuture.then((items) => ('youtube_explode', items)),
     ]);
     final firstCandidates = firstProvider.$2;
-    final secondCandidates = firstProvider.$1 == 'newpipe'
-        ? await youtubeExplodeCandidatesFuture
-        : await newPipeCandidatesFuture;
 
     Future<bool> tryCandidates(List<Map<String, dynamic>> candidates) async {
       for (final candidate in candidates.take(3)) {
@@ -3107,6 +3104,10 @@ class _HomeScreenState extends State<HomeScreen>
 
     if (await tryCandidates(firstCandidates)) return true;
     if (!mounted || seq != _playSeq) return false;
+    // Only wait for the slower provider if the first provider could not play.
+    final secondCandidates = firstProvider.$1 == 'newpipe'
+        ? await youtubeExplodeCandidatesFuture
+        : await newPipeCandidatesFuture;
     if (await tryCandidates(secondCandidates)) return true;
 
     return false;
