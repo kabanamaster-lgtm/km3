@@ -3589,8 +3589,8 @@ class _HomeScreenState extends State<HomeScreen>
 
   Future<void> _openMusicVideoFullscreen() async {
     if (!mounted || !_musicVideoMode || _musicVideoFullscreen) return;
-    final mobile = MediaQuery.of(context).size.width <= 700;
-    final tv = !mobile;
+    final mobile = !_isTvDevice;
+    final tv = _isTvDevice;
     setState(() {
       _musicVideoFullscreen = true;
       _playerControlsVisible = true;
