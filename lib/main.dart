@@ -1907,11 +1907,8 @@ class _HomeScreenState extends State<HomeScreen>
   Future<void> _toggleLyrics() async {
     final enable = !_lyricsEnabled;
     if (enable) {
-      // Manter a posição a avançar para sincronizar as linhas, mas silenciar
-      // completamente o áudio e cobrir o vídeo com a vista limpa de letra.
-      await _newPipeChannel.invokeMethod('setVolumeNative', {'volume': 0.0})
-          .catchError((_) {});
-      if (!mounted) return;
+      // As letras substituem apenas a imagem da capa/vídeo; o som e a
+      // reprodução mantêm-se ativos para acompanhar a sincronização.
       setState(() {
         _lyricsEnabled = true;
         _nextLyricsEnabled = true;
@@ -1923,8 +1920,6 @@ class _HomeScreenState extends State<HomeScreen>
         _lyricsEnabled = false;
         _nextLyricsEnabled = false;
       });
-      await _newPipeChannel.invokeMethod('setVolumeNative', {'volume': 1.0})
-          .catchError((_) {});
     }
   }
 
@@ -2095,7 +2090,11 @@ class _HomeScreenState extends State<HomeScreen>
           if (restored && mounted && seq == _playSeq) {
             // Ao regressar da aba TV, a música é sempre retomada em áudio.
             // O vídeo só volta a ser ativado por ação explícita no botão Vídeo.
+            if (restoreVideo) {
+              await _toggleMusicVideo();
+            }
             if (!wasPlaying) {
+              await _newPipeChannel.invokeMethod('pauseNative').catchError((_) {});
               setState(() => _nativePlaying = false);
             }
           }
@@ -3661,7 +3660,7 @@ class _HomeScreenState extends State<HomeScreen>
       {String? title, KMCollectionItem? collection}) async {
     if (idx < 0 || idx >= list.length) return;
     final keepShuffle = identical(list, _queue) && _queueShuffled;
-    await _tvScreenKey.currentState?.stopPlayback();
+    await _tvScreenKey.currentState?.pauseForTab();
     _nativeStateTimer?.cancel();
     _playerControlsHideTimer?.cancel();
     _playerControlsHideTimer = null;
@@ -3765,7 +3764,6 @@ class _HomeScreenState extends State<HomeScreen>
             });
             if (_nextLyricsEnabled) {
               unawaited(_loadSyncedLyrics(track));
-              await _newPipeChannel.invokeMethod('setVolumeNative', {'volume': 0.0}).catchError((_) {});
             }
             started = true;
             // Cada nova faixa começa em áudio; vídeo exige toque explícito.
@@ -3790,7 +3788,6 @@ class _HomeScreenState extends State<HomeScreen>
                 started = true;
                 if (_nextLyricsEnabled) {
                   unawaited(_loadSyncedLyrics(track));
-                  await _newPipeChannel.invokeMethod('setVolumeNative', {'volume': 0.0}).catchError((_) {});
                 }
                 break;
               }
@@ -4875,7 +4872,8 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  double _mediaAspectRatio(KMTrack t, bool ready) {
+  double _mediaAspectRatio(KMTrack t, bool ready, {required bool tv}) {
+    if (!tv) return 1.0;
     if (_musicVideoMode && _musicVideoAspectRatio.isFinite) {
       return _musicVideoAspectRatio.clamp(0.5, 2.5).toDouble();
     }
@@ -4891,7 +4889,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   Widget _splitPlayerBody(BuildContext ctx, KMTrack t, bool playing, bool ready,
       int durMs, double maxMs, double posMs, {required bool horizontal}) {
-    final ar = _mediaAspectRatio(t, ready);
+    final ar = _mediaAspectRatio(t, ready, tv: horizontal);
     final lyricStart = _syncedLyrics.isEmpty ? 0
         : _activeLyricIndex.clamp(0, _syncedLyrics.length - 1).toInt();
     final lyricOffset = (lyricStart - 1).clamp(0, _syncedLyrics.length).toInt();
@@ -4902,7 +4900,7 @@ class _HomeScreenState extends State<HomeScreen>
     final playerPalette = _coverPalette ??
         _bluePalette('${t.coverUrl}__${t.title}__${t.artist}');
     final lyricsOverlay = Container(
-      color: const Color(0xFF050507),
+      color: Colors.transparent,
       alignment: Alignment.center,
       child: Focus(
         autofocus: horizontal,
@@ -5059,8 +5057,7 @@ class _HomeScreenState extends State<HomeScreen>
                 duration: const Duration(milliseconds: 900),
                 curve: Curves.easeInOutCubic,
                 decoration: BoxDecoration(
-                  color: _lyricsEnabled ? const Color(0xFF050507) : null,
-                  gradient: _lyricsEnabled ? null : RadialGradient(
+                  gradient: RadialGradient(
                     center: const Alignment(0, -0.55),
                     radius: 1.25,
                     colors: [
@@ -5712,7 +5709,7 @@ class _HomeScreenState extends State<HomeScreen>
   Widget build(BuildContext context) {
     final tv = MediaQuery.of(context).size.width > 700;
     final ready = _nativeReady;
-    final ar = _cur != null ? _mediaAspectRatio(_cur!, ready) : (16 / 9);
+    final ar = _cur != null ? _mediaAspectRatio(_cur!, ready, tv: tv) : (16 / 9);
     final durMs = _nativeDurationMs.round();
     final maxMs = durMs > 0 ? durMs.toDouble() : 1.0;
     final currentPositionMs = _nativePositionMs;
@@ -6077,7 +6074,7 @@ class _HomeScreenState extends State<HomeScreen>
                               ),
                             ]),
                   ),
-                  if (_tab != 3 && _cur == null && _tvScreenKey.currentState?.hasPlayer == true)
+                  if (_tab != 3 && _tvScreenKey.currentState?.hasPlayer == true)
                     ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 1280),
                       child: _tvScreenKey.currentState!.buildSharedMiniPlayer(tv),
@@ -6178,9 +6175,19 @@ class _KMTvScreenState extends State<KMTvScreen> {
     await _closeMiniPlayer();
   }
 
-  Future<void> deactivateForTab() async {
+  Future<void> pauseForTab() async {
     if (_fullScreen) await _returnToChannels();
-    await _closeMiniPlayer();
+    final controller = _player;
+    if (controller != null && controller.value.isInitialized &&
+        controller.value.isPlaying) {
+      await controller.pause();
+      if (mounted) setState(() {});
+      widget.onStateChanged?.call();
+    }
+  }
+
+  Future<void> deactivateForTab() async {
+    await pauseForTab();
   }
 
     int _preferredChannelIndex() {
@@ -6214,7 +6221,6 @@ Future<void> activateForTab() async {
     }
     final preferred = _preferredChannelIndex();
     if (_player != null &&
-        _selected == preferred &&
         _selected >= 0 &&
         _selected < _channels.length) {
       final controller = _player!;
@@ -6226,7 +6232,8 @@ Future<void> activateForTab() async {
         return;
       }
     }
-    // Ao voltar a entrar na aba, selecionar sempre o canal de entrada (CNN).
+    // Retomar a mesma sessão/canal; só iniciar o canal preferido se ainda
+    // não existir uma sessão TV guardada.
     await _playChannel(preferred, fullscreen: false);
   }
   Widget buildSharedMiniPlayer(bool tv) {
