@@ -5397,6 +5397,62 @@ class _HomeScreenState extends State<HomeScreen>
                     ),
                   ),
                 ),
+              if (horizontal && !_lyricsEnabled)
+                Positioned(
+                  left: 12,
+                  right: 12,
+                  bottom: 14,
+                  child: Center(
+                    child: Wrap(
+                      alignment: WrapAlignment.center,
+                      spacing: 10,
+                      runSpacing: 8,
+                      children: [
+                        _CardBtn(
+                          radius: 16,
+                          active: _musicVideoMode,
+                          onTap: _toggleMusicVideo,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+                            child: Row(mainAxisSize: MainAxisSize.min, children: [
+                              Icon(_musicVideoMode ? Icons.music_note_rounded : Icons.play_circle_outline_rounded,
+                                color: Colors.white, size: 17),
+                              const SizedBox(width: 6),
+                              Text(_musicVideoMode ? 'Áudio' : 'Vídeo',
+                                style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
+                            ]),
+                          ),
+                        ),
+                        _CardBtn(
+                          radius: 16,
+                          active: _nextLyricsEnabled,
+                          onTap: _toggleLyrics,
+                          child: const Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+                            child: Row(mainAxisSize: MainAxisSize.min, children: [
+                              Icon(Icons.lyrics_rounded, color: Colors.white, size: 17),
+                              SizedBox(width: 6),
+                              Text('Letra', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
+                            ]),
+                          ),
+                        ),
+                        _CardBtn(
+                          radius: 16,
+                          active: _queueShuffled,
+                          onTap: _shuffleRelatedTracks,
+                          child: const Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+                            child: Row(mainAxisSize: MainAxisSize.min, children: [
+                              Icon(Icons.shuffle_rounded, color: Colors.white, size: 17),
+                              SizedBox(width: 6),
+                              Text('Misturar', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
+                            ]),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
         
 
             ],
@@ -5546,7 +5602,7 @@ class _HomeScreenState extends State<HomeScreen>
     // Controlos compactos exclusivos dos ecrãs largos: ficam sempre
     // visíveis abaixo do vídeo/capa, sem sobrepor a imagem.
     final wideTransportPanel = Padding(
-      padding: const EdgeInsets.fromLTRB(8, 22, 8, 6),
+      padding: const EdgeInsets.fromLTRB(8, 8, 8, 6),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -5613,33 +5669,7 @@ class _HomeScreenState extends State<HomeScreen>
             padding: const EdgeInsets.symmetric(horizontal: 6),
             child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
               Text(_formatPlayerTime(posMs), style: const TextStyle(color: Colors.white54, fontSize: 9)),
-              Row(mainAxisSize: MainAxisSize.min, children: [
-                _CardBtn(radius: 16, active: _musicVideoMode, onTap: _toggleMusicVideo,
-                  child: Padding(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                    child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      Icon(_musicVideoMode ? Icons.music_note_rounded : Icons.play_circle_outline_rounded,
-                        color: Colors.white70, size: 14),
-                      const SizedBox(width: 4),
-                      Text(_musicVideoMode ? 'Áudio' : 'Vídeo',
-                        style: const TextStyle(color: Colors.white70, fontSize: 10)),
-                    ]))),
-                const SizedBox(width: 14),
-                _CardBtn(radius: 16, active: _nextLyricsEnabled, onTap: _toggleLyrics,
-                  child: Padding(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                    child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      Icon(Icons.lyrics_rounded, color: Colors.white70, size: 14),
-                      const SizedBox(width: 4),
-                      Text('Letra', style: const TextStyle(color: Colors.white70, fontSize: 10)),
-                    ]))),
-                const SizedBox(width: 14),
-                _CardBtn(radius: 16, active: _queueShuffled, onTap: _shuffleRelatedTracks,
-                  child: const Padding(padding: EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                    child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      Icon(Icons.shuffle_rounded, color: Colors.white70, size: 14),
-                      SizedBox(width: 4),
-                      Text('Misturar', style: TextStyle(color: Colors.white70, fontSize: 10)),
-                    ]))),
-              ]),
+              const SizedBox(width: 1),
               Text(_formatPlayerTime(durMs.toDouble()), style: const TextStyle(color: Colors.white54, fontSize: 9)),
             ]),
           ),
@@ -5789,7 +5819,7 @@ class _HomeScreenState extends State<HomeScreen>
                   duration: const Duration(milliseconds: 360),
                   curve: Curves.easeInOutCubic,
                   child: Transform.translate(
-                    offset: const Offset(0, -18),
+                    offset: const Offset(0, -6),
                     child: AspectRatio(aspectRatio: ar, child: playerCard),
                   ),
                 ),
