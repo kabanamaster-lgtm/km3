@@ -3226,10 +3226,15 @@ class _HomeScreenState extends State<HomeScreen>
   }) async {
     // Se a extração da próxima faixa ainda estiver em curso, aguardar
     // esse resultado em vez de iniciar uma segunda extração em paralelo.
-    final cached = _nativeAudioCache.remove(videoId) ??
-        await _nativeAudioPrefetchJobs[videoId];
-    var audioUrl = (cached?['audioUrl'] ?? '').toString().trim();
-    var audioMimeType = (cached?['audioMimeType'] ?? '').toString();
+    final cached = _nativeAudioCache.remove(videoId);
+    final prefetched = cached ?? await _nativeAudioPrefetchJobs[videoId];
+    // O job também guarda o resultado na cache; removê-lo aqui evita
+    // reutilizar um URL de áudio já consumido numa reprodução futura.
+    if (cached == null && prefetched != null) {
+      _nativeAudioCache.remove(videoId);
+    }
+    var audioUrl = (prefetched?['audioUrl'] ?? '').toString().trim();
+    var audioMimeType = (prefetched?['audioMimeType'] ?? '').toString();
     var newPipeSource = audioUrl.startsWith('http');
 
     if (!audioUrl.startsWith('http')) {
@@ -4241,17 +4246,19 @@ class _HomeScreenState extends State<HomeScreen>
           throw StateError(lastError?.toString() ??
               'Não foi possível iniciar o áudio desta música nas fontes disponíveis.');
         }
-        // Aplicar o modo escolhido pelo utilizador só depois de a nova
-        // faixa estar efetivamente a tocar. Abrange tanto a pesquisa rápida
-        // como a pesquisa alternativa usada quando a primeira fonte falha.
-        // Esta preferência só é aplicada na Android TV.
+        // Preparar já a próxima faixa, sem esperar pela tentativa de vídeo
+        // desta música. O áudio fica pronto como fallback e o vídeo é
+        // extraído em paralelo quando essa preferência está ativa na TV.
+        _prefetchNext(_queue, _qIdx);
+        // Aplicar o modo escolhido apenas depois de a nova faixa tocar.
+        // Se o vídeo não existir/falhar, fica em áudio e a próxima faixa
+        // volta a tentar vídeo porque a preferência não é apagada.
         if (_isTvDevice && _nextVideoMode) {
           await _toggleMusicVideo();
         }
         _playbackStartRetryCount = 0;
         _playbackStartRetryTimer?.cancel();
         unawaited(_savePlaybackCache());
-        _prefetchNext(_queue, _qIdx);
         return;
       }
     } catch (error) {
