@@ -6461,11 +6461,13 @@ Future<void> activateForTab() async {
   // Só canais nacionais portugueses; exclui rádios, áudio e canais estrangeiros.
   bool _isPortugueseTvChannel(String name, String group, String url, String tvgId) {
     final n = name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
-    // Grupo TVI + CNN Portugal.
+    // Grupo TVI + CNN Portugal + CNN Internacional.
     return n.startsWith('tvi') ||
         n.startsWith('vmaistvi') ||
         n.startsWith('vtvi') ||
         n == 'cnn' ||
+        n == 'cnninternational' ||
+        n.startsWith('cnnint') ||
         n == 'cnnportugal' ||
         n.startsWith('cnnportugalhd');
   }
@@ -6540,13 +6542,13 @@ Future<void> activateForTab() async {
           name = null; id = null; logo = null; group = null;
         }
       }
-      // CNN Portugal abre a lista; CNN fica deliberadamente no fim.
+      // CNN Portugal fica no topo; CNN Internacional fica no fim.
       int priority(_KMTvChannel channel) {
         final n = channel.name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
         if (n == 'cnnportugal' || n.startsWith('cnnportugalhd')) return 0;
         if (n == 'tvi' || n == 'tvihd') return 1;
         if (n.startsWith('tvi') || n.startsWith('vmaistvi') || n.startsWith('vtvi')) return 2;
-        if (n == 'cnn') return 4;
+        if (n == 'cnninternational' || n.startsWith('cnnint') || n == 'cnn') return 5;
         return 3;
       }
 
@@ -7108,7 +7110,9 @@ Future<void> activateForTab() async {
         final current = _programme(channel);
         final selected = index == _selected;
         return Focus(
-          autofocus: i == 0,
+          autofocus: tv && i == 0,
+          canRequestFocus: true,
+          skipTraversal: false,
           child: Builder(builder: (context) {
             final focused = Focus.of(context).hasFocus;
             return InkWell(
@@ -7243,8 +7247,8 @@ Future<void> activateForTab() async {
               // proporcionalmente dentro do ClipRect: remove barras sem esticar.
               // Na Android TV mantém-se a proporção original da transmissão.
               aspectRatio: tv
-                  ? (ready
-                      ? controller!.value.aspectRatio.clamp(0.75, 2.5).toDouble()
+                  ? (ready && controller!.value.aspectRatio > 0
+                      ? controller.value.aspectRatio
                       : 16 / 9)
                   : 1.0,
               child: Container(
@@ -7257,7 +7261,7 @@ Future<void> activateForTab() async {
                 child: Stack(fit: StackFit.expand, children: [
                   if (ready)
                     FittedBox(
-                      fit: BoxFit.cover,
+                      fit: tv ? BoxFit.contain : BoxFit.cover,
                       child: SizedBox(
                         width: controller!.value.size.width,
                         height: controller.value.size.height,
@@ -7380,7 +7384,7 @@ Future<void> activateForTab() async {
       if (ready) Positioned.fill(
         child: ClipRect(
           child: FittedBox(
-            fit: BoxFit.cover,
+            fit: tv ? BoxFit.fill : BoxFit.cover,
             child: SizedBox(
               width: c!.value.size.width,
               height: c.value.size.height,
