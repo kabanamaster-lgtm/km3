@@ -1770,11 +1770,11 @@ class _HomeScreenState extends State<HomeScreen>
 
       String normalize(String value) => value
           .toLowerCase()
-          .replaceAll(RegExp(r'\\([^)]*\\)|\\[[^]]*\\]'), ' ')
-          .replaceAll(RegExp(r'\\b(feat|featuring|ft)\\.?\\b.*$'), '')
+          .replaceAll(RegExp(r'\([^)]*\)|\[[^]]*\]'), ' ')
+          .replaceAll(RegExp(r'\b(feat|featuring|ft)\.?\b.*$'), '')
           .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
           .trim()
-          .replaceAll(RegExp(r'\\s+'), ' ');
+          .replaceAll(RegExp(r'\s+'), ' ');
 
       final wantedTitle = normalize(track.title);
       final wantedArtist = normalize(track.artist);
@@ -1823,7 +1823,7 @@ class _HomeScreenState extends State<HomeScreen>
         }
 
         final versionText = '${candidate['trackName'] ?? ''} ${candidate['albumName'] ?? ''}'.toLowerCase();
-        if (RegExp(r'\\b(live|remix|karaoke|cover|demo|acoustic|sped up|slowed|reverb)\\b').hasMatch(versionText)) {
+        if (RegExp(r'\b(live|remix|karaoke|cover|demo|acoustic|sped up|slowed|reverb)\b').hasMatch(versionText)) {
           score -= 35;
         }
         return score;
@@ -1862,8 +1862,8 @@ class _HomeScreenState extends State<HomeScreen>
       }
 
       final lines = <_LyricLine>[];
-      final stampPattern = RegExp(r'\\[(\\d{1,2}):(\\d{2})(?:\\.(\\d{1,3}))?\\]');
-      for (final rawLine in lrc.split(RegExp(r'\\r?\\n'))) {
+      final stampPattern = RegExp(r'\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]');
+      for (final rawLine in lrc.split(RegExp(r'\r?\n'))) {
         final stamps = stampPattern.allMatches(rawLine).toList();
         if (stamps.isEmpty) continue;
         final lineText = rawLine.replaceAll(stampPattern, '').trim();
