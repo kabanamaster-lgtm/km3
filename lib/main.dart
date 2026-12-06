@@ -3442,7 +3442,13 @@ class _HomeScreenState extends State<HomeScreen>
     // Na Android TV, a escolha Vídeo/Áudio fica como preferência para
     // as músicas seguintes. O comportamento mobile mantém-se inalterado.
     if (_isTvDevice) {
-      setState(() => _nextVideoMode = !_musicVideoMode);
+      final keepVideoForNextTracks = !_musicVideoMode;
+      setState(() => _nextVideoMode = keepVideoForNextTracks);
+      // Se o utilizador ativar Vídeo a meio da música, começar logo a
+      // preparar a próxima faixa; as caches/jobs evitam extrações duplicadas.
+      if (keepVideoForNextTracks && _qIdx >= 0) {
+        _prefetchNext(_queue, _qIdx);
+      }
     }
     final seq = _playSeq;
     Map<String, dynamic>? currentState;
