@@ -7754,6 +7754,10 @@ Future<void> activateForTab() async {
             key == LogicalKeyboardKey.numpadEnter ||
             key == LogicalKeyboardKey.gameButtonA ||
             key == LogicalKeyboardKey.space;
+        if (confirm && tv) {
+          // Fullscreen na Android TV é deliberadamente limpo, sem controlos.
+          return KeyEventResult.handled;
+        }
         if (confirm && !_controls) {
           _revealControls(focusPlay: true);
           return KeyEventResult.handled;
@@ -7768,37 +7772,13 @@ Future<void> activateForTab() async {
             _changeChannel(key == LogicalKeyboardKey.arrowRight ? 1 : -1);
             return KeyEventResult.handled;
           }
-          final direction = key == LogicalKeyboardKey.arrowRight
-              ? TraversalDirection.right
-              : TraversalDirection.left;
-          final moved = FocusManager.instance.primaryFocus
-                  ?.focusInDirection(direction) ??
-              false;
-          if (!moved) {
-            if (direction == TraversalDirection.right) {
-              FocusScope.of(context).nextFocus();
-            } else {
-              FocusScope.of(context).previousFocus();
-            }
-          }
+          // Não há controlos focáveis no ecrã inteiro da Android TV.
           return KeyEventResult.handled;
         }
         if (key == LogicalKeyboardKey.arrowUp ||
             key == LogicalKeyboardKey.arrowDown) {
           if (tv) {
-            final direction = key == LogicalKeyboardKey.arrowUp
-                ? TraversalDirection.up
-                : TraversalDirection.down;
-            final moved = FocusManager.instance.primaryFocus
-                    ?.focusInDirection(direction) ??
-                false;
-            if (!moved) {
-              if (direction == TraversalDirection.down) {
-                FocusScope.of(context).nextFocus();
-              } else {
-                FocusScope.of(context).previousFocus();
-              }
-            }
+            // Mantém a imagem limpa; as setas não mostram menus nem controlos.
             return KeyEventResult.handled;
           }
         }
@@ -7814,9 +7794,8 @@ Future<void> activateForTab() async {
       behavior: HitTestBehavior.opaque,
       onTap: () {
         if (tv) {
-          // Um toque na imagem revela/recupera o foco dos controlos; sair
-          // do ecrã inteiro na TV é feito exclusivamente pelo botão Voltar.
-          _revealControls(focusPlay: true);
+          // Ecrã inteiro limpo: tocar na imagem não apresenta controlos.
+          return;
         } else if (tapReturnsToPreview) {
           unawaited(_returnToChannels());
         } else {
@@ -7837,9 +7816,9 @@ Future<void> activateForTab() async {
         ),
       ) else const Center(child: CircularProgressIndicator(color: kBluePrimary)),
       if (_starting) const Center(child: CircularProgressIndicator(color: kBluePrimary)),
-      // Na Android TV, os controlos ficam sempre visíveis e navegáveis pelo comando.
-      // Em tablet/uso tátil mantém-se a apresentação temporária habitual.
-      if (_controls || tv) Container(
+      // Ecrã inteiro da Android TV sem qualquer sobreposição de controlos.
+      // Tablet mantém a apresentação tátil temporária.
+      if (!tv && _controls) Container(
         decoration: BoxDecoration(
           gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
             colors: [Colors.black.withOpacity(0.62), Colors.transparent, Colors.black.withOpacity(0.70)],
