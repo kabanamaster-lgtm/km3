@@ -1,5 +1,6 @@
 package com.example.km_app
 
+import android.content.res.Configuration
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -16,8 +17,10 @@ class MainActivity : FlutterActivity() {
         ).setMethodCallHandler { call, result ->
             when (call.method) {
                 "isTvDevice" -> {
+                    val uiMode = resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK
                     result.success(
-                        packageManager.hasSystemFeature("android.software.leanback")
+                        packageManager.hasSystemFeature("android.software.leanback") ||
+                            uiMode == Configuration.UI_MODE_TYPE_TELEVISION
                     )
                 }
                 "searchYouTube" -> {
