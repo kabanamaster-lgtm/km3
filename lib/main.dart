@@ -5595,6 +5595,14 @@ class _HomeScreenState extends State<HomeScreen>
                         style: const TextStyle(color: Colors.white70, fontSize: 10)),
                     ]))),
                 const SizedBox(width: 6),
+                _CardBtn(radius: 16, active: _nextLyricsEnabled, onTap: _toggleLyrics,
+                  child: Padding(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(Icons.lyrics_rounded, color: Colors.white70, size: 14),
+                      const SizedBox(width: 4),
+                      Text('Letra', style: const TextStyle(color: Colors.white70, fontSize: 10)),
+                    ]))),
+                const SizedBox(width: 6),
                 _CardBtn(radius: 16, active: _queueShuffled, onTap: _shuffleRelatedTracks,
                   child: const Padding(padding: EdgeInsets.symmetric(horizontal: 9, vertical: 5),
                     child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -6450,13 +6458,13 @@ class _HomeScreenState extends State<HomeScreen>
                       _tvScreenKey.currentState?.hasPlayer == true)
                     ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 1280),
-                      child: _tvScreenKey.currentState!.buildSharedMiniPlayer(tv),
+                      child: _tvScreenKey.currentState!.buildSharedMiniPlayer(wideLayout),
                     )
                   else if (_tab != 3 && _lastMiniPlayer == 'music' &&
                       _cur != null && _minimized)
                     ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 1280),
-                      child: _miniPlayer(tv, ready, durMs, maxMs, posMs, ar),
+                      child: _miniPlayer(wideLayout, ready, durMs, maxMs, posMs, ar),
                     ),
                 ],
               ),
