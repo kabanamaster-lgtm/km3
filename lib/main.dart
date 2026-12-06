@@ -2035,8 +2035,8 @@ class _HomeScreenState extends State<HomeScreen>
   Future<void> _pauseMusicForTv() async {
     _miniPlayerControlsHideTimer?.cancel();
     if (mounted) setState(() {
-      _minimized = false;
-      _miniPlayerControlsVisible = false;
+      _minimized = _cur != null;
+      _miniPlayerControlsVisible = true;
     });
     // The TV and music players share one native ExoPlayer. Save the exact
     // music position before TV replaces its media item.
@@ -5569,7 +5569,10 @@ class _HomeScreenState extends State<HomeScreen>
           color: const Color(0xFF090D14),
           child: _CardBtn(
             radius: 12,
-            onTap: _maximizePlayer,
+            onTap: () {
+              _selectTab(0);
+              _maximizePlayer();
+            },
             child: Container(
               height: tv ? 56 : 48,
               decoration: BoxDecoration(
@@ -6079,7 +6082,7 @@ class _HomeScreenState extends State<HomeScreen>
                       constraints: const BoxConstraints(maxWidth: 1280),
                       child: _tvScreenKey.currentState!.buildSharedMiniPlayer(tv),
                     ),
-                  if (_tab != 3 && _cur != null && _minimized)
+                  if (_cur != null && _minimized)
                     ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 1280),
                       child: _miniPlayer(tv, ready, durMs, maxMs, posMs, ar),
