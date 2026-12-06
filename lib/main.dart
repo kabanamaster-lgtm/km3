@@ -7194,20 +7194,13 @@ Future<void> activateForTab() async {
         children: [
           InkWell(
             onTap: () async {
-              if (tv) {
-                await _openChannelFullscreen();
-              } else if (ready) {
-                if (controller!.value.isPlaying) {
-                  await controller.pause();
-                } else {
-                  await controller.play();
-                }
-                if (mounted) setState(() {});
-              }
+              if (ready) await _openChannelFullscreen();
             },
             borderRadius: BorderRadius.circular(16),
             child: AspectRatio(
-              aspectRatio: 16 / 9,
+              aspectRatio: ready
+                 ? controller!.value.aspectRatio.clamp(0.75, 2.5).toDouble()
+                 : 16 / 9,
               child: Container(
                 clipBehavior: Clip.antiAlias,
                 decoration: BoxDecoration(
@@ -7218,7 +7211,7 @@ Future<void> activateForTab() async {
                 child: Stack(fit: StackFit.expand, children: [
                   if (ready)
                     FittedBox(
-                      fit: BoxFit.contain,
+                      fit: BoxFit.cover,
                       child: SizedBox(
                         width: controller!.value.size.width,
                         height: controller.value.size.height,
@@ -7275,7 +7268,7 @@ Future<void> activateForTab() async {
           ((now.toUtc().difference(current.start).inSeconds /
             current.stop.difference(current.start).inSeconds).clamp(0.0, 1.0));
         return InkWell(
-          onTap: () => _playChannel(_channels.indexOf(channel), fullscreen: false),
+          onTap: () => _playChannel(_channels.indexOf(channel), fullscreen: !widget.isTvDevice),
           borderRadius: BorderRadius.circular(15),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
@@ -7345,7 +7338,7 @@ Future<void> activateForTab() async {
       if (ready) Positioned.fill(
         child: ClipRect(
           child: FittedBox(
-            fit: BoxFit.contain,
+            fit: BoxFit.cover,
             child: SizedBox(
               width: c!.value.size.width,
               height: c.value.size.height,
