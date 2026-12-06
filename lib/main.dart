@@ -743,6 +743,7 @@ class _HomeScreenState extends State<HomeScreen>
   double _nativePositionMs = 0, _nativeDurationMs = 0;
   final Map<String, Map<String, dynamic>> _nativeStreamCache = {};
   final Map<String, Map<String, dynamic>> _nativeAudioCache = {};
+  final Map<String, Future<Map<String, dynamic>?>> _nativeAudioPrefetchJobs = {};
   final Map<String, Map<String, dynamic>> _musicVideoStreamCache = {};
   final Map<String, DateTime> _musicVideoStreamCacheAt = {};
   final Map<String, Future<Map<String, dynamic>?>> _musicVideoStreamJobs = {};
@@ -3223,7 +3224,10 @@ class _HomeScreenState extends State<HomeScreen>
     bool playWhenReady = true,
     bool preservePlaybackOnFailure = false,
   }) async {
-    final cached = _nativeAudioCache.remove(videoId);
+    // Se a extração da próxima faixa ainda estiver em curso, aguardar
+    // esse resultado em vez de iniciar uma segunda extração em paralelo.
+    final cached = _nativeAudioCache.remove(videoId) ??
+        await _nativeAudioPrefetchJobs[videoId];
     var audioUrl = (cached?['audioUrl'] ?? '').toString().trim();
     var audioMimeType = (cached?['audioMimeType'] ?? '').toString();
     var newPipeSource = audioUrl.startsWith('http');
@@ -3394,6 +3398,37 @@ class _HomeScreenState extends State<HomeScreen>
     // A stream é resolvida em segundo plano enquanto o áudio continua,
     // para que o botão Vídeo não tenha de esperar pela extração.
     unawaited(_resolveMusicVideoStreams(id).then<void>((_) {}));
+  }
+
+  Future<Map<String, dynamic>?> _prefetchNativeAudio(String videoId) {
+    if (videoId.length != 11) return Future.value(null);
+    final cached = _nativeAudioCache[videoId];
+    if (cached != null) return Future.value(cached);
+    final pending = _nativeAudioPrefetchJobs[videoId];
+    if (pending != null) return pending;
+
+    final job = () async {
+      try {
+        final streams = await _newPipeChannel.invokeMapMethod<String, dynamic>(
+          'extractYouTubeAudio',
+          {'videoId': videoId},
+        ).timeout(const Duration(seconds: 14));
+        final audioUrl = (streams?['audioUrl'] ?? '').toString().trim();
+        if (!audioUrl.startsWith('http')) return null;
+        final result = <String, dynamic>{
+          'audioUrl': audioUrl,
+          'audioMimeType': (streams?['audioMimeType'] ?? '').toString(),
+        };
+        _nativeAudioCache[videoId] = result;
+        return result;
+      } catch (_) {
+        return null;
+      } finally {
+        _nativeAudioPrefetchJobs.remove(videoId);
+      }
+    }();
+    _nativeAudioPrefetchJobs[videoId] = job;
+    return job;
   }
 
   Future<void> _toggleMusicVideo() async {
@@ -3950,15 +3985,28 @@ class _HomeScreenState extends State<HomeScreen>
           } catch (_) {}
         }
         if (videoId == null || videoId.isEmpty) continue;
-        if (_nativeAudioCache.containsKey(videoId)) continue;
         next.youtubeVideoId = videoId;
         _idCache[key] = videoId;
         unawaited(_savePlaybackCache());
-        // Pre-resolve the same muxed URL used by the original main branch.
-        // This keeps the next track ready without a second audio extractor.
-        unawaited(() async {
-          await _resolveStreamUrl(next);
-        }());
+
+        if (_isTvDevice) {
+          // Na TV, preparar a extração de áudio que o leitor realmente usa.
+          // Assim, ao mudar de faixa, não é necessário começar a extração do zero.
+          if (!_nativeAudioCache.containsKey(videoId) &&
+              !_nativeAudioPrefetchJobs.containsKey(videoId)) {
+            unawaited(_prefetchNativeAudio(videoId));
+          }
+          // Dar prioridade ao vídeo da próxima faixa, mas apenas quando o
+          // utilizador escolheu manter Vídeo. Se falhar, o áudio já fica pronto.
+          if (idx + 1 < list.length &&
+              identical(next, list[idx + 1]) &&
+              _nextVideoMode) {
+            unawaited(_resolveMusicVideoStreams(videoId));
+          }
+        } else if (!_nativeAudioCache.containsKey(videoId)) {
+          // Manter o pré-carregamento anterior nos telemóveis.
+          unawaited(_resolveStreamUrl(next));
+        }
       }
     }());
   }
