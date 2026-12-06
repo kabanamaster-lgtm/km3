@@ -3414,39 +3414,6 @@ class _HomeScreenState extends State<HomeScreen>
     _prefetchNext(_queue, _qIdx);
   }
 
-  Future<bool> _startVideoPlayback(KMTrack track, int seq) async {
-    final videoId = track.youtubeVideoId;
-    if (videoId == null || videoId.isEmpty || !mounted || seq != _playSeq) return false;
-    try {
-      final url = await _resolveStreamUrl(
-        track, forceRefresh: true, maxQuality: yt.VideoQuality.high720,
-      ).timeout(const Duration(seconds: 20));
-      if (url == null || !url.startsWith('http') || !mounted || seq != _playSeq) return false;
-      await _newPipeChannel.invokeMethod('playNative', {
-        'videoUrl': url,
-        'audioUrl': '',
-        'videoMimeType': '',
-        'headers': const {
-          'Referer': 'https://www.youtube.com/',
-          'Origin': 'https://www.youtube.com',
-        },
-        'title': track.title,
-        'artist': track.artist,
-        'startPositionMs': 0,
-        'playWhenReady': true,
-        'startMediaService': true,
-      }).timeout(const Duration(seconds: 12));
-      if (!await _waitForNativeReady(seq) || !mounted || seq != _playSeq) return false;
-      _currentAudioStream = null;
-      _musicVideoMode = true;
-      _startNativeStatePolling();
-      return true;
-    } catch (_) {
-      try { await _newPipeChannel.invokeMethod('stopNative'); } catch (_) {}
-      return false;
-    }
-  }
-
   Future<void> _playAt(List<KMTrack> list, int idx,
       {String? title, KMCollectionItem? collection}) async {
     if (idx < 0 || idx >= list.length) return;
