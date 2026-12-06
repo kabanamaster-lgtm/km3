@@ -4096,13 +4096,11 @@ class _HomeScreenState extends State<HomeScreen>
         }
         if (videoId == null || videoId.isEmpty) {
           try {
-            final ids = await (_isTvDevice
-                    ? _findMatchingAudioIds(next)
-                    : _findMatchingVideoIds(next, broadSearch: false))
+            final ids = await _findMatchingAudioIds(next)
                 .timeout(const Duration(seconds: 14), onTimeout: () => <String>[]);
             if (ids.isNotEmpty) {
               videoId = ids.first;
-            } else if (_isTvDevice) {
+            } else {
               final fallbackIds = await _findMatchingVideoIds(next, broadSearch: false)
                   .timeout(const Duration(seconds: 8), onTimeout: () => <String>[]);
               if (fallbackIds.isNotEmpty) videoId = fallbackIds.first;
