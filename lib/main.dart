@@ -6070,7 +6070,7 @@ class _HomeScreenState extends State<HomeScreen>
     final wideLayout = tv ||
         (mediaSize.width >= 700 && mediaSize.width > mediaSize.height);
     final ready = _nativeReady;
-    final ar = _cur != null ? _mediaAspectRatio(_cur!, ready, tv: tv) : (16 / 9);
+    final ar = _cur != null ? _mediaAspectRatio(_cur!, ready, tv: wideLayout) : (16 / 9);
     final durMs = _nativeDurationMs.round();
     final maxMs = durMs > 0 ? durMs.toDouble() : 1.0;
     final currentPositionMs = _nativePositionMs;
