@@ -658,7 +658,6 @@ class _HomeScreenState extends State<HomeScreen>
   Timer? _lyricsTicker;
   bool _lyricsEnabled = false;
   bool _nextLyricsEnabled = false;
-  bool _nextVideoMode = false;
   bool _lyricsLoading = false;
   String? _lyricsError;
   int _activeLyricIndex = -1;
@@ -3469,10 +3468,6 @@ class _HomeScreenState extends State<HomeScreen>
     return false;
   }
 
-  void _toggleNextVideoMode() {
-    setState(() => _nextVideoMode = !_nextVideoMode);
-  }
-
   Future<Map<String, dynamic>?> _resolveMusicVideoStreams(String videoId,
       {bool forceRefresh = false}) async {
     if (videoId.length != 11) return null;
@@ -3510,14 +3505,6 @@ class _HomeScreenState extends State<HomeScreen>
     return job;
   }
 
-  void _prefetchMusicVideo(KMTrack track) {
-    final id = (track.youtubeVideoId ?? '').trim();
-    if (id.length != 11) return;
-    // A stream é resolvida em segundo plano enquanto o áudio continua,
-    // para que o botão Vídeo não tenha de esperar pela extração.
-    unawaited(_resolveMusicVideoStreams(id).then<void>((_) {}));
-  }
-
   Future<Map<String, dynamic>?> _prefetchNativeAudio(String videoId) {
     if (videoId.length != 11) return Future.value(null);
     final cached = _nativeAudioCache[videoId];
@@ -3552,17 +3539,6 @@ class _HomeScreenState extends State<HomeScreen>
   Future<void> _toggleMusicVideo() async {
     final track = _cur;
     if (track == null) return;
-    // Na Android TV, a escolha Vídeo/Áudio fica como preferência para
-    // as músicas seguintes. O comportamento mobile mantém-se inalterado.
-    if (_isTvDevice) {
-      final keepVideoForNextTracks = !_musicVideoMode;
-      setState(() => _nextVideoMode = keepVideoForNextTracks);
-      // Se o utilizador ativar Vídeo a meio da música, começar logo a
-      // preparar a próxima faixa; as caches/jobs evitam extrações duplicadas.
-      if (keepVideoForNextTracks && _qIdx >= 0) {
-        _prefetchNext(_queue, _qIdx);
-      }
-    }
     final seq = _playSeq;
     Map<String, dynamic>? currentState;
     try {
@@ -4347,7 +4323,7 @@ class _HomeScreenState extends State<HomeScreen>
             try {
               if (await _startAudioOnly(videoId, seq)) {
                 started = true;
-                    if (_nextLyricsEnabled) {
+                if (_nextLyricsEnabled) {
                   unawaited(_loadSyncedLyrics(track));
                 }
                 break;
@@ -4362,9 +4338,8 @@ class _HomeScreenState extends State<HomeScreen>
           throw StateError(lastError?.toString() ??
               'Não foi possível iniciar o áudio desta música nas fontes disponíveis.');
         }
-        // Preparar já a próxima faixa, sem esperar pela tentativa de vídeo
-        // desta música. O áudio fica pronto como fallback e o vídeo é
-        // extraído em paralelo quando essa preferência está ativa na TV.
+        // Preparar antecipadamente o áudio da próxima faixa para reduzir
+        // o intervalo entre músicas; a pesquisa de vídeo fica sob pedido.
         _prefetchNext(_queue, _qIdx);
         // Cada faixa começa sempre em áudio. O vídeo só é extraído quando
         // o utilizador toca explicitamente no controlo Vídeo.
