@@ -171,6 +171,8 @@ internal object NewPipeExtractorBridge {
                         result.success(mapOf(
                             "url" to selected.getContent(),
                             "resolution" to selected.getResolution(),
+                            "width" to selected.getWidth(),
+                            "height" to selected.getHeight(),
                             "type" to "muxed"
                         ))
                     }
