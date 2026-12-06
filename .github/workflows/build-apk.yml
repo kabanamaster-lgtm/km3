@@ -9,6 +9,7 @@ on:
       - km-audio-tv-layout-fix-20261206
       - km-tidal-innertubex-20261206
       - km-responsive-tv-rebuild-20261206
+      - km-mobile-final-tv-home-20261206
 
 concurrency:
   group: km3-android-apk-${{ github.ref }}
