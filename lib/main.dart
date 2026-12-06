@@ -1709,21 +1709,9 @@ class _HomeScreenState extends State<HomeScreen>
       });
     }
     try {
-      // Usar a duração do vídeo efetivamente reproduzido, não a duração
-      // genérica da faixa no Deezer. Isto ajuda a escolher a edição certa.
-      var videoDurationSeconds = 0;
-      var videoId = track.youtubeVideoId;
-      if (videoId == null || videoId.isEmpty) {
-        await _resolveStreamUrl(track);
-        videoId = track.youtubeVideoId;
-      }
-      if (videoId != null && videoId.isNotEmpty) {
-        try {
-          final video = await _yt.videos.get(videoId)
-              .timeout(const Duration(seconds: 8));
-          videoDurationSeconds = video.duration?.inSeconds ?? 0;
-        } catch (_) {}
-      }
+      // Lyrics are independent from YouTube playback: never wait for stream
+      // extraction or video metadata before querying LRCLIB.
+      const videoDurationSeconds = 0;
 
       final query = <String, String>{
         'artist_name': track.artist,
@@ -1798,26 +1786,13 @@ class _HomeScreenState extends State<HomeScreen>
         throw Exception('Não encontrei uma letra sincronizada compatível com este vídeo.');
       }
 
-      // Fail closed: só mostrar letras quando a versão e a duração do vídeo
-      // correspondem de forma muito próxima à faixa catalogada.
-      String normaliseMatch(String value) => value
-          .toLowerCase()
-          .replaceAll(RegExp(r'[^a-z0-9 ]'), ' ')
-          .replaceAll(RegExp(r'\s+'), ' ')
-          .trim();
-      if (videoDurationSeconds <= 0) {
-        throw Exception('Não foi possível confirmar a duração do vídeo.');
-      }
-      final lyricTitle = (lyricData['trackName'] ?? '').toString();
-      final lyricArtist = (lyricData['artistName'] ?? '').toString();
-      if (normaliseMatch(lyricTitle) != normaliseMatch(track.title) ||
-          normaliseMatch(lyricArtist) != normaliseMatch(track.artist)) {
-        throw Exception('A letra não corresponde exatamente à música reproduzida.');
-      }
+      // LRCLIB has already been queried with the exact Deezer artist/title.
+      // Avoid rejecting valid synchronized lyrics because YouTube metadata
+      // or a particular edit's duration could not be resolved.
       final lyricDuration = (lyricData['duration'] as num?)?.toDouble();
-      if (lyricDuration == null ||
-          (lyricDuration - videoDurationSeconds).abs() > 3) {
-        throw Exception('A sincronização desta versão não é suficientemente fiável.');
+      if (lyricDuration != null && videoDurationSeconds > 0 &&
+          (lyricDuration - videoDurationSeconds).abs() > 12) {
+        throw Exception('A duração desta versão é demasiado diferente.');
       }
 
       final lrc = (lyricData['syncedLyrics'] ?? '').toString().trim();
@@ -2469,7 +2444,10 @@ class _HomeScreenState extends State<HomeScreen>
       }
     }
 
-    final resultSets = await Future.wait(queries.map(search));
+    final resultSets = <List<Map<String, dynamic>>>[];
+    for (final query in queries) {
+      resultSets.add(await search(query));
+    }
     final ranked = <String, MapEntry<int, int>>{};
     var order = 0;
     for (final results in resultSets) {
@@ -2483,15 +2461,26 @@ class _HomeScreenState extends State<HomeScreen>
         }
         // Não rejeitar resultados por duração desconhecida ou por serem
         // ligeiramente mais longos: o extractor pode obter áudio na mesma.
-        final titleMatches = candidateTitle.contains(title) ||
-            title.contains(candidateTitle);
-        final artistInTitle = candidateTitle.contains(artist);
-        final artistInUploader = uploader.contains(artist);
-        if (!titleMatches || (!artistInTitle && !artistInUploader)) {
+        final wantedWords = title.toLowerCase().split(RegExp(r'\s+'))
+            .where((word) => word.length > 1).toSet();
+        final foundWords = candidateTitle.toLowerCase().split(RegExp(r'\s+'))
+            .where((word) => word.length > 1).toSet();
+        final titleRatio = wantedWords.isEmpty ? 0.0
+            : wantedWords.intersection(foundWords).length / wantedWords.length;
+        final artistWords = artist.toLowerCase().split(RegExp(r'\s+'))
+            .where((word) => word.length > 1).toList();
+        final artistMatches = artistWords.where((word) =>
+            candidateTitle.toLowerCase().contains(word) ||
+            uploader.toLowerCase().contains(word)).length;
+        if (titleRatio < 0.60 || artistMatches == 0) {
           order++;
           continue;
         }
-        var score = candidateTitle == title ? 85 : 65;
+        final artistInTitle = artistWords.isNotEmpty &&
+            artistWords.every((word) => candidateTitle.toLowerCase().contains(word));
+        final artistInUploader = artistWords.isNotEmpty &&
+            artistWords.every((word) => uploader.toLowerCase().contains(word));
+        var score = (titleRatio * 70).round();
         if (artistInTitle) score += 22;
         if (artistInUploader) score += 35;
         if (RegExp(r'official music video|official video|music video|video oficial',
@@ -5188,7 +5177,7 @@ class _HomeScreenState extends State<HomeScreen>
                         fontSize: 12.5)),
               ),
 
-              if (ready) ...[
+              if (_cur != null) ...[
                 _CardBtn(
                   radius: 18,
                   active: _lyricsEnabled,
@@ -5399,7 +5388,7 @@ class _HomeScreenState extends State<HomeScreen>
                         fontSize: 13.5,
                         fontWeight: FontWeight.w700)),
               ),
-              if (ready && _currentAudioStream != null) ...[
+              if (_cur != null) ...[
                 _CardBtn(
                   radius: 18,
                   active: _musicVideoMode,
@@ -5597,27 +5586,19 @@ class _HomeScreenState extends State<HomeScreen>
       child: Scaffold(
       bottomNavigationBar: tv
           ? null
-          : BottomNavigationBar(
-              type: BottomNavigationBarType.fixed,
-              iconSize: 18,
-              selectedFontSize: 9,
-              unselectedFontSize: 8,
-              elevation: 0,
-              currentIndex: _tab,
-              onTap: _selectTab,
-              backgroundColor: kAmoledBlack,
-              selectedItemColor: kBluePrimary,
-              unselectedItemColor: Colors.white54,
-              items: const [
-                BottomNavigationBarItem(
-                    icon: Icon(Icons.home_rounded), label: 'Início'),
-                BottomNavigationBarItem(
-                    icon: Icon(Icons.search_rounded), label: 'Pesquisa'),
-                BottomNavigationBarItem(
-                    icon: Icon(Icons.favorite_rounded), label: 'Favoritos'),
-                BottomNavigationBarItem(
-                    icon: Icon(Icons.live_tv_rounded), label: 'TV'),
-              ],
+          : SafeArea(
+              top: false,
+              child: SizedBox(
+                height: 54,
+                child: Row(
+                  children: [
+                    _mobileNavItem(Icons.home_rounded, 'Início', 0),
+                    _mobileNavItem(Icons.search_rounded, 'Pesquisa', 1),
+                    _mobileNavItem(Icons.favorite_rounded, 'Favoritos', 2),
+                    _mobileNavItem(Icons.live_tv_rounded, 'TV', 3),
+                  ],
+                ),
+              ),
             ),
       body: _AmoledBlueBg(
         colors: pal,
@@ -5687,7 +5668,7 @@ class _HomeScreenState extends State<HomeScreen>
                                                     style: TextStyle(
                                                         color: _tab == e.key
                                                             ? Colors.white
-                                                            : Colors.white54,
+                                                            : Colors.white.withOpacity(0.72),
                                                         fontSize: 12,
                                                         fontWeight:
                                                             _tab == e.key
@@ -6074,7 +6055,7 @@ Future<void> activateForTab() async {
       return;
     }
     final preferred = _preferredChannelIndex();
-    await _playChannel(preferred, fullscreen: false, fallback: true);
+    await _playChannel(preferred, fullscreen: false, fallback: false);
   }
   Widget buildSharedMiniPlayer(bool tv) {
     if (_selected < 0 || _selected >= _channels.length) return const SizedBox.shrink();
@@ -6506,9 +6487,11 @@ Future<void> activateForTab() async {
       for (final channel in channels) {
         deduplicated.putIfAbsent(_normaliseTvName(channel.name), () => channel);
       }
+      const testChannels = {'cnnportugal', 'tvi', 'vmais', 'tvificcao', 'tvireality'};
       channels
         ..clear()
-        ..addAll(deduplicated.values);
+        ..addAll(deduplicated.values.where((channel) =>
+          testChannels.contains(_normaliseTvName(channel.name))));
       if (!mounted) return;
       setState(() {
         _channels..clear()..addAll(channels);
@@ -6900,7 +6883,9 @@ Future<void> activateForTab() async {
     }
     try {
       final officialUrl = _officialServiceUrl(channel);
-      if (officialUrl != null) {
+      final isTviChannel = const {'tvi', 'vmais', 'tvificcao', 'tvireality'}
+          .contains(_normaliseTvName(channel.name));
+      if (officialUrl != null && !isTviChannel) {
         await _tvNativeChannel.invokeMethod('stopNative').catchError((_) {});
         final controller = await _createTvWebController(officialUrl)
             .timeout(const Duration(seconds: 20));
@@ -7009,6 +6994,34 @@ Future<void> activateForTab() async {
         _tvNativeReady = false; _tvNativePlaying = false;
         _tvNativeBuffering = false; _starting = false;
       });
+      final officialUrl = _officialServiceUrl(channel);
+      final isTviChannel = const {'tvi', 'vmais', 'tvificcao', 'tvireality'}
+          .contains(_normaliseTvName(channel.name));
+      if (isTviChannel && officialUrl != null) {
+        try {
+          final controller = await _createTvWebController(officialUrl)
+              .timeout(const Duration(seconds: 20));
+          if (!mounted || _selected != index) return;
+          _webChannelController = controller;
+          _webChannelMode = true;
+          await Future<void>.delayed(const Duration(milliseconds: 700));
+          await _webVideoCommand('open', target: controller);
+          await _webVideoCommand('play', target: controller);
+          if (!mounted || _selected != index) return;
+          setState(() {
+            _tvNativeReady = true;
+            _tvNativePlaying = true;
+            _tvNativeBuffering = false;
+            _starting = false;
+            _controls = true;
+            _message = 'A usar o Web Player oficial da TVI.';
+          });
+          widget.onStateChanged?.call();
+          return;
+        } catch (_) {
+          if (!mounted || _selected != index) return;
+        }
+      }
       if (fallback && index + 1 < _channels.length) {
         await _playChannel(index + 1, fullscreen: fullscreen, fallback: true);
       } else {
@@ -7131,6 +7144,32 @@ Future<void> activateForTab() async {
     });
   }
   Future<void> _changeChannel(int delta) async { if (_channels.isNotEmpty) await _playChannel((_selected + delta + _channels.length) % _channels.length); }
+
+  Widget _mobileNavItem(IconData icon, String label, int index) {
+    final selected = _tab == index;
+    return Expanded(
+      child: InkWell(
+        onTap: () => _selectTab(index),
+        child: SizedBox(
+          height: 54,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 19,
+                color: selected ? kBluePrimary : Colors.white54),
+              const SizedBox(height: 2),
+              Text(label, maxLines: 1,
+                style: TextStyle(
+                  color: selected ? Colors.white : Colors.white54,
+                  fontSize: 9,
+                  fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
+                )),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -7442,7 +7481,7 @@ Future<void> activateForTab() async {
                 ),
                 child: Stack(fit: StackFit.expand, children: [
                   if (_webChannelMode && _webChannelController != null && !_fullScreen)
-                    Offstage(offstage: true, child: SizedBox.expand(child: WebViewWidget(controller: _webChannelController!)))
+                    SizedBox.expand(child: WebViewWidget(controller: _webChannelController!))
                   else if (ready && !_fullScreen)
                     const AndroidView(viewType: 'km.exoplayer/player')
                   else
@@ -7538,7 +7577,7 @@ Future<void> activateForTab() async {
       return KeyEventResult.ignored;
     }, child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: _revealControls, child: Stack(fit: StackFit.expand, children: [
       if (_webChannelMode && _webChannelController != null)
-        Positioned.fill(child: Offstage(offstage: true, child: SizedBox.expand(child: WebViewWidget(controller: _webChannelController!))))
+        Positioned.fill(child: WebViewWidget(controller: _webChannelController!))
       else if (ready)
         const Positioned.fill(child: AndroidView(viewType: 'km.exoplayer/player'))
       else const Center(child: CircularProgressIndicator(color: kBluePrimary)),
