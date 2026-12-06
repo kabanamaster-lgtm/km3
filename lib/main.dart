@@ -3403,7 +3403,10 @@ class _HomeScreenState extends State<HomeScreen>
     // Na Android TV, todos os controlos ficam na barra fixa por baixo do
     // vídeo. Não mostramos uma segunda camada por cima da imagem nem
     // obrigamos o utilizador a abrir o ecrã completo.
-    if (_isTvDevice && !fullscreen) return const SizedBox.shrink();
+    final overlaySize = MediaQuery.sizeOf(overlayContext);
+    final wideScreen = _isTvDevice ||
+        (overlaySize.width >= 700 && overlaySize.width > overlaySize.height);
+    if (wideScreen && !fullscreen) return const SizedBox.shrink();
     final duration = _nativeDurationMs > 0 ? _nativeDurationMs : 1.0;
     final position = (_dragging ? _dragMs : _nativePositionMs)
         .clamp(0.0, duration);
@@ -3614,7 +3617,9 @@ class _HomeScreenState extends State<HomeScreen>
   Future<void> _openMusicVideoFullscreen() async {
     // O leitor musical da Android TV permanece sempre integrado no ecrã
     // dividido; o modo de ecrã completo fica reservado ao telemóvel.
-    if (!mounted || _isTvDevice || !_musicVideoMode || _musicVideoFullscreen) return;
+    final size = MediaQuery.sizeOf(context);
+    final wideScreen = _isTvDevice || (size.width >= 700 && size.width > size.height);
+    if (!mounted || wideScreen || !_musicVideoMode || _musicVideoFullscreen) return;
     final mobile = !_isTvDevice;
     final tv = _isTvDevice;
     setState(() {
@@ -5509,6 +5514,102 @@ class _HomeScreenState extends State<HomeScreen>
       ),
     );
 
+    // Controlos compactos exclusivos dos ecrãs largos: ficam sempre
+    // visíveis abaixo do vídeo/capa, sem sobrepor a imagem.
+    final wideTransportPanel = Padding(
+      padding: const EdgeInsets.fromLTRB(8, 8, 8, 6),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w800)),
+                    Text(t.artist, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white60, fontSize: 11)),
+                  ],
+                ),
+              ),
+              IconButton(
+                tooltip: 'Anterior',
+                onPressed: _qIdx > 0 ? () => _playAt(_queue, _qIdx - 1) : null,
+                icon: const Icon(Icons.skip_previous_rounded, color: Colors.white, size: 28),
+              ),
+              IconButton(
+                focusNode: _playerControlsFocusNode,
+                tooltip: playing ? 'Pausa' : 'Reproduzir',
+                onPressed: () async {
+                  await _musicPauseOrResume();
+                  if (mounted) setState(() {});
+                },
+                icon: Icon(playing ? Icons.pause_circle_filled_rounded : Icons.play_circle_filled_rounded,
+                  color: Colors.white, size: 38),
+              ),
+              IconButton(
+                tooltip: 'Seguinte',
+                onPressed: _qIdx < _queue.length - 1 ? () => _playAt(_queue, _qIdx + 1) : null,
+                icon: const Icon(Icons.skip_next_rounded, color: Colors.white, size: 28),
+              ),
+            ],
+          ),
+          SliderTheme(
+            data: SliderTheme.of(ctx).copyWith(
+              trackHeight: 2,
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 4),
+              overlayShape: SliderComponentShape.noOverlay,
+              activeTrackColor: Colors.white,
+              inactiveTrackColor: Colors.white24,
+              thumbColor: Colors.white,
+            ),
+            child: Slider(
+              min: 0,
+              max: maxMs > 0 ? maxMs : 1,
+              value: posMs.clamp(0.0, maxMs > 0 ? maxMs : 1),
+              onChangeStart: (value) => setState(() { _dragging = true; _dragMs = value; }),
+              onChanged: (value) => setState(() { _dragging = true; _dragMs = value; }),
+              onChangeEnd: (value) async {
+                if (ready) {
+                  try { await _newPipeChannel.invokeMethod('seekNative', {'positionMs': value.round()}); } catch (_) {}
+                }
+                if (mounted) setState(() { _dragging = false; _dragMs = value; });
+              },
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+              Text(_formatPlayerTime(posMs), style: const TextStyle(color: Colors.white54, fontSize: 9)),
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                _CardBtn(radius: 16, active: _musicVideoMode, onTap: _toggleMusicVideo,
+                  child: Padding(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(_musicVideoMode ? Icons.music_note_rounded : Icons.play_circle_outline_rounded,
+                        color: Colors.white70, size: 14),
+                      const SizedBox(width: 4),
+                      Text(_musicVideoMode ? 'Áudio' : 'Vídeo',
+                        style: const TextStyle(color: Colors.white70, fontSize: 10)),
+                    ]))),
+                const SizedBox(width: 6),
+                _CardBtn(radius: 16, active: _queueShuffled, onTap: _shuffleRelatedTracks,
+                  child: const Padding(padding: EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(Icons.shuffle_rounded, color: Colors.white70, size: 14),
+                      SizedBox(width: 4),
+                      Text('Misturar', style: TextStyle(color: Colors.white70, fontSize: 10)),
+                    ]))),
+              ]),
+              Text(_formatPlayerTime(durMs.toDouble()), style: const TextStyle(color: Colors.white54, fontSize: 9)),
+            ]),
+          ),
+        ],
+      ),
+    );
+
     final relatedQueueIndices = <int>[
       if (_qIdx >= 0 && _qIdx < _queue.length) _qIdx,
       for (var i = 0; i < _queue.length; i++)
@@ -5654,7 +5755,7 @@ class _HomeScreenState extends State<HomeScreen>
                 ),
               ),
             ),
-            mobileTransportPanel,
+            wideTransportPanel,
           ],
         ),
       );
@@ -5719,7 +5820,7 @@ class _HomeScreenState extends State<HomeScreen>
     final col = _activeCollection;
 
     return Padding(
-      padding: EdgeInsets.fromLTRB(tv ? 22 : 14, 0, tv ? 22 : 14, tv ? 14 : 8),
+      padding: EdgeInsets.fromLTRB(wideLayout ? 30 : 14, 0, wideLayout ? 30 : 14, wideLayout ? 14 : 8),
       child: Column(
         children: [
           Row(
@@ -5753,7 +5854,7 @@ class _HomeScreenState extends State<HomeScreen>
 
             ],
           ),
-          SizedBox(height: tv ? 5 : 2),
+          SizedBox(height: wideLayout ? 5 : 2),
           Expanded(
             child: FocusTraversalGroup(
               policy: ReadingOrderTraversalPolicy(),
@@ -7098,6 +7199,7 @@ Future<void> activateForTab() async {
   @override
   Widget build(BuildContext context) {
     final tv = widget.isTvDevice;
+    final wide = tv || widget.wideLayout;
     return WillPopScope(
       onWillPop: _fullScreen ? _onBack : (widget.embedded ? () async => true : _onBack),
       child: Scaffold(
@@ -7105,7 +7207,7 @@ Future<void> activateForTab() async {
         body: FocusTraversalGroup(
           policy: ReadingOrderTraversalPolicy(),
           child: SafeArea(
-            child: (_fullScreen && !widget.embedded) ? _playerView(tv) : _channelMenu(tv),
+            child: (_fullScreen && !widget.embedded) ? _playerView(tv) : _channelMenu(wide),
           ),
         ),
       ),
@@ -7433,7 +7535,7 @@ Future<void> activateForTab() async {
                     )
                   else
                     const Center(child: Icon(Icons.live_tv_rounded, color: Colors.white54, size: 42)),
-                  if (tv)
+                  if (widget.isTvDevice)
                     Positioned(
                       top: 8,
                       right: 8,
