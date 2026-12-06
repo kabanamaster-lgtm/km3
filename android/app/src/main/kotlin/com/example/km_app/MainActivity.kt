@@ -16,6 +16,11 @@ class MainActivity : FlutterActivity() {
             "km.newpipe/extractor"
         ).setMethodCallHandler { call, result ->
             when (call.method) {
+                "extractInnerTubeAudio" -> {
+                    val id = call.argument<String>("videoId")?.trim().orEmpty()
+                    if (id.isEmpty()) result.error("INVALID_VIDEO_ID", "Missing YouTube video ID", null)
+                    else InnerTubeXExtractorBridge.extractAudio(id, result)
+                }
                 "searchYouTube" -> {
                     val query = call.argument<String>("query")?.trim().orEmpty()
                     if (query.isEmpty()) {
