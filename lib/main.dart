@@ -6261,23 +6261,34 @@ class _TvPill extends StatelessWidget {
   final VoidCallback onTap;
   const _TvPill({required this.label, required this.icon, required this.active, required this.onTap});
   @override
-  Widget build(BuildContext context) => InkWell(
-    onTap: onTap,
-    borderRadius: BorderRadius.circular(30),
-    child: AnimatedContainer(
-      duration: const Duration(milliseconds: 160),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-      decoration: BoxDecoration(
-        color: active ? kBluePrimary.withOpacity(0.18) : Colors.white.withOpacity(0.045),
+  Widget build(BuildContext context) => Focus(
+    canRequestFocus: false,
+    child: Builder(builder: (context) {
+      final focused = Focus.of(context).hasFocus;
+      return InkWell(
+        onTap: onTap,
         borderRadius: BorderRadius.circular(30),
-        border: Border.all(color: active ? kBluePrimary.withOpacity(0.55) : Colors.white.withOpacity(0.08)),
-      ),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Icon(icon, size: 16, color: active ? kBluePrimary : Colors.white60),
-        const SizedBox(width: 7),
-        Text(label, style: TextStyle(color: active ? Colors.white : Colors.white60, fontSize: 11, fontWeight: FontWeight.w800)),
-      ]),
-    ),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          decoration: BoxDecoration(
+            color: active ? kBluePrimary.withOpacity(0.18) : Colors.white.withOpacity(0.045),
+            borderRadius: BorderRadius.circular(30),
+            border: Border.all(
+              color: focused ? kBlueSoft
+                  : active ? kBluePrimary.withOpacity(0.55)
+                  : Colors.white.withOpacity(0.08),
+              width: focused ? 2 : 1,
+            ),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(icon, size: 16, color: active ? kBluePrimary : Colors.white60),
+            const SizedBox(width: 7),
+            Text(label, style: TextStyle(color: active ? Colors.white : Colors.white60, fontSize: 11, fontWeight: FontWeight.w800)),
+          ]),
+        ),
+      );
+    }),
   );
 }
 
