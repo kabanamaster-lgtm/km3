@@ -48,6 +48,31 @@ elif root_gradle:
 else:
     raise SystemExit("Could not locate a dependency repository block")
 
+# InnerTubeX v0.13.2 is published with Kotlin 2.4.21. Match the
+# compiler/toolchain used by its upstream Android build before compiling it.
+if settings:
+    settings_text = re.sub(
+        r'(id\\(["\\']org\\.jetbrains\\.kotlin\\.android["\\']\\)\\s+version\\s+["\\'])[^"\\']+',
+        r'\\g<1>2.4.21',
+        settings_text,
+    )
+    settings_text = re.sub(
+        r'(id\\(["\\']com\\.android\\.application["\\']\\)\\s+version\\s+["\\'])[^"\\']+',
+        r'\\g<1>9.5.3',
+        settings_text,
+    )
+    settings.write_text(settings_text)
+
+wrapper = root / "gradle" / "wrapper" / "gradle-wrapper.properties"
+if wrapper.exists():
+    wrapper_text = wrapper.read_text()
+    wrapper_text = re.sub(
+        r'gradle-[0-9.]+-(?:bin|all)\\.zip',
+        'gradle-9.4.1-bin.zip',
+        wrapper_text,
+    )
+    wrapper.write_text(wrapper_text)
+
 text = app_gradle.read_text()
 dependency = (
     'implementation("com.github.teamnewpipe:NewPipeExtractor:v0.27.1")'
