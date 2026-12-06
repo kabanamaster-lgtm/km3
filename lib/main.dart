@@ -3249,17 +3249,13 @@ class _HomeScreenState extends State<HomeScreen>
   Future<void> _recoverNativeBuffer(KMTrack track, int seq, int resumeAtMs) async {
     final videoId = (track.youtubeVideoId ?? '').trim();
     final safeResumeAtMs = math.max(resumeAtMs, _nativeLastGoodPositionMs.round()).toInt();
-    if (videoId.length != 11) {
-      _nativeBufferRecoveryRunning = false;
-      return;
-    }
     try {
       // Os URLs assinados podem expirar durante a reprodução. Forçar nova
       // extração e retomar perto da posição anterior, sem trocar de faixa.
       if (!mounted || seq != _playSeq) return;
 
       var recovered = false;
-      if (_musicVideoMode) {
+      if (_musicVideoMode && videoId.length == 11) {
         _musicVideoStreamCache.remove(videoId);
         _musicVideoStreamCacheAt.remove(videoId);
         final streams = await _resolveMusicVideoStreams(videoId, forceRefresh: true);
@@ -3287,7 +3283,7 @@ class _HomeScreenState extends State<HomeScreen>
         }
       }
 
-      if (!recovered && mounted && seq == _playSeq) {
+      if (!recovered && videoId.length == 11 && mounted && seq == _playSeq) {
         // Invalidar o áudio antigo antes de pedir um URL novo ao extractor.
         _nativeAudioCache.remove(videoId);
         _streamCache.remove(videoId);
@@ -3308,8 +3304,13 @@ class _HomeScreenState extends State<HomeScreen>
         // da mesma música em vez de deixar o leitor permanentemente parado.
         final queryKey = '${track.title.toLowerCase().trim()}__${track.artist.toLowerCase().trim()}';
         _idCache.remove(queryKey);
-        final alternatives = await _findMatchingVideoIds(track, broadSearch: true)
-            .timeout(const Duration(seconds: 12), onTimeout: () => <String>[]);
+        _audioIdCache.remove(queryKey);
+        var alternatives = await _findMatchingAudioIds(track)
+            .timeout(const Duration(seconds: 14), onTimeout: () => <String>[]);
+        if (alternatives.isEmpty) {
+          alternatives = await _findMatchingVideoIds(track, broadSearch: true)
+              .timeout(const Duration(seconds: 12), onTimeout: () => <String>[]);
+        }
         for (final alternativeId in alternatives.take(5)) {
           if (!mounted || seq != _playSeq || alternativeId == videoId) continue;
           _nativeAudioCache.remove(alternativeId);
@@ -3318,6 +3319,7 @@ class _HomeScreenState extends State<HomeScreen>
               preservePlaybackOnFailure: true)) {
             track.youtubeVideoId = alternativeId;
             _idCache[queryKey] = alternativeId;
+            _audioIdCache[queryKey] = <String>[alternativeId];
             recovered = true;
             if (mounted && seq == _playSeq) {
               setState(() {
