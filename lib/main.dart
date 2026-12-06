@@ -5437,7 +5437,11 @@ class _HomeScreenState extends State<HomeScreen>
             Expanded(
               flex: 7,
               child: Center(
-                child: AspectRatio(aspectRatio: 1, child: playerCard),
+                child: AnimatedSize(
+                  duration: const Duration(milliseconds: 360),
+                  curve: Curves.easeInOutCubic,
+                  child: AspectRatio(aspectRatio: ar, child: playerCard),
+                ),
               ),
             ),
             mobileTransportPanel,
