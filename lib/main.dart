@@ -2972,7 +2972,7 @@ class _HomeScreenState extends State<HomeScreen>
     var audioHeaders = cached?['headers'] is Map
         ? Map<String, String>.from((cached!['headers'] as Map).map((k, v) => MapEntry(k.toString(), v.toString())))
         : <String, String>{};
-    var usedCachedUrl = audioUrl.startsWith('http');
+    var usedCachedUrl = cached?['resolver'] == 'InnerTubeX' && audioUrl.startsWith('http');
     var newPipeSource = false;
 
     Future<bool> tryAudioUrl(String url, String mimeType, [Map<String, String> headers = const {}]) async {
@@ -3447,10 +3447,10 @@ class _HomeScreenState extends State<HomeScreen>
         unawaited(() async {
           try {
             final audio = await _newPipeChannel.invokeMapMethod<String, dynamic>(
-              'extractYouTubeAudio', {'videoId': videoId},
-            ).timeout(const Duration(seconds: 15));
+              'extractInnerTubeAudio', {'videoId': videoId},
+            ).timeout(const Duration(seconds: 18));
             if (audio != null && (audio['audioUrl'] ?? '').toString().startsWith('http')) {
-              _nativeAudioCache[videoId!] = Map<String, dynamic>.from(audio);
+              _nativeAudioCache[videoId!] = {...Map<String, dynamic>.from(audio), 'resolver': 'InnerTubeX'};
             }
           } catch (_) {}
         }());
