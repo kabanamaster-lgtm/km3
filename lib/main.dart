@@ -2098,40 +2098,19 @@ class _HomeScreenState extends State<HomeScreen>
 
   Future<void> _syncPlaybackForTab(int idx, int previousTab) async {
     if (idx == 3) {
-      if (mounted) setState(() => _lastMiniPlayer = 'tv');
-      await _pauseMusicForTv();
+      // A navegação não troca a fonte de áudio. Se a música estiver ativa,
+      // mantém-na a tocar; a TV só assume quando se escolhe um canal.
+      if (_cur != null && _nativeReady && _nativePlaying) return;
       await _tvScreenKey.currentState?.activateForTab();
       return;
     }
     if (previousTab == 3) {
-      if (_cur != null && mounted) setState(() => _lastMiniPlayer = 'music');
-      await _tvScreenKey.currentState?.deactivateForTab();
-      if (_musicSessionBeforeTv && _cur != null) {
-        if (mounted) setState(() => _miniPlayerControlsVisible = true);
-        _scheduleMiniPlayerControlsHide();
-        final track = _cur!;
-        final seq = _playSeq;
-        final wasPlaying = _musicWasPlayingBeforeTv;
-        final restoreVideo = _musicVideoBeforeTv;
-        _musicSessionBeforeTv = false;
-        _musicWasPlayingBeforeTv = false;
-        if ((track.youtubeVideoId ?? '').isNotEmpty) {
-          _musicVideoMode = false;
-          final restored = await _startAudioOnly(track.youtubeVideoId!, seq,
-              startPositionMs: _musicPositionBeforeTvMs,
-              playWhenReady: wasPlaying);
-          if (restored && mounted && seq == _playSeq) {
-            // Ao regressar da aba TV, a música é sempre retomada em áudio.
-            // O vídeo só volta a ser ativado por ação explícita no botão Vídeo.
-            if (restoreVideo) {
-              await _toggleMusicVideo();
-            }
-            if (!wasPlaying) {
-              await _newPipeChannel.invokeMethod('pauseNative').catchError((_) {});
-              setState(() => _nativePlaying = false);
-            }
-          }
-        }
+      // A emissão TV permanece ativa em segundo plano e passa para o mini
+      // player. Só _playAt, ao iniciar outra música, a interrompe.
+      if (_tvScreenKey.currentState?.hasPlayer == true) {
+        if (mounted) setState(() => _lastMiniPlayer = 'tv');
+      } else if (_cur != null) {
+        if (mounted) setState(() => _lastMiniPlayer = 'music');
       }
     }
   }
@@ -2140,8 +2119,7 @@ class _HomeScreenState extends State<HomeScreen>
     if (idx < 0 || idx > 3) return;
     final previousTab = _tab;
     setState(() {
-      if (idx == 3) _lastMiniPlayer = 'tv';
-      else if (previousTab == 3 && _cur != null) _lastMiniPlayer = 'music';
+      // O separador não altera qual leitor está ativo.
       _tab = idx;
       if (_cur != null && _nativeReady) {
         _minimized = true;
@@ -6448,7 +6426,20 @@ class _HomeScreenState extends State<HomeScreen>
                                    });
                                  },
                                 onOpenTvTab: () => _selectTab(3),
-                                 onPlaybackStarted: () { if (mounted) setState(() => _lastMiniPlayer = 'tv'); },
+                                 onPlaybackStarted: () {
+                                   if (!mounted) return;
+                                   // A TV só assume o áudio quando o utilizador
+                                   // seleciona um canal; nessa altura pausa a música.
+                                   unawaited(_newPipeChannel.invokeMethod('pauseNative').catchError((_) {}));
+                                   setState(() {
+                                     _nativePlaying = false;
+                                     _lastMiniPlayer = 'tv';
+                                     if (_cur != null) {
+                                       _minimized = true;
+                                       _miniPlayerControlsVisible = true;
+                                     }
+                                   });
+                                 },
                                  isTvDevice: tv,
                                  wideLayout: wideLayout,
                               ),
@@ -6460,7 +6451,7 @@ class _HomeScreenState extends State<HomeScreen>
                       constraints: const BoxConstraints(maxWidth: 1280),
                       child: _tvScreenKey.currentState!.buildSharedMiniPlayer(wideLayout),
                     )
-                  else if (_tab != 3 && _lastMiniPlayer == 'music' &&
+                  else if (_lastMiniPlayer == 'music' &&
                       _cur != null && _minimized)
                     ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 1280),
@@ -6585,7 +6576,7 @@ class _KMTvScreenState extends State<KMTvScreen> {
   }
 
   Future<void> deactivateForTab() async {
-    await pauseForTab();
+    // A emissão continua ativa quando se navega para outro separador.
   }
 
     int _preferredChannelIndex() {
@@ -7474,16 +7465,7 @@ Future<void> activateForTab() async {
              event.logicalKey == LogicalKeyboardKey.numpadEnter ||
              event.logicalKey == LogicalKeyboardKey.gameButtonA ||
              event.logicalKey == LogicalKeyboardKey.space)) {
-          final active = _player;
-          if (active != null && active.value.isInitialized) {
-            if (active.value.isPlaying) {
-              unawaited(active.pause());
-            } else {
-              unawaited(active.play());
-            }
-            if (mounted) setState(() {});
-            widget.onStateChanged?.call();
-          }
+          unawaited(_openChannelFullscreen());
           return KeyEventResult.handled;
         }
         return KeyEventResult.ignored;
@@ -7494,8 +7476,11 @@ Future<void> activateForTab() async {
           InkWell(
             onTap: () async {
               if (!ready) return;
-              // Um toque alterna entre pausa e retoma sem mostrar controlos
-              // nem abrir uma rota de ecrã completo em qualquer dispositivo.
+              // Na Android TV, OK no vídeo abre a emissão em ecrã inteiro.
+              if (tv) {
+                await _openChannelFullscreen();
+                return;
+              }
               if (controller!.value.isPlaying) {
                 await controller.pause();
               } else {
@@ -7508,14 +7493,11 @@ Future<void> activateForTab() async {
             child: Builder(builder: (focusContext) {
               final focused = Focus.of(focusContext).hasFocus;
               return AspectRatio(
-              // No telemóvel, o quadro é 1:1. O vídeo é ampliado e recortado
-              // proporcionalmente dentro do ClipRect: remove barras sem esticar.
-              // Na Android TV mantém-se a proporção original da transmissão.
-              aspectRatio: tv
-                  ? (ready && controller!.value.aspectRatio > 0
-                      ? controller.value.aspectRatio
-                      : 16 / 9)
-                  : 1.0,
+              // A emissão usa a proporção real do stream em todos os telefones.
+              // O formato quadrado é exclusivo das capas do leitor musical.
+              aspectRatio: ready && controller!.value.aspectRatio > 0
+                  ? controller.value.aspectRatio
+                  : 16 / 9,
               child: Container(
                 clipBehavior: Clip.antiAlias,
                 decoration: BoxDecoration(
@@ -7529,16 +7511,11 @@ Future<void> activateForTab() async {
                 child: Stack(fit: StackFit.expand, children: [
                   if (ready)
                     FittedBox(
-                      fit: tv ? BoxFit.contain : BoxFit.cover,
+                      fit: BoxFit.contain,
                       child: SizedBox(
                         width: controller!.value.size.width,
                         height: controller.value.size.height,
-                        child: tv
-                            ? VideoPlayer(controller)
-                            : Transform.scale(
-                                scale: 1.12,
-                                child: VideoPlayer(controller),
-                              ),
+                        child: VideoPlayer(controller),
                       ),
                     )
                   else
