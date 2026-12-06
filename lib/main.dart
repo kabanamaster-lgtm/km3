@@ -3016,7 +3016,7 @@ class _HomeScreenState extends State<HomeScreen>
           'playWhenReady': playWhenReady,
         }).timeout(const Duration(seconds: 12));
         if (await _waitForNativeReady(seq) && mounted && seq == _playSeq) {
-          _currentAudioStream = candidate['audioUrl']?.toString();
+          _currentAudioStream = Map<String, dynamic>.from(candidate);
           _musicVideoMode = false;
           _startNativeStatePolling();
           return true;
