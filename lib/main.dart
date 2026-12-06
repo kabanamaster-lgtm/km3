@@ -2964,7 +2964,12 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
-  Future<bool> _startAudioOnly(String videoId, int seq) async {
+  Future<bool> _startAudioOnly(
+    String videoId,
+    int seq, {
+    int startPositionMs = 0,
+    bool playWhenReady = true,
+  }) async {
     final cached = _nativeAudioCache.remove(videoId);
     var audioUrl = (cached?['audioUrl'] ?? '').toString().trim();
     var audioMimeType = (cached?['audioMimeType'] ?? '').toString();
@@ -2989,8 +2994,8 @@ class _HomeScreenState extends State<HomeScreen>
         await _newPipeChannel.invokeMethod('playAudioNative', {
           'audioUrl': url,
           'audioMimeType': mimeType,
-          'startPositionMs': 0,
-          'playWhenReady': true,
+          'startPositionMs': startPositionMs,
+          'playWhenReady': playWhenReady,
         }).timeout(const Duration(seconds: 8));
         if (!mounted || seq != _playSeq) return false;
         return await _waitForNativeReady(seq);
