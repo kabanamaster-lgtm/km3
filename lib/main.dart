@@ -5376,12 +5376,12 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Widget _splitPlayerBody(BuildContext ctx, KMTrack t, bool playing, bool ready,
-      int durMs, double maxMs, double posMs, {required bool horizontal}) {
+      int durMs, double maxMs, double posMs, {required bool horizontal, required bool isTv}) {
     final ar = _mediaAspectRatio(t, ready, tv: horizontal);
     final lyricStart = _syncedLyrics.isEmpty ? 0
         : _activeLyricIndex.clamp(0, _syncedLyrics.length - 1).toInt();
     final lyricOffset = (lyricStart - 1).clamp(0, _syncedLyrics.length).toInt();
-    final visibleLyrics = _syncedLyrics.skip(lyricOffset).take(5).toList();
+    final visibleLyrics = _syncedLyrics.skip(lyricOffset).take(isTv ? 3 : 5).toList();
     final activeLyricVisibleIndex = lyricStart - lyricOffset;
     final lyricPalette = _coverPalette ??
         _bluePalette('${t.coverUrl}__${t.title}__${t.artist}');
@@ -5395,8 +5395,8 @@ class _HomeScreenState extends State<HomeScreen>
         canRequestFocus: true,
         child: Padding(
           padding: EdgeInsets.symmetric(
-            horizontal: horizontal ? 42 : 22,
-            vertical: horizontal ? 28 : 20,
+            horizontal: isTv ? 28 : (horizontal ? 42 : 22),
+            vertical: isTv ? 10 : (horizontal ? 28 : 20),
           ),
           child: _lyricsLoading
             ? const CircularProgressIndicator(color: kBlueSoft)
@@ -5421,15 +5421,18 @@ class _HomeScreenState extends State<HomeScreen>
                               : Colors.white.withOpacity(
                                   i == activeLyricVisibleIndex - 1 ||
                                   i == activeLyricVisibleIndex + 1 ? 0.62 : 0.34),
-                            fontSize: horizontal
-                              ? (i == activeLyricVisibleIndex ? 27 : 17)
-                              : (i == activeLyricVisibleIndex ? 21 : 13),
+                            fontSize: isTv
+                              ? (i == activeLyricVisibleIndex ? 29 : 21)
+                              : (horizontal
+                                  ? (i == activeLyricVisibleIndex ? 27 : 17)
+                                  : (i == activeLyricVisibleIndex ? 21 : 13)),
                             fontWeight: i == activeLyricVisibleIndex
                               ? FontWeight.w900 : FontWeight.w500,
-                            height: 1.4,
+                            height: isTv ? 1.22 : 1.4,
                           ),
                           child: Text(visibleLyrics[i].text,
-                            maxLines: 2, overflow: TextOverflow.ellipsis),
+                            maxLines: isTv ? 3 : 2,
+                            overflow: isTv ? TextOverflow.visible : TextOverflow.ellipsis),
                         ),
                       ),
                   ],
@@ -5502,6 +5505,7 @@ class _HomeScreenState extends State<HomeScreen>
 
 
     final playerCard = ClipRRect(
+      clipBehavior: isTv && _lyricsEnabled ? Clip.none : Clip.antiAlias,
       borderRadius: BorderRadius.circular(_lyricsEnabled ? 0 : 18),
       child: LayoutBuilder(
         builder: (context, constraints) => Focus(
@@ -6054,16 +6058,18 @@ class _HomeScreenState extends State<HomeScreen>
           children: [
             Expanded(
               flex: 8,
-              child: Center(
-                child: AnimatedSize(
-                  duration: const Duration(milliseconds: 360),
-                  curve: Curves.easeInOutCubic,
-                  child: Transform.translate(
-                    offset: const Offset(0, -6),
-                    child: AspectRatio(aspectRatio: ar, child: playerCard),
-                  ),
-                ),
-              ),
+              child: isTv && _lyricsEnabled
+                  ? playerCard
+                  : Center(
+                      child: AnimatedSize(
+                        duration: const Duration(milliseconds: 360),
+                        curve: Curves.easeInOutCubic,
+                        child: Transform.translate(
+                          offset: const Offset(0, -6),
+                          child: AspectRatio(aspectRatio: ar, child: playerCard),
+                        ),
+                      ),
+                    ),
             ),
             wideTransportPanel,
           ],
@@ -6170,7 +6176,7 @@ class _HomeScreenState extends State<HomeScreen>
               policy: ReadingOrderTraversalPolicy(),
               child: _splitPlayerBody(
                   ctx, t, playing, ready, durMs, maxMs, posMs,
-                  horizontal: wideLayout),
+                  horizontal: wideLayout, isTv: tv),
             ),
           ),
         ],
