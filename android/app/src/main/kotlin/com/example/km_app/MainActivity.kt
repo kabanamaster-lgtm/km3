@@ -51,6 +51,11 @@ class MainActivity : FlutterActivity() {
                 "nativeState" -> result.success(KMNativePlayer.state())
                 "pauseNative" -> { KMNativePlayer.pause(); result.success(true) }
                 "resumeNative" -> { KMNativePlayer.resume(); result.success(true) }
+                "setVolumeNative" -> {
+                    val volume = call.argument<Number>("volume")?.toFloat() ?: 1f
+                    KMNativePlayer.setVolume(volume)
+                    result.success(true)
+                }
                 "seekNative" -> { KMNativePlayer.seek(call.argument<Number>("positionMs")?.toLong() ?: 0L); result.success(true) }
                 "stopNative" -> { KMNativePlayer.stop(); result.success(true) }
                 else -> result.notImplemented()
