@@ -3679,41 +3679,77 @@ class _HomeScreenState extends State<HomeScreen>
     }());
   }
 
-  void _shuffleRelatedTracks() {
-    if (_queue.length < 3 || _qIdx < 0 || _qIdx >= _queue.length - 1) return;
+  Future<void> _shuffleRelatedTracks() async {
+    if (_cur == null || _qIdx < 0 || _qIdx >= _queue.length) return;
 
     if (_queueShuffled && _originalQueue != null) {
-      final restored = _originalQueue!;
+      final restored = List<KMTrack>.from(_originalQueue!);
       final restoredIndex = restored.indexWhere((t) => t.favKey == _cur?.favKey);
+      if (restoredIndex < 0) return;
       setState(() {
         _queue = restored;
-        _qIdx = restoredIndex >= 0 ? restoredIndex : _qIdx;
+        _qIdx = restoredIndex;
         _queueShuffled = false;
         _originalQueue = null;
       });
       _prefetchNext(_queue, _qIdx);
+      _scrollRelatedToCurrent();
       return;
     }
 
-    final original = List<KMTrack>.from(_queue);
-    final shuffled = List<KMTrack>.from(_queue);
-    final firstUpcoming = _qIdx + 1;
-    final random = math.Random();
-
-    // Mantém as faixas já ouvidas e a atual; mistura apenas as seguintes.
-    for (var i = shuffled.length - 1; i > firstUpcoming; i--) {
-      final j = firstUpcoming + random.nextInt(i - firstUpcoming + 1);
-      final item = shuffled[i];
-      shuffled[i] = shuffled[j];
-      shuffled[j] = item;
+    // Se ainda não há recomendações suficientes, tenta carregá-las antes
+    // de misturar. A música atual nunca é substituída nem reiniciada.
+    if (_queue.length < 3 && !_relatedQueuePrepared && !_relatedQueuePreparing) {
+      await _continueWithRelated(_cur!, _playSeq, startPlayback: false);
+      if (!mounted || _cur == null || _qIdx < 0 || _qIdx >= _queue.length) return;
     }
 
+    final current = _cur!;
+    final original = List<KMTrack>.from(_queue);
+    final remaining = <KMTrack>[
+      for (var i = 0; i < _queue.length; i++)
+        if (i != _qIdx) _queue[i],
+    ];
+    if (remaining.length < 2) {
+      // Mesmo com apenas uma recomendação, fixa a faixa atual no topo e
+      // ativa o estado do botão; quando chegarem mais faixas serão misturadas.
+      setState(() {
+        _originalQueue = original;
+        _queue = [current, ...remaining];
+        _qIdx = 0;
+        _queueShuffled = true;
+      });
+      _scrollRelatedToCurrent();
+      return;
+    }
+
+    final random = math.Random();
+    for (var i = remaining.length - 1; i > 0; i--) {
+      final j = random.nextInt(i + 1);
+      final item = remaining[i];
+      remaining[i] = remaining[j];
+      remaining[j] = item;
+    }
     setState(() {
       _originalQueue = original;
-      _queue = shuffled;
+      _queue = [current, ...remaining];
+      _qIdx = 0;
       _queueShuffled = true;
     });
     _prefetchNext(_queue, _qIdx);
+    _scrollRelatedToCurrent();
+  }
+
+  void _scrollRelatedToCurrent() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _relatedTracksScroll.hasClients) {
+        _relatedTracksScroll.animateTo(
+          0,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+        );
+      }
+    });
   }
 
   Future<void> _playAt(List<KMTrack> list, int idx,
@@ -3774,8 +3810,7 @@ class _HomeScreenState extends State<HomeScreen>
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_relatedTracksScroll.hasClients) return;
-      final target = (idx * 62.0).clamp(0.0, _relatedTracksScroll.position.maxScrollExtent);
-      _relatedTracksScroll.animateTo(target, duration: const Duration(milliseconds: 260), curve: Curves.easeOutCubic);
+      _relatedTracksScroll.animateTo(0, duration: const Duration(milliseconds: 260), curve: Curves.easeOutCubic);
     });
 
     try {
@@ -5375,6 +5410,12 @@ class _HomeScreenState extends State<HomeScreen>
       ),
     );
 
+    final relatedQueueIndices = <int>[
+      if (_qIdx >= 0 && _qIdx < _queue.length) _qIdx,
+      for (var i = 0; i < _queue.length; i++)
+        if (i != _qIdx) i,
+    ];
+
     final relatedCard = Container(
       padding: const EdgeInsets.all(9),
       decoration: BoxDecoration(
@@ -5411,22 +5452,27 @@ class _HomeScreenState extends State<HomeScreen>
               cacheExtent: 62 * 8,
               controller: _relatedTracksScroll,
               itemExtent: 62,
-              itemCount: _queue.length,
+              itemCount: relatedQueueIndices.length,
               itemBuilder: (_, i) {
-                final item = _queue[i];
-                final act = i == _qIdx;
+                final queueIndex = relatedQueueIndices[i];
+                final item = _queue[queueIndex];
+                final act = queueIndex == _qIdx;
                 return Padding(
                   padding: const EdgeInsets.symmetric(vertical: 4),
                   child: _CardBtn(
                     radius: 12,
                     active: act,
-                    onTap: () => _playAt(_queue, i),
+                    onTap: () => _playAt(_queue, queueIndex),
                     child: Container(
                       padding: const EdgeInsets.symmetric(
                           horizontal: 10, vertical: 8),
                       decoration: BoxDecoration(
-                        color: act ? kBlueDeep.withOpacity(0.30) : Colors.black.withOpacity(0.20),
+                        color: act ? kBlueDeep.withOpacity(0.58) : Colors.black.withOpacity(0.20),
                         borderRadius: BorderRadius.circular(11),
+                        border: Border.all(
+                          color: act ? kBlueSoft.withOpacity(0.62) : Colors.white.withOpacity(0.035),
+                          width: act ? 1.1 : 0.6,
+                        ),
                       ),
                       child: Row(
                         children: [
@@ -5457,11 +5503,15 @@ class _HomeScreenState extends State<HomeScreen>
                                         color: act ? kBlueSoft : Colors.white,
                                         fontWeight: FontWeight.w700,
                                         fontSize: 11.5)),
-                                Text(item.artist,
+                                Text(
+                                    act ? 'A TOCAR  ·  ${item.artist}' : item.artist,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                        color: Colors.white54, fontSize: 10)),
+                                    style: TextStyle(
+                                      color: act ? kBlueSoft : Colors.white54,
+                                      fontSize: 10,
+                                      fontWeight: act ? FontWeight.w800 : FontWeight.normal,
+                                    )),
                               ],
                             ),
                           ),
