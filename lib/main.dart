@@ -631,6 +631,7 @@ class _HomeScreenState extends State<HomeScreen>
   final _searchCtrl = TextEditingController();
   final _searchFocus = FocusNode();
   final _searchAlbumResultFocus = FocusNode(debugLabel: 'Primeiro álbum da pesquisa');
+  final _searchArtistResultFocus = FocusNode(debugLabel: 'Primeiro artista da pesquisa');
   final _searchTrackResultFocus = FocusNode(debugLabel: 'Primeira música da pesquisa');
   final _favAlbumFocus = FocusNode(debugLabel: 'Primeiro álbum favorito');
   final _videoFocusNode = FocusNode(debugLabel: 'Vídeo do player');
@@ -682,6 +683,7 @@ class _HomeScreenState extends State<HomeScreen>
   List<KMCollectionItem> _homeAlbums = [];
   List<KMTrack> _newReleaseVideos = [];
   List<KMTrack> _searchTracks = [];
+  List<KMCollectionItem> _searchArtists = [];
   List<KMCollectionItem> _searchAlbums = [];
   String _paletteCoverUrl = '';
   List<Color>? _coverPalette;
@@ -1348,6 +1350,14 @@ class _HomeScreenState extends State<HomeScreen>
         (data?['data'] as List?) ?? const [], KMCollectionType.album);
   }
 
+  Future<List<KMCollectionItem>> _searchDeezerArtists(
+      String query, {int limit = 12}) async {
+    final data = await _deezerGet('search/artist',
+        query: {'q': query, 'limit': '$limit'});
+    return _mapDeezerCollections(
+        (data?['data'] as List?) ?? const [], KMCollectionType.artist);
+  }
+
   Future<List<KMCollectionItem>> _searchDeezerPlaylists(
     String query, {int limit = 8}) async {
     final data = await _deezerGet('search/playlist',
@@ -1984,6 +1994,7 @@ class _HomeScreenState extends State<HomeScreen>
       _searchCtrl.text = artist;
       _searching = true;
       _searchTracks = [];
+      _searchArtists = [];
       _searchAlbums = [];
     });
     if (_cur != null) _scheduleMiniPlayerControlsHide();
@@ -2295,7 +2306,9 @@ class _HomeScreenState extends State<HomeScreen>
     _focusSearchResultsWhenReady = false;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _tab != 1) return;
-      if (_searchAlbums.isNotEmpty) {
+      if (_searchArtists.isNotEmpty) {
+        _searchArtistResultFocus.requestFocus();
+      } else if (_searchAlbums.isNotEmpty) {
         _searchAlbumResultFocus.requestFocus();
       } else if (_searchTracks.isNotEmpty) {
         _searchTrackResultFocus.requestFocus();
@@ -2314,6 +2327,7 @@ class _HomeScreenState extends State<HomeScreen>
         if (mounted) {
           setState(() {
             _searchTracks = [];
+            _searchArtists = [];
             _searchAlbums = [];
             _searching = false;
           });
@@ -2330,16 +2344,21 @@ class _HomeScreenState extends State<HomeScreen>
               t.artist.toLowerCase().contains(lower) ||
               t.category.toLowerCase().contains(lower))
           .toList();
-      final localCollections = _catalogCollectionsPool()
-          .where((c) =>
-              c.type == KMCollectionType.album &&
+      final localArtists = _catalogCollectionsPool()
+          .where((c) => c.type == KMCollectionType.artist &&
               (c.title.toLowerCase().contains(lower) ||
-                  c.subtitle.toLowerCase().contains(lower)))
+               c.subtitle.toLowerCase().contains(lower)))
+          .toList();
+      final localCollections = _catalogCollectionsPool()
+          .where((c) => c.type == KMCollectionType.album &&
+              (c.title.toLowerCase().contains(lower) ||
+               c.subtitle.toLowerCase().contains(lower)))
           .toList();
 
       if (mounted) {
         setState(() {
           _searchTracks = localTracks;
+          _searchArtists = localArtists;
           _searchAlbums = localCollections;
           _searching = true;
         });
@@ -2351,6 +2370,8 @@ class _HomeScreenState extends State<HomeScreen>
           _searchYtMusicTracks('$clean official music video', limit: 14),
           _searchYtMusicCollections(clean, KMCollectionType.album, limit: 12),
           _searchDeezerAlbums(clean, limit: 12),
+          _searchYtMusicCollections(clean, KMCollectionType.artist, limit: 12),
+          _searchDeezerArtists(clean, limit: 12),
         ]);
         if (!mounted || requestId != _searchRequestId) return;
 
@@ -2376,8 +2397,20 @@ class _HomeScreenState extends State<HomeScreen>
           }
         }
 
+        final mergedArtists = <KMCollectionItem>[];
+        final seenArtists = <String>{};
+        for (final artist in [
+          ...localArtists,
+          ...(res[4] as List<KMCollectionItem>),
+          ...(res[5] as List<KMCollectionItem>),
+        ]) {
+          final key = artist.favKey.trim();
+          if (key.isNotEmpty && seenArtists.add(key)) mergedArtists.add(artist);
+        }
+
         setState(() {
           _searchTracks = mergedTracks;
+          _searchArtists = mergedArtists;
           _searchAlbums = mergedCollections;
           _searching = false;
         });
@@ -4563,10 +4596,6 @@ class _HomeScreenState extends State<HomeScreen>
             ],
           ),
         ),
-        if (_worldTracks.isNotEmpty) ...[
-          const SizedBox(height: 27),
-          trackRow('Top mundial · Músicas', _worldTracks, 'Top mundial · Deezer'),
-        ],
         if (_worldArtists.isNotEmpty) ...[
           const SizedBox(height: 27),
           collectionRow('Artistas populares no mundo', _worldArtists, artists: true),
@@ -4592,6 +4621,10 @@ class _HomeScreenState extends State<HomeScreen>
               artists: section.id.startsWith('genre-artists-'),
               albums: section.id.startsWith('genre-albums-')),
           ],
+        if (_worldTracks.isNotEmpty) ...[
+          const SizedBox(height: 27),
+          trackRow('Top mundial · Músicas', _worldTracks, 'Top mundial · Deezer'),
+        ],
         if (!hasContent)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 38),
@@ -4843,10 +4876,12 @@ class _HomeScreenState extends State<HomeScreen>
               // Destaques panorâmicos para ecrãs largos, legíveis à distância.
               // Na Android TV, Destaques usa capas verticais de single (2:3).
               // O telefone mantém o cartão panorâmico original.
+              // Na Android TV, a capa em destaque tem exatamente o formato
+              // quadrado e a dimensão da arte dos Singles (166 × 166).
               final cardWidth = tv
-                  ? (constraints.maxWidth * 0.15).clamp(180.0, 230.0)
+                  ? 166.0
                   : (constraints.maxWidth * 0.22).clamp(240.0, 320.0);
-              final cardHeight = tv ? cardWidth * 1.5 : cardWidth * 0.68;
+              final cardHeight = tv ? 166.0 : cardWidth * 0.68;
               return SizedBox(
                 height: cardHeight,
                 child: ListView.separated(
@@ -5397,6 +5432,17 @@ class _HomeScreenState extends State<HomeScreen>
                         color: Colors.white60, fontSize: 12)),
                   ],
                 ),
+              ),
+              _heart(_isFavTrack(t), () => _toggleFavTrack(t), size: 19),
+              const SizedBox(width: 4),
+              IconButton(
+                tooltip: 'Ir para o artista',
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints.tightFor(width: 38, height: 38),
+                onPressed: () => _openArtistSearch(t),
+                icon: const Icon(Icons.person_search_rounded,
+                    color: Colors.white70, size: 21),
               ),
               if (_activeCollection != null &&
                   _activeCollection!.type == KMCollectionType.album)
@@ -6369,6 +6415,15 @@ class _HomeScreenState extends State<HomeScreen>
                                                         firstItemFocusNode: tv ? _searchTrackResultFocus : null,
                                                       ),
                                                     ],
+                                                    if (_searchArtists.isNotEmpty) ...[
+                                                      const SizedBox(height: 18),
+                                                      _carouselItems(
+                                                          title: 'Artistas',
+                                                          items: _searchArtists,
+                                                          tv: wideLayout,
+                                                          circle: true,
+                                                          firstItemFocusNode: tv ? _searchArtistResultFocus : null),
+                                                    ],
                                                     if (_searchAlbums.isNotEmpty) ...[
                                                       const SizedBox(
                                                           height: 18),
@@ -6394,6 +6449,7 @@ class _HomeScreenState extends State<HomeScreen>
                                                     ],
                                                     if (!_searching &&
                                                         _searchCtrl.text.trim().isNotEmpty &&
+                                                        _searchArtists.isEmpty &&
                                                         _searchAlbums.isEmpty &&
                                                         _searchTracks.isEmpty)
                                                       Padding(
