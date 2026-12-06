@@ -6860,21 +6860,16 @@ Future<void> activateForTab() async {
     });
   }
 
-  Future<void> _playChannel(int index, {bool fullscreen = true}) async {
+  Future<void> _playChannel(int index, {bool fullscreen = false}) async {
     if (index < 0 || index >= _channels.length) return;
     final failedChannel = _channels[index];
     widget.onPlaybackStarted?.call();
     final previous = _player;
-    final useFullscreen = fullscreen && !widget.isTvDevice;
-    setState(() { _selected = index; _fullScreen = useFullscreen; _starting = true; _controls = true; _message = null; });
+    // A emissão permanece sempre na caixa integrada da aba TV, tanto no
+    // telemóvel como na Android TV. Nunca altera a orientação do dispositivo.
+    setState(() { _selected = index; _fullScreen = false; _starting = true; _controls = false; _message = null; });
     widget.onStateChanged?.call();
-    if (useFullscreen) {
-      _openFullscreenRoute(widget.isTvDevice);
-      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-      await SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
-    } else {
-      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-    }
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     _player = null; await previous?.dispose();
     final controller = VideoPlayerController.networkUrl(Uri.parse(_channels[index].url), videoPlayerOptions: VideoPlayerOptions(allowBackgroundPlayback: false));
     _player = controller;
@@ -7117,7 +7112,7 @@ Future<void> activateForTab() async {
           child: Builder(builder: (context) {
             final focused = Focus.of(context).hasFocus;
             return InkWell(
-              onTap: () => _playChannel(index, fullscreen: !widget.isTvDevice),
+              onTap: () => _playChannel(index, fullscreen: false),
               borderRadius: BorderRadius.circular(14),
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 140),
@@ -7212,7 +7207,16 @@ Future<void> activateForTab() async {
              event.logicalKey == LogicalKeyboardKey.numpadEnter ||
              event.logicalKey == LogicalKeyboardKey.gameButtonA ||
              event.logicalKey == LogicalKeyboardKey.space)) {
-          unawaited(_openChannelFullscreen());
+          final active = _player;
+          if (active != null && active.value.isInitialized) {
+            if (active.value.isPlaying) {
+              unawaited(active.pause());
+            } else {
+              unawaited(active.play());
+            }
+            if (mounted) setState(() {});
+            widget.onStateChanged?.call();
+          }
           return KeyEventResult.handled;
         }
         return KeyEventResult.ignored;
@@ -7223,14 +7227,15 @@ Future<void> activateForTab() async {
           InkWell(
             onTap: () async {
               if (!ready) return;
-              if (!widget.isTvDevice) {
-                // No mobile, tocar diretamente no vídeo pausa a emissão.
-                await controller!.pause();
-                if (mounted) setState(() {});
-                widget.onStateChanged?.call();
+              // Um toque alterna entre pausa e retoma sem mostrar controlos
+              // nem abrir uma rota de ecrã completo em qualquer dispositivo.
+              if (controller!.value.isPlaying) {
+                await controller.pause();
               } else {
-                await _openChannelFullscreen();
+                await controller.play();
               }
+              if (mounted) setState(() {});
+              widget.onStateChanged?.call();
             },
             borderRadius: BorderRadius.circular(16),
             child: AspectRatio(
@@ -7295,7 +7300,7 @@ Future<void> activateForTab() async {
           ((now.toUtc().difference(current.start).inSeconds /
             current.stop.difference(current.start).inSeconds).clamp(0.0, 1.0));
         return InkWell(
-          onTap: () => _playChannel(_channels.indexOf(channel), fullscreen: !widget.isTvDevice),
+          onTap: () => _playChannel(_channels.indexOf(channel), fullscreen: false),
           borderRadius: BorderRadius.circular(15),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
