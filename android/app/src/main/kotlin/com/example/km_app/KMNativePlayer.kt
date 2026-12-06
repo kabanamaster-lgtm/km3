@@ -23,6 +23,7 @@ import io.flutter.plugin.platform.PlatformViewFactory
 internal object KMNativePlayer {
     @Volatile private var exoPlayer: ExoPlayer? = null
     private val views = linkedSetOf<PlayerView>()
+    @Volatile private var playbackRequested = false
     private var lastError: String? = null
 
     @Synchronized private fun getOrCreate(ctx: Context): ExoPlayer {
@@ -78,6 +79,7 @@ internal object KMNativePlayer {
         val start = (args["startPositionMs"] as? Number)?.toLong() ?: 0L
         if (start > 0) p.seekTo(start)
         val shouldPlay = args["playWhenReady"] as? Boolean ?: true
+        playbackRequested = shouldPlay
         p.playWhenReady = shouldPlay
         if (shouldPlay) p.play() else p.pause()
         return true
@@ -104,6 +106,7 @@ internal object KMNativePlayer {
         val start = (args["startPositionMs"] as? Number)?.toLong() ?: 0L
         if (start > 0) p.seekTo(start)
         val shouldPlay = args["playWhenReady"] as? Boolean ?: true
+        playbackRequested = shouldPlay
         p.playWhenReady = shouldPlay
         if (shouldPlay) p.play() else p.pause()
         views.forEach { it.player = p }
@@ -112,7 +115,7 @@ internal object KMNativePlayer {
 
     @Synchronized fun state(): Map<String, Any?> {
         val p = exoPlayer ?: return mapOf(
-            "ready" to false, "playing" to false, "playWhenReady" to false,
+            "ready" to false, "playing" to false, "playWhenReady" to playbackRequested,
             "playbackState" to Player.STATE_IDLE, "buffering" to false,
             "positionMs" to 0L, "durationMs" to 0L, "ended" to false,
             "error" to (lastError ?: "")
@@ -123,7 +126,7 @@ internal object KMNativePlayer {
             "playing" to p.isPlaying,
             // Dart needs this flag to distinguish an intentional pause from a
             // stream that has silently stalled while playback is still wanted.
-            "playWhenReady" to p.playWhenReady,
+            "playWhenReady" to playbackRequested,
             "playbackState" to p.playbackState,
             "buffering" to (p.playbackState == Player.STATE_BUFFERING),
             "positionMs" to p.currentPosition,
@@ -137,13 +140,24 @@ internal object KMNativePlayer {
     @Synchronized fun isPlaying(): Boolean = exoPlayer?.isPlaying == true
     @Synchronized fun positionMs(): Long = exoPlayer?.currentPosition?.coerceAtLeast(0L) ?: 0L
 
-    @Synchronized fun pause() { exoPlayer?.pause() }
-    @Synchronized fun resume() { exoPlayer?.play() }
+    @Synchronized fun pause() {
+        playbackRequested = false
+        exoPlayer?.pause()
+    }
+    @Synchronized fun resume() {
+        playbackRequested = true
+        exoPlayer?.play()
+    }
     @Synchronized fun setVolume(volume: Float) {
         exoPlayer?.volume = volume.coerceIn(0f, 1f)
     }
     @Synchronized fun seek(ms: Long) { exoPlayer?.seekTo(ms.coerceAtLeast(0L)) }
-    @Synchronized fun stop() { exoPlayer?.stop(); exoPlayer?.clearMediaItems(); lastError = null }
+    @Synchronized fun stop() {
+        playbackRequested = false
+        exoPlayer?.stop()
+        exoPlayer?.clearMediaItems()
+        lastError = null
+    }
 }
 
 internal class KMExoPlayerViewFactory(
