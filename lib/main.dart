@@ -4088,6 +4088,7 @@ class _HomeScreenState extends State<HomeScreen>
     _searchCtrl.dispose();
     _searchFocus.dispose();
     _searchAlbumResultFocus.dispose();
+    _searchArtistResultFocus.dispose();
     _searchTrackResultFocus.dispose();
     _favAlbumFocus.dispose();
     _videoFocusNode.dispose();
