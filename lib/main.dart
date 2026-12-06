@@ -7239,9 +7239,14 @@ Future<void> activateForTab() async {
             },
             borderRadius: BorderRadius.circular(16),
             child: AspectRatio(
-              aspectRatio: ready
-                 ? controller!.value.aspectRatio.clamp(0.75, 2.5).toDouble()
-                 : 16 / 9,
+              // No telemóvel, o quadro é 1:1. O vídeo é ampliado e recortado
+              // proporcionalmente dentro do ClipRect: remove barras sem esticar.
+              // Na Android TV mantém-se a proporção original da transmissão.
+              aspectRatio: tv
+                  ? (ready
+                      ? controller!.value.aspectRatio.clamp(0.75, 2.5).toDouble()
+                      : 16 / 9)
+                  : 1.0,
               child: Container(
                 clipBehavior: Clip.antiAlias,
                 decoration: BoxDecoration(
@@ -7256,7 +7261,12 @@ Future<void> activateForTab() async {
                       child: SizedBox(
                         width: controller!.value.size.width,
                         height: controller.value.size.height,
-                        child: VideoPlayer(controller),
+                        child: tv
+                            ? VideoPlayer(controller)
+                            : Transform.scale(
+                                scale: 1.12,
+                                child: VideoPlayer(controller),
+                              ),
                       ),
                     )
                   else
