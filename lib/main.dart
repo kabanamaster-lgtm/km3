@@ -3612,7 +3612,9 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _openMusicVideoFullscreen() async {
-    if (!mounted || !_musicVideoMode || _musicVideoFullscreen) return;
+    // O leitor musical da Android TV permanece sempre integrado no ecrã
+    // dividido; o modo de ecrã completo fica reservado ao telemóvel.
+    if (!mounted || _isTvDevice || !_musicVideoMode || _musicVideoFullscreen) return;
     final mobile = !_isTvDevice;
     final tv = _isTvDevice;
     setState(() {
