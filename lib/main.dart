@@ -2781,7 +2781,12 @@ class _HomeScreenState extends State<HomeScreen>
       } catch (_) {}
     }
 
-    await Future.wait(queries.map(searchNewPipe));
+    // Pesquisa sequencial para não abrir três pedidos de rede simultâneos
+    // por música. A primeira pesquisa costuma devolver Official Audio/Topic.
+    for (final query in queries) {
+      await searchNewPipe(query);
+      if (results.isNotEmpty) break;
+    }
     final wantedWords = title.toLowerCase().split(RegExp(r'\s+'))
         .where((word) => word.length > 1).toSet();
     final artistWords = artist.toLowerCase().split(RegExp(r'\s+'))
@@ -3077,14 +3082,24 @@ class _HomeScreenState extends State<HomeScreen>
           _nativeLastGoodPositionMs = positionMs;
         }
 
-        setState(() {
-          _nativeReady = ready;
-          _nativePlaying = playing;
-          _nativeBuffering = buffering;
-          _nativePositionMs = positionMs;
-          _nativeDurationMs = durationMs;
-          if (ready) _loadingPlayer = false;
-        });
+        // Evitar reconstruir toda a interface duas vezes por segundo. O
+        // estado continua a ser consultado frequentemente, mas só redesenha
+        // quando muda um estado real ou a posição avançou ~0,8 segundos.
+        final visibleStateChanged = ready != _nativeReady ||
+            playing != _nativePlaying ||
+            buffering != _nativeBuffering ||
+            (positionMs - _nativePositionMs).abs() >= 800 ||
+            (durationMs - _nativeDurationMs).abs() >= 500;
+        if (visibleStateChanged) {
+          setState(() {
+            _nativeReady = ready;
+            _nativePlaying = playing;
+            _nativeBuffering = buffering;
+            _nativePositionMs = positionMs;
+            _nativeDurationMs = durationMs;
+            if (ready) _loadingPlayer = false;
+          });
+        }
 
         if (ready && durationMs > 0 &&
             durationMs - positionMs <= 30000 &&
@@ -4067,7 +4082,7 @@ class _HomeScreenState extends State<HomeScreen>
   void _prefetchNext(List<KMTrack> list, int idx) {
     // Antecipar pesquisa e URL de stream das duas faixas seguintes.
     if (list.isEmpty) return;
-    final upcoming = list.skip(idx + 1).take(2).toList();
+    final upcoming = list.skip(idx + 1).take(1).toList();
     unawaited(() async {
       for (final next in upcoming) {
         if (!mounted) return;
@@ -4079,9 +4094,17 @@ class _HomeScreenState extends State<HomeScreen>
         }
         if (videoId == null || videoId.isEmpty) {
           try {
-            final ids = await _findMatchingVideoIds(next, broadSearch: false)
+            final ids = await (_isTvDevice
+                    ? _findMatchingAudioIds(next)
+                    : _findMatchingVideoIds(next, broadSearch: false))
                 .timeout(const Duration(seconds: 14), onTimeout: () => <String>[]);
-            if (ids.isNotEmpty) videoId = ids.first;
+            if (ids.isNotEmpty) {
+              videoId = ids.first;
+            } else if (_isTvDevice) {
+              final fallbackIds = await _findMatchingVideoIds(next, broadSearch: false)
+                  .timeout(const Duration(seconds: 8), onTimeout: () => <String>[]);
+              if (fallbackIds.isNotEmpty) videoId = fallbackIds.first;
+            }
           } catch (_) {}
         }
         if (videoId == null || videoId.isEmpty) continue;
@@ -4089,18 +4112,12 @@ class _HomeScreenState extends State<HomeScreen>
         _idCache[key] = videoId;
         unawaited(_savePlaybackCache());
 
-        if (_isTvDevice) {
-          // Na TV, preparar a extração de áudio que o leitor realmente usa.
-          // Assim, ao mudar de faixa, não é necessário começar a extração do zero.
-          if (!_nativeAudioCache.containsKey(videoId) &&
-              !_nativeAudioPrefetchJobs.containsKey(videoId)) {
-            unawaited(_prefetchNativeAudio(videoId));
-          }
-          // Não extrair vídeo em segundo plano: reservar essa pesquisa
-          // exclusivamente para o toque explícito no botão Vídeo.
-        } else if (!_nativeAudioCache.containsKey(videoId)) {
-          // Manter o pré-carregamento anterior nos telemóveis.
-          unawaited(_resolveStreamUrl(next));
+        // Pré-carregar a mesma fonte de áudio em todos os dispositivos.
+        // Limitar a preparação a uma faixa seguinte evita concorrência de rede
+        // e deixa CPU/memória disponíveis para a música atual.
+        if (!_nativeAudioCache.containsKey(videoId) &&
+            !_nativeAudioPrefetchJobs.containsKey(videoId)) {
+          unawaited(_prefetchNativeAudio(videoId));
         }
       }
     }());
@@ -4303,6 +4320,7 @@ class _HomeScreenState extends State<HomeScreen>
               unawaited(_loadSyncedLyrics(track));
             }
             started = true;
+            _audioIdCache[queryKey] = <String>[videoId];
             // Cada nova faixa começa em áudio; vídeo exige toque explícito.
             break;
           } catch (error) {
