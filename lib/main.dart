@@ -735,15 +735,7 @@ class _HomeScreenState extends State<HomeScreen>
     _playerEventsChannel.setMethodCallHandler((call) async {
       if (call.method == 'interaction' && mounted && _cur != null) {
         final interaction = call.arguments?.toString() ?? '';
-        if (interaction == 'tap' && _musicVideoMode && !_musicVideoFullscreen) {
-          if (!_playerControlsVisible) {
-            _revealPlayerControls();
-          } else {
-            unawaited(_openMusicVideoFullscreen());
-          }
-        } else {
-          _revealPlayerControls(focusPlay: interaction == 'key');
-        }
+        _revealPlayerControls(focusPlay: interaction == 'key');
       }
     });
     _anim = AnimationController(
@@ -1873,14 +1865,12 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   void _schedulePlayerControlsHide() {
+    // O leitor mantém os controlos sempre visíveis em mobile e Android TV.
+    // Tocar no vídeo não esconde a barra nem abre outro ecrã.
     _playerControlsHideTimer?.cancel();
-    // No telemóvel os controlos permanecem sempre visíveis.
-    // O auto-hide de 5 segundos é exclusivo da experiência Android TV.
-    if (!mounted || MediaQuery.of(context).size.shortestSide <= 600) return;
-    _playerControlsHideTimer = Timer(const Duration(seconds: 5), () {
-      if (!mounted || !_playerControlsVisible) return;
-      setState(() => _playerControlsVisible = false);
-    });
+    if (mounted && !_playerControlsVisible) {
+      setState(() => _playerControlsVisible = true);
+    }
   }
 
   void _revealPlayerControls({bool focusPlay = false}) {
@@ -2033,7 +2023,8 @@ class _HomeScreenState extends State<HomeScreen>
   Future<void> _pauseMusicForTv() async {
     // The TV and music players share one native ExoPlayer. Save the exact
     // music position before TV replaces its media item.
-    _musicSessionBeforeTv = _cur != null;
+    // Só restaurar música se o leitor nativo chegou realmente a iniciar.
+    _musicSessionBeforeTv = _cur != null && _nativeReady;
     _musicWasPlayingBeforeTv = _nativePlaying;
     _musicVideoBeforeTv = _musicVideoMode;
     if (_nativeReady && _cur != null) {
@@ -2097,12 +2088,12 @@ class _HomeScreenState extends State<HomeScreen>
     final previousTab = _tab;
     setState(() {
       _tab = idx;
-      if (_cur != null) {
+      if (_cur != null && _nativeReady) {
         _minimized = true;
         _miniPlayerControlsVisible = true;
       }
     });
-    if (_cur != null) _scheduleMiniPlayerControlsHide();
+    if (_cur != null && _nativeReady) _scheduleMiniPlayerControlsHide();
     unawaited(_syncPlaybackForTab(idx, previousTab));
     if (idx == 1 && MediaQuery.of(context).size.width > 700) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -3199,27 +3190,15 @@ class _HomeScreenState extends State<HomeScreen>
     try {
       Future<bool> tryVideoId(String videoId) async {
         if (videoId.length != 11 || !mounted || seq != _playSeq) return false;
-        // NewPipe é a primeira fonte, tal como no método que já funcionou.
-        try {
-          final extracted = await _newPipeChannel.invokeMapMethod<String, dynamic>(
-            'extractYouTubeStream',
-            {'videoId': videoId, 'maxHeight': 1080, 'preferHls': false},
-          ).timeout(const Duration(seconds: 18));
-          final url = (extracted?['url'] ?? '').toString().trim();
-          final type = (extracted?['type'] ?? '').toString();
-          if (url.startsWith('http') &&
-              await startVideoStreams(url,
-                  videoMimeType: type == 'hls' ? 'application/x-mpegURL' : '')) return true;
-        } catch (_) {}
-        if (!mounted || seq != _playSeq) return false;
 
-        // Segunda tentativa: streams de vídeo e áudio separadas do NewPipe.
-        // Alguns vídeos não disponibilizam uma stream muxed <=1080p.
+        // Uma única extração NewPipe obtém o melhor formato disponível:
+        // muxed quando existe ou vídeo+áudio separados, sempre até 1080p.
+        // Evita pedir duas vezes StreamInfo para o mesmo vídeo.
         try {
           final streams = await _newPipeChannel.invokeMapMethod<String, dynamic>(
             'extractYouTubeStreams',
             {'videoId': videoId, 'maxHeight': 1080},
-          ).timeout(const Duration(seconds: 18));
+          ).timeout(const Duration(seconds: 22));
           final videoUrl = (streams?['videoUrl'] ?? '').toString().trim();
           final audioUrl = (streams?['audioUrl'] ?? '').toString().trim();
           if (videoUrl.startsWith('http') &&
@@ -3230,13 +3209,15 @@ class _HomeScreenState extends State<HomeScreen>
                 audioMimeType: (streams?['audioMimeType'] ?? '').toString(),
               )) return true;
         } catch (_) {}
+
         if (!mounted || seq != _playSeq) return false;
 
-        // Fallback gratuito YouTubeExplode, também limitado a 1080p.
+        // Último recurso: YouTubeExplode, também limitado a 1080p.
         try {
-          final url = await _resolveYoutubeExplodeStreamUrl(videoId,
-              maxQuality: yt.VideoQuality.high1080)
-              .timeout(const Duration(seconds: 18));
+          final url = await _resolveYoutubeExplodeStreamUrl(
+            videoId,
+            maxQuality: yt.VideoQuality.high1080,
+          ).timeout(const Duration(seconds: 18));
           if (url != null && url.startsWith('http') &&
               await startVideoStreams(url)) return true;
         } catch (_) {}
@@ -3280,14 +3261,7 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   void _handleMusicMediaTap() {
-    if (_musicVideoMode && !_musicVideoFullscreen) {
-      if (!_playerControlsVisible) {
-        _revealPlayerControls();
-      } else {
-        unawaited(_openMusicVideoFullscreen());
-      }
-      return;
-    }
+    // Tocar na capa/vídeo não altera o modo nem abre outro ecrã.
     _revealPlayerControls(focusPlay: true);
   }
 
@@ -5162,10 +5136,6 @@ class _HomeScreenState extends State<HomeScreen>
                                       ),
                                     ),
                                   ),
-                                if (horizontal && _musicVideoMode && !_musicVideoFullscreen)
-                                  Positioned.fill(
-                                    child: _musicVideoControlsOverlay(context),
-                                  ),
                                 if (_loadingPlayer && !_nativeReady)
                                   Container(color: const Color(0x99050505), alignment: Alignment.center,
                                     child: const Column(mainAxisSize: MainAxisSize.min, children: [
@@ -5487,19 +5457,7 @@ class _HomeScreenState extends State<HomeScreen>
                 child: AspectRatio(aspectRatio: 1, child: playerCard),
               ),
             ),
-            if (!_musicVideoMode || !horizontal)
-              AnimatedOpacity(
-                opacity: (!horizontal ||
-                        MediaQuery.of(ctx).size.shortestSide <= 600 ||
-                        _playerControlsVisible) ? 1 : 0,
-                duration: const Duration(milliseconds: 220),
-                child: IgnorePointer(
-                  ignoring: horizontal &&
-                      MediaQuery.of(ctx).size.shortestSide > 600 &&
-                      !_playerControlsVisible,
-                  child: mobileTransportPanel,
-                ),
-              ),
+            mobileTransportPanel,
           ],
         ),
       );
@@ -5539,19 +5497,7 @@ class _HomeScreenState extends State<HomeScreen>
                     ),
                   ),
                 ),
-                if (!_musicVideoMode || horizontal == false)
-                  AnimatedOpacity(
-                    opacity: (!horizontal ||
-                            MediaQuery.of(ctx).size.shortestSide <= 600 ||
-                            _playerControlsVisible) ? 1 : 0,
-                    duration: const Duration(milliseconds: 220),
-                    child: IgnorePointer(
-                      ignoring: horizontal &&
-                          MediaQuery.of(ctx).size.shortestSide > 600 &&
-                          !_playerControlsVisible,
-                      child: mobileTransportPanel,
-                    ),
-                  ),
+                mobileTransportPanel,
               ],
             ),
           ),
