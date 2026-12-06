@@ -3029,83 +3029,85 @@ class _HomeScreenState extends State<HomeScreen>
       audioMimeType = '';
     }
 
-    // Start the independent youtube_explode fallback while NewPipe resolves.
-    // This layered approach avoids waiting for one extractor to fail before
-    // preparing the alternative source.
-    final fallbackManifestFuture = () async {
-      try {
-        return await _yt.videos.streamsClient
-            .getManifest(videoId)
-            .timeout(const Duration(seconds: 10));
-      } catch (_) {
-        return null;
-      }
-    }();
-
-    if (!audioUrl.startsWith('http')) {
+    // Resolve both extractors at the same time. Whichever provider returns
+    // usable audio first gets the first playback attempt; if that source fails,
+    // use the other provider without repeating the YouTube search.
+    final newPipeCandidatesFuture = () async {
       try {
         final streams = await _newPipeChannel.invokeMapMethod<String, dynamic>(
           'extractYouTubeAudio', {'videoId': videoId},
-        ).timeout(const Duration(seconds: 10));
-        audioUrl = (streams?['audioUrl'] ?? '').toString().trim();
-        audioMimeType = (streams?['audioMimeType'] ?? '').toString();
-        newPipeSource = audioUrl.startsWith('http');
-
-        // NewPipe can expose several audio formats for the same video.
-        // Try a small ranked set instead of trusting a single URL/codec.
-        final rawCandidates = streams?['audioCandidates'];
-        final candidates = rawCandidates is List
-            ? rawCandidates.whereType<Map>()
+        ).timeout(const Duration(seconds: 9));
+        final raw = streams?['audioCandidates'];
+        final candidates = raw is List
+            ? raw.whereType<Map>()
                 .map((item) => Map<String, dynamic>.from(item)).toList()
             : <Map<String, dynamic>>[];
-        if (candidates.isEmpty && audioUrl.startsWith('http')) {
-          candidates.add({'audioUrl': audioUrl, 'audioMimeType': audioMimeType});
-        }
-        for (final candidate in candidates.take(5)) {
-          if (!mounted || seq != _playSeq) return false;
-          final candidateUrl = (candidate['audioUrl'] ?? '').toString().trim();
-          final candidateMime = (candidate['audioMimeType'] ?? '').toString();
-          if (await tryAudioUrl(candidateUrl, candidateMime)) {
-            _currentAudioStream = {
-              'audioUrl': candidateUrl,
-              'audioMimeType': candidateMime,
-            };
-            _musicVideoMode = false;
-            _startNativeStatePolling();
-            return true;
+        if (candidates.isEmpty) {
+          final url = (streams?['audioUrl'] ?? '').toString().trim();
+          if (url.startsWith('http')) {
+            candidates.add({
+              'audioUrl': url,
+              'audioMimeType': (streams?['audioMimeType'] ?? '').toString(),
+            });
           }
-          try { await _newPipeChannel.invokeMethod('stopNative'); } catch (_) {}
         }
+        return candidates;
       } catch (_) {
-        audioUrl = '';
+        return <Map<String, dynamic>>[];
       }
-    }
+    }();
 
-    if (newPipeSource) {
-      try { await _newPipeChannel.invokeMethod('stopNative'); } catch (_) {}
-    }
+    final youtubeExplodeCandidatesFuture = () async {
+      try {
+        final manifest = await _yt.videos.streamsClient
+            .getManifest(videoId)
+            .timeout(const Duration(seconds: 10));
+        final sorted = manifest.audioOnly.toList()
+          ..sort((a, b) => b.bitrate.bitsPerSecond.compareTo(a.bitrate.bitsPerSecond));
+        final preferred = sorted.where((stream) =>
+            stream.bitrate.bitsPerSecond >= 128000 &&
+            stream.bitrate.bitsPerSecond <= 192000).toList();
+        final selected = (preferred.isNotEmpty ? preferred : sorted).take(3);
+        return selected.map((stream) => <String, dynamic>{
+          'audioUrl': stream.url.toString(),
+          'audioMimeType': '',
+        }).toList();
+      } catch (_) {
+        return <Map<String, dynamic>>[];
+      }
+    }();
 
-    // Independent fallback: try a stable high-quality audio-only stream.
-    final manifest = await fallbackManifestFuture;
-    if (manifest != null) {
-      final sorted = manifest.audioOnly.toList()
-        ..sort((a, b) => b.bitrate.bitsPerSecond.compareTo(a.bitrate.bitsPerSecond));
-      final stableQuality = sorted.where((stream) =>
-          stream.bitrate.bitsPerSecond >= 128000 &&
-          stream.bitrate.bitsPerSecond <= 192000).toList();
-      final candidates = (stableQuality.isNotEmpty ? stableQuality : sorted).take(3);
-      for (final stream in candidates) {
+    final firstProvider = await Future.any<(String, List<Map<String, dynamic>>)>([
+      newPipeCandidatesFuture.then((items) => ('newpipe', items)),
+      youtubeExplodeCandidatesFuture.then((items) => ('youtube_explode', items)),
+    ]);
+    final firstCandidates = firstProvider.$2;
+    final secondCandidates = firstProvider.$1 == 'newpipe'
+        ? await youtubeExplodeCandidatesFuture
+        : await newPipeCandidatesFuture;
+
+    Future<bool> tryCandidates(List<Map<String, dynamic>> candidates) async {
+      for (final candidate in candidates.take(3)) {
         if (!mounted || seq != _playSeq) return false;
-        final fallbackUrl = stream.url.toString();
-        if (await tryAudioUrl(fallbackUrl, '')) {
-          _currentAudioStream = {'audioUrl': fallbackUrl, 'audioMimeType': ''};
+        final candidateUrl = (candidate['audioUrl'] ?? '').toString().trim();
+        final candidateMime = (candidate['audioMimeType'] ?? '').toString();
+        if (await tryAudioUrl(candidateUrl, candidateMime)) {
+          _currentAudioStream = {
+            'audioUrl': candidateUrl,
+            'audioMimeType': candidateMime,
+          };
           _musicVideoMode = false;
           _startNativeStatePolling();
           return true;
         }
         try { await _newPipeChannel.invokeMethod('stopNative'); } catch (_) {}
       }
+      return false;
     }
+
+    if (await tryCandidates(firstCandidates)) return true;
+    if (!mounted || seq != _playSeq) return false;
+    if (await tryCandidates(secondCandidates)) return true;
 
     return false;
   }
