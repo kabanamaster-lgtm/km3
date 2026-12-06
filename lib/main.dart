@@ -4951,7 +4951,6 @@ class _HomeScreenState extends State<HomeScreen>
         ),
       ),
     );
-    if (_lyricsEnabled) return SizedBox.expand(child: lyricsOverlay);
     final nextTrackOptions = Padding(
       padding: const EdgeInsets.only(top: 7, bottom: 3),
       child: Row(
@@ -5060,7 +5059,8 @@ class _HomeScreenState extends State<HomeScreen>
                 duration: const Duration(milliseconds: 900),
                 curve: Curves.easeInOutCubic,
                 decoration: BoxDecoration(
-                  gradient: RadialGradient(
+                  color: _lyricsEnabled ? const Color(0xFF050507) : null,
+                  gradient: _lyricsEnabled ? null : RadialGradient(
                     center: const Alignment(0, -0.55),
                     radius: 1.25,
                     colors: [
@@ -5078,7 +5078,9 @@ class _HomeScreenState extends State<HomeScreen>
                 switchOutCurve: Curves.easeInCubic,
                 transitionBuilder: (child, animation) =>
                     FadeTransition(opacity: animation, child: child),
-                child: _nativeReady
+                child: _lyricsEnabled
+                    ? SizedBox.expand(child: lyricsOverlay)
+                    : _nativeReady
                         ? Focus(
                             key: ValueKey<String>('km-native-video-${t.youtubeVideoId ?? t.favKey}'),
                             focusNode: _videoFocusNode,
@@ -5168,7 +5170,7 @@ class _HomeScreenState extends State<HomeScreen>
                         ),
                       ),
               ),
-              if (ready)
+              if (ready && !_lyricsEnabled)
                 Positioned.fill(
                   child: IgnorePointer(
                     child: CustomPaint(
@@ -5508,15 +5510,10 @@ class _HomeScreenState extends State<HomeScreen>
     final col = _activeCollection;
 
     return Padding(
-      padding: EdgeInsets.fromLTRB(
-        _lyricsEnabled ? 0 : (tv ? 22 : 14),
-        0,
-        _lyricsEnabled ? 0 : (tv ? 22 : 14),
-        _lyricsEnabled ? 0 : (tv ? 14 : 8),
-      ),
+      padding: EdgeInsets.fromLTRB(tv ? 22 : 14, 0, tv ? 22 : 14, tv ? 14 : 8),
       child: Column(
         children: [
-          if (!_lyricsEnabled) Row(
+          Row(
             children: [
               if (!tv)
                 IconButton(
@@ -5547,7 +5544,7 @@ class _HomeScreenState extends State<HomeScreen>
 
             ],
           ),
-          if (!_lyricsEnabled) SizedBox(height: tv ? 5 : 2),
+          SizedBox(height: tv ? 5 : 2),
           Expanded(
             child: FocusTraversalGroup(
               policy: ReadingOrderTraversalPolicy(),
@@ -5736,7 +5733,7 @@ class _HomeScreenState extends State<HomeScreen>
     return WillPopScope(
       onWillPop: _handleSystemBack,
       child: Scaffold(
-      bottomNavigationBar: (tv || _lyricsEnabled)
+      bottomNavigationBar: tv
           ? null
           : SafeArea(
               top: false,
@@ -5776,7 +5773,7 @@ class _HomeScreenState extends State<HomeScreen>
             children: [
               Column(
                 children: [
-                  if (!_lyricsEnabled && (_cur == null || _minimized || tv))
+                  if (_cur == null || _minimized || tv)
                     Padding(
                     padding: EdgeInsets.fromLTRB(20, tv ? 16 : 12, 20, 10),
                     child: tv
