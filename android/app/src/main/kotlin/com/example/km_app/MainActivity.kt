@@ -30,7 +30,7 @@ class MainActivity : FlutterActivity() {
                 }
                 "extractYouTubeStreams" -> {
                     val id = call.argument<String>("videoId")?.trim().orEmpty()
-                    val height = call.argument<Int>("maxHeight") ?: 1080
+                    val height = call.argument<Int>("maxHeight") ?: 4320
                     if (id.isEmpty()) result.error("INVALID_VIDEO_ID", "Missing YouTube video ID", null)
                     else NewPipeExtractorBridge.extractYouTubeStreams(id, height, result)
                 }
