@@ -3050,7 +3050,36 @@ class _HomeScreenState extends State<HomeScreen>
         try { await _newPipeChannel.invokeMethod('stopNative'); } catch (_) {}
       }
     } catch (_) {
-      // Continue with the historical youtube_explode fallback.
+      // Continue with the next resolver.
+    }
+
+    // InnerTubeX is retained as a secondary resolver, not the primary path.
+    // This lets us recover audio when NewPipe's audio-only formats fail.
+    try {
+      final extracted = await _newPipeChannel.invokeMapMethod<String, dynamic>(
+        'extractInnerTubeAudio', {'videoId': videoId},
+      ).timeout(const Duration(seconds: 18));
+      final url = (extracted?['audioUrl'] ?? '').toString().trim();
+      final mime = (extracted?['audioMimeType'] ?? '').toString();
+      final headers = extracted?['headers'] is Map
+          ? Map<String, String>.from((extracted!['headers'] as Map)
+              .map((k, v) => MapEntry(k.toString(), v.toString())))
+          : <String, String>{};
+      if (url.startsWith('http') && await tryAudioUrl(url, mime, headers)) {
+        _currentAudioStream = {
+          'audioUrl': url,
+          'audioMimeType': mime,
+          'headers': headers,
+          'bitrate': extracted?['bitrate'],
+          'resolver': 'InnerTubeX',
+        };
+        _musicVideoMode = false;
+        _startNativeStatePolling();
+        return true;
+      }
+      try { await _newPipeChannel.invokeMethod('stopNative'); } catch (_) {}
+    } catch (_) {
+      // Continue with youtube_explode as the final audio resolver.
     }
 
     try {
@@ -3147,27 +3176,51 @@ class _HomeScreenState extends State<HomeScreen>
     }
 
     if (_musicVideoMode) {
-      final audio = _currentAudioStream;
-      if (audio == null) return;
       try {
         setState(() => _loadingPlayer = true);
-        await _newPipeChannel.invokeMethod('playAudioNative', {
-          'audioUrl': audio['audioUrl'],
-          'audioMimeType': audio['audioMimeType'] ?? '',
-          'headers': audio['headers'] ?? {},
-          'title': track.title,
-          'artist': track.artist,
-          'startPositionMs': resumeAt,
-          'playWhenReady': wasPlaying,
-        }).timeout(const Duration(seconds: 8));
+        final audio = _currentAudioStream;
+        bool started = false;
+        if (audio != null && (audio['audioUrl'] ?? '').toString().startsWith('http')) {
+          await _newPipeChannel.invokeMethod('playAudioNative', {
+            'audioUrl': audio['audioUrl'],
+            'audioMimeType': audio['audioMimeType'] ?? '',
+            'headers': audio['headers'] ?? {},
+            'title': track.title,
+            'artist': track.artist,
+            'startPositionMs': resumeAt,
+            'playWhenReady': wasPlaying,
+          }).timeout(const Duration(seconds: 10));
+          started = await _waitForNativeReady(seq);
+        } else {
+          // The initial playback is video-first. Resolve the audio stream only
+          // when the user explicitly switches to Audio mode.
+          started = await _startAudioOnly(
+            track.youtubeVideoId ?? '',
+            seq,
+            startPositionMs: resumeAt,
+            playWhenReady: wasPlaying,
+          );
+        }
         if (!mounted || seq != _playSeq) return;
-        setState(() {
-          _musicVideoMode = false;
-          _loadingPlayer = false;
-        });
-        await _waitForNativeReady(seq);
-      } catch (_) {
-        if (mounted && seq == _playSeq) setState(() => _loadingPlayer = false);
+        if (started) {
+          setState(() {
+            _musicVideoMode = false;
+            _loadingPlayer = false;
+          });
+          _startNativeStatePolling();
+        } else {
+          final state = await _newPipeChannel.invokeMapMethod<String, dynamic>('nativeState');
+          final detail = (state?['error'] ?? '').toString();
+          throw StateError(detail.isNotEmpty ? detail : 'Não foi possível iniciar o áudio.');
+        }
+      } catch (error) {
+        if (mounted && seq == _playSeq) {
+          setState(() => _loadingPlayer = false);
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('Falha ao mudar para áudio: $error'),
+            duration: const Duration(seconds: 4),
+          ));
+        }
       }
       return;
     }
@@ -3553,99 +3606,93 @@ class _HomeScreenState extends State<HomeScreen>
       {
         Object? lastError;
         var started = false;
-        final videoFallbackIds = <String>[...ids.take(3)];
-        for (final videoId in ids.take(3)) {
+        final candidates = <String>[...ids.take(3)];
+        for (final videoId in candidates) {
           if (!mounted || seq != _playSeq) return;
           track.youtubeVideoId = videoId;
           _idCache[queryKey] = videoId;
           try {
-            if (await _startAudioOnly(videoId, seq)) {
-              started = true;
-              break;
+            // Video-first: resolve the same YouTube video/audio streams used
+            // by the working native video path, then let ExoPlayer play them.
+            final streams = await _newPipeChannel.invokeMapMethod<String, dynamic>(
+              'extractYouTubeStreams',
+              {'videoId': videoId, 'maxHeight': 2160},
+            ).timeout(const Duration(seconds: 20));
+            final videoUrl = (streams?['videoUrl'] ?? '').toString().trim();
+            if (!videoUrl.startsWith('http')) {
+              throw StateError('O YouTube não devolveu um URL de vídeo válido.');
             }
-            lastError = StateError('O stream de áudio não ficou pronto.');
+            final audioUrl = (streams?['audioUrl'] ?? '').toString().trim();
+            final videoMime = (streams?['videoMimeType'] ?? '').toString();
+            final audioMime = (streams?['audioMimeType'] ?? '').toString();
+            await _newPipeChannel.invokeMethod('playNative', {
+              'videoUrl': videoUrl,
+              'audioUrl': audioUrl,
+              'headers': streams?['headers'] ?? {},
+              'videoMimeType': videoMime,
+              'audioMimeType': audioMime,
+              'title': track.title,
+              'artist': track.artist,
+              'startPositionMs': 0,
+              'playWhenReady': true,
+              'startMediaService': true,
+            }).timeout(const Duration(seconds: 12));
+            if (!await _waitForNativeReady(seq)) {
+              final state = await _newPipeChannel.invokeMapMethod<String, dynamic>('nativeState');
+              final detail = (state?['error'] ?? '').toString();
+              throw StateError(detail.isNotEmpty ? detail : 'O vídeo não ficou pronto no ExoPlayer.');
+            }
+            final width = (streams?['width'] as num?)?.toDouble() ?? 0;
+            final height = (streams?['height'] as num?)?.toDouble() ?? 0;
+            if (!mounted || seq != _playSeq) return;
+            _currentAudioStream = audioUrl.startsWith('http')
+                ? {
+                    'audioUrl': audioUrl,
+                    'audioMimeType': audioMime,
+                    'headers': streams?['headers'] ?? {},
+                    'resolver': 'NewPipe',
+                  }
+                : null;
+            setState(() {
+              _musicVideoMode = true;
+              _musicVideoAspectRatio = width > 0 && height > 0
+                  ? (width / height).clamp(0.5, 2.4).toDouble()
+                  : 16 / 9;
+              _nativeReady = true;
+              _loadingPlayer = false;
+              _playerControlsVisible = false;
+            });
+            _startNativeStatePolling();
+            started = true;
+            break;
           } catch (error) {
             lastError = error;
+            await _newPipeChannel.invokeMethod('stopNative').catchError((_) {});
           }
         }
+
+        // If video extraction/playback is unavailable, retain a functional
+        // fallback: resolve audio-only streams and start the music in audio mode.
         if (!started) {
-          final broaderIds = await _findMatchingVideoIds(track, broadSearch: true)
-              .timeout(const Duration(seconds: 9), onTimeout: () => <String>[]);
-          final extraIds = broaderIds.where((id) => !ids.contains(id)).take(3).toList();
-          videoFallbackIds.addAll(extraIds);
-          for (final videoId in extraIds) {
-            if (!mounted || seq != _playSeq) return;
-            track.youtubeVideoId = videoId;
-            _idCache[queryKey] = videoId;
-            try {
-              if (await _startAudioOnly(videoId, seq)) { started = true; break; }
-              lastError = StateError('A fonte alternativa não forneceu áudio reproduzível.');
-            } catch (error) { lastError = error; }
-          }
-        }
-        if (!started) {
-          // Última alternativa: se nenhum áudio isolado for acessível,
-          // reproduzir a stream de vídeo com áudio (muxed ou áudio/vídeo
-          // separados) em vez de deixar a música sem reprodução.
-          for (final videoId in videoFallbackIds.take(6)) {
+          for (final videoId in candidates) {
             if (!mounted || seq != _playSeq) return;
             try {
-              final streams = await _newPipeChannel.invokeMapMethod<String, dynamic>(
-                'extractYouTubeStreams',
-                {'videoId': videoId, 'maxHeight': 2160},
-              ).timeout(const Duration(seconds: 18));
-              final videoUrl = (streams?['videoUrl'] ?? '').toString().trim();
-              if (!videoUrl.startsWith('http')) continue;
-              final audioUrl = (streams?['audioUrl'] ?? '').toString().trim();
-              final videoMime = (streams?['videoMimeType'] ?? '').toString();
-              final audioMime = (streams?['audioMimeType'] ?? '').toString();
-              await _newPipeChannel.invokeMethod('playNative', {
-                'videoUrl': videoUrl,
-                'audioUrl': audioUrl,
-                'headers': streams?['headers'] ?? {},
-                'videoMimeType': videoMime,
-                'audioMimeType': audioMime,
-                'title': track.title,
-                'artist': track.artist,
-                'startPositionMs': 0,
-                'playWhenReady': true,
-                'startMediaService': true,
-              }).timeout(const Duration(seconds: 10));
-              if (!await _waitForNativeReady(seq)) {
-                await _newPipeChannel.invokeMethod('stopNative').catchError((_) {});
-                continue;
+              if (await _startAudioOnly(videoId, seq)) {
+                started = true;
+                break;
               }
-              final width = (streams?['width'] as num?)?.toDouble() ?? 0;
-              final height = (streams?['height'] as num?)?.toDouble() ?? 0;
-              if (!mounted || seq != _playSeq) return;
-              track.youtubeVideoId = videoId;
-              _currentAudioStream = audioUrl.startsWith('http')
-                  ? {'audioUrl': audioUrl, 'audioMimeType': audioMime}
-                  : null;
-              setState(() {
-                _musicVideoMode = true;
-                _musicVideoAspectRatio = width > 0 && height > 0
-                    ? (width / height).clamp(0.5, 2.4).toDouble()
-                    : 16 / 9;
-                _nativeReady = true;
-                _loadingPlayer = false;
-                _playerControlsVisible = false;
-              });
-              started = true;
-              break;
+              lastError = StateError('A stream de áudio não ficou pronta.');
             } catch (error) {
               lastError = error;
-              await _newPipeChannel.invokeMethod('stopNative').catchError((_) {});
             }
           }
         }
         if (!started) {
           throw StateError(lastError?.toString() ??
-              'Não foi possível iniciar áudio ou vídeo para esta música.');
+              'Não foi possível iniciar vídeo nem áudio para esta música.');
         }
         unawaited(_savePlaybackCache());
         _prefetchNext(_queue, _qIdx);
-        // Pré-carregar o vídeo oficial em segundo plano, sem bloquear a reprodução.
         unawaited(_prefetchOfficialArtistVideo(track, seq));
         return;
       }
