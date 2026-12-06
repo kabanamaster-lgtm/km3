@@ -4852,10 +4852,9 @@ class _HomeScreenState extends State<HomeScreen>
           ),
           LayoutBuilder(
             builder: (context, constraints) {
-              // Destaques contínuos em formato quadrado, igual à capa do single.
-              // Mantém a proporção original da arte e evita cartões panorâmicos forçados.
-              final cardWidth = (constraints.maxWidth * 0.205).clamp(176.0, 232.0);
-              final cardHeight = cardWidth;
+              // Destaques panorâmicos para ecrãs largos, legíveis à distância.
+              final cardWidth = (constraints.maxWidth * 0.22).clamp(240.0, 320.0);
+              final cardHeight = cardWidth * 0.68;
               return SizedBox(
                 height: cardHeight,
                 child: ListView.separated(
@@ -5713,7 +5712,7 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  Widget _playerView(BuildContext ctx, bool tv, bool ready, int durMs,
+  Widget _playerView(BuildContext ctx, bool tv, bool wideLayout, bool ready, int durMs,
       double maxMs, double posMs) {
     final t = _cur!;
     final playing = ready && _nativePlaying;
@@ -5760,7 +5759,7 @@ class _HomeScreenState extends State<HomeScreen>
               policy: ReadingOrderTraversalPolicy(),
               child: _splitPlayerBody(
                   ctx, t, playing, ready, durMs, maxMs, posMs,
-                  horizontal: tv),
+                  horizontal: wideLayout),
             ),
           ),
         ],
@@ -5958,6 +5957,9 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   Widget build(BuildContext context) {
     final tv = _isTvDevice;
+    final mediaSize = MediaQuery.sizeOf(context);
+    final wideLayout = tv ||
+        (mediaSize.width >= 700 && mediaSize.width > mediaSize.height);
     final ready = _nativeReady;
     final ar = _cur != null ? _mediaAspectRatio(_cur!, ready, tv: tv) : (16 / 9);
     final durMs = _nativeDurationMs.round();
@@ -5983,7 +5985,7 @@ class _HomeScreenState extends State<HomeScreen>
         canRequestFocus: false,
         onKeyEvent: _handleTvRemoteNavigation,
         child: Scaffold(
-      bottomNavigationBar: tv
+      bottomNavigationBar: wideLayout
           ? null
           : SafeArea(
               top: false,
@@ -6023,10 +6025,10 @@ class _HomeScreenState extends State<HomeScreen>
             children: [
               Column(
                 children: [
-                  if (_cur == null || _minimized || tv)
+                  if (_cur == null || _minimized || wideLayout)
                     Padding(
-                    padding: EdgeInsets.fromLTRB(20, tv ? 16 : 12, 20, 10),
-                    child: tv
+                    padding: EdgeInsets.fromLTRB(20, wideLayout ? 16 : 12, 20, 10),
+                    child: wideLayout
                         ? Stack(
                             alignment: Alignment.center,
                             children: [
@@ -6172,10 +6174,10 @@ class _HomeScreenState extends State<HomeScreen>
                             children: [
                               Center(
                             child: ConstrainedBox(
-                              constraints: BoxConstraints(maxWidth: tv ? 1600 : 1280),
+                              constraints: BoxConstraints(maxWidth: wideLayout ? 1760 : 1280),
                               child: (_cur != null && !_minimized)
                                   ? _playerView(
-                                      context, tv, ready, durMs, maxMs, posMs)
+                                      context, tv, wideLayout, ready, durMs, maxMs, posMs)
                                   : SingleChildScrollView(
                                       controller: _scrollCtrl,
                                       physics: const BouncingScrollPhysics(),
@@ -6185,7 +6187,7 @@ class _HomeScreenState extends State<HomeScreen>
                                         crossAxisAlignment:
                                             CrossAxisAlignment.start,
                                         children: [
-                                          if (_tab == 0) _homeView(tv),
+                                          if (_tab == 0) _homeView(wideLayout),
                                                                                     if (_tab == 1)
                                             Container(
                                               padding: EdgeInsets.zero,
@@ -6267,7 +6269,7 @@ class _HomeScreenState extends State<HomeScreen>
                                                       _trackList(
                                                         title: 'Sugestões para ti',
                                                         tracks: _personalSearchSuggestions(),
-                                                        tv: tv,
+                                                        tv: wideLayout,
                                                         queueTitle: 'Sugestões',
                                                         firstItemFocusNode: tv ? _searchTrackResultFocus : null,
                                                       ),
@@ -6278,7 +6280,7 @@ class _HomeScreenState extends State<HomeScreen>
                                                       _carouselItems(
                                                           title: 'Álbuns',
                                                           items: _searchAlbums,
-                                                          tv: tv,
+                                                          tv: wideLayout,
                                                           favAlbum: true,
                                                           firstItemFocusNode: tv ? _searchAlbumResultFocus : null),
                                                     ],
@@ -6290,7 +6292,7 @@ class _HomeScreenState extends State<HomeScreen>
                                                           title: 'Músicas',
                                                           tracks:
                                                               _searchTracks,
-                                                          tv: tv,
+                                                          tv: wideLayout,
                                                           queueTitle:
                                                               'Pesquisa',
                                                           firstItemFocusNode: tv ? _searchTrackResultFocus : null),
@@ -6319,7 +6321,7 @@ class _HomeScreenState extends State<HomeScreen>
                                                 ],
                                               ),
                                             ),
-                                          if (_tab == 2) _favoritesView(tv),
+                                          if (_tab == 2) _favoritesView(wideLayout),
                                         ],
                                       ),
                                     ),
@@ -6339,6 +6341,7 @@ class _HomeScreenState extends State<HomeScreen>
                                 onOpenTvTab: () => _selectTab(3),
                                  onPlaybackStarted: () { if (mounted) setState(() => _lastMiniPlayer = 'tv'); },
                                  isTvDevice: tv,
+                                 wideLayout: wideLayout,
                               ),
                             ]),
                   ),
@@ -6426,11 +6429,12 @@ class _KMTvProgramme {
 }
 class KMTvScreen extends StatefulWidget {
   final bool embedded;
+  final bool wideLayout;
   final VoidCallback? onPlaybackStarted;
   final VoidCallback? onStateChanged;
   final VoidCallback? onOpenTvTab;
   final bool isTvDevice;
-  const KMTvScreen({super.key, this.embedded = false, this.onPlaybackStarted, this.onStateChanged, this.onOpenTvTab, this.isTvDevice = false});
+  const KMTvScreen({super.key, this.embedded = false, this.wideLayout = false, this.onPlaybackStarted, this.onStateChanged, this.onOpenTvTab, this.isTvDevice = false});
   @override
   State<KMTvScreen> createState() => _KMTvScreenState();
 }
