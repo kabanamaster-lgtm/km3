@@ -700,6 +700,8 @@ class _HomeScreenState extends State<HomeScreen>
   bool _relatedQueuePrepared = false;
   bool _dragging = false;
   bool _minimized = false;
+  bool _isTvDevice = false;
+  String _lastMiniPlayer = 'music';
   bool _playerControlsVisible = false;
   Timer? _playerControlsHideTimer;
   bool _miniPlayerControlsVisible = true;
@@ -735,6 +737,7 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   void initState() {
     super.initState();
+    unawaited(_detectTvDevice());
     _playerEventsChannel.setMethodCallHandler((call) async {
       if (call.method == 'interaction' && mounted && _cur != null) {
         final interaction = call.arguments?.toString() ?? '';
@@ -758,6 +761,15 @@ class _HomeScreenState extends State<HomeScreen>
     Future.delayed(const Duration(seconds: 6), () {
       if (mounted) unawaited(_checkForUpdatesOnStartup());
     });
+  }
+
+  Future<void> _detectTvDevice() async {
+    try {
+      final isTv = await _newPipeChannel.invokeMethod<bool>('isTvDevice') ?? false;
+      if (mounted) setState(() => _isTvDevice = isTv);
+    } catch (_) {
+      if (mounted) setState(() => _isTvDevice = false);
+    }
   }
 
   String _decodeHtmlEntities(String input) {
@@ -2070,11 +2082,13 @@ class _HomeScreenState extends State<HomeScreen>
 
   Future<void> _syncPlaybackForTab(int idx, int previousTab) async {
     if (idx == 3) {
+      if (mounted) setState(() => _lastMiniPlayer = 'tv');
       await _pauseMusicForTv();
       await _tvScreenKey.currentState?.activateForTab();
       return;
     }
     if (previousTab == 3) {
+      if (_cur != null && mounted) setState(() => _lastMiniPlayer = 'music');
       await _tvScreenKey.currentState?.deactivateForTab();
       if (_musicSessionBeforeTv && _cur != null) {
         if (mounted) setState(() => _miniPlayerControlsVisible = true);
@@ -2110,6 +2124,8 @@ class _HomeScreenState extends State<HomeScreen>
     if (idx < 0 || idx > 3) return;
     final previousTab = _tab;
     setState(() {
+      if (idx == 3) _lastMiniPlayer = 'tv';
+      else if (previousTab == 3 && _cur != null) _lastMiniPlayer = 'music';
       _tab = idx;
       if (_cur != null && _nativeReady) {
         _minimized = true;
@@ -2118,7 +2134,7 @@ class _HomeScreenState extends State<HomeScreen>
     });
     if (_cur != null && _nativeReady) _scheduleMiniPlayerControlsHide();
     unawaited(_syncPlaybackForTab(idx, previousTab));
-    if (idx == 1 && MediaQuery.of(context).size.width > 700) {
+    if (idx == 1 && _isTvDevice) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _tab == 1) _searchFocus.requestFocus();
       });
@@ -3353,10 +3369,8 @@ class _HomeScreenState extends State<HomeScreen>
           _playerControlsVisible = false;
         });
         _playerControlsHideTimer?.cancel();
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('O vídeo não está disponível. O áudio continua a tocar.'),
-          duration: Duration(seconds: 3),
-        ));
+        // Falhas de vídeo ao alternar de modo são silenciosas; o áudio
+        // é restaurado sem interromper a experiência.
       }
     }
   }
@@ -3535,8 +3549,12 @@ class _HomeScreenState extends State<HomeScreen>
                         _dragMs = value;
                       }),
                       onChangeEnd: (value) async {
-                        await _newPipeChannel.invokeMethod(
-                          'seekNative', {'positionMs': value.round()});
+                        try {
+                          await _newPipeChannel.invokeMethod(
+                            'seekNative', {'positionMs': value.round()});
+                        } catch (_) {
+                          // Ocultar falhas momentâneas de seek.
+                        }
                         if (mounted) setState(() {
                           _dragging = false;
                           _dragMs = value;
@@ -3755,6 +3773,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   Future<void> _playAt(List<KMTrack> list, int idx,
       {String? title, KMCollectionItem? collection}) async {
+    _lastMiniPlayer = 'music';
     if (idx < 0 || idx >= list.length) return;
     final keepShuffle = identical(list, _queue) && _queueShuffled;
     await _tvScreenKey.currentState?.pauseForTab();
@@ -5112,7 +5131,7 @@ class _HomeScreenState extends State<HomeScreen>
 
 
     final playerCard = ClipRRect(
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(_lyricsEnabled ? 0 : 18),
       child: LayoutBuilder(
         builder: (context, constraints) => Focus(
           autofocus: horizontal && _lyricsEnabled,
@@ -5154,18 +5173,20 @@ class _HomeScreenState extends State<HomeScreen>
               AnimatedContainer(
                 duration: const Duration(milliseconds: 900),
                 curve: Curves.easeInOutCubic,
-                decoration: BoxDecoration(
-                  gradient: RadialGradient(
-                    center: const Alignment(0, -0.55),
-                    radius: 1.25,
-                    colors: [
-                      playerPalette[0].withOpacity(0.58),
-                      playerPalette[1].withOpacity(0.82),
-                      playerPalette[2],
-                    ],
-                    stops: const [0, 0.58, 1],
-                  ),
-                ),
+                decoration: _lyricsEnabled
+                    ? const BoxDecoration(color: Colors.transparent)
+                    : BoxDecoration(
+                        gradient: RadialGradient(
+                          center: const Alignment(0, -0.55),
+                          radius: 1.25,
+                          colors: [
+                            playerPalette[0].withOpacity(0.58),
+                            playerPalette[1].withOpacity(0.82),
+                            playerPalette[2],
+                          ],
+                          stops: const [0, 0.58, 1],
+                        ),
+                      ),
               ),
               AnimatedSwitcher(
                 duration: const Duration(milliseconds: 160),
@@ -5343,8 +5364,12 @@ class _HomeScreenState extends State<HomeScreen>
               }),
               onChangeEnd: (value) async {
                 if (ready) {
-                  await _newPipeChannel.invokeMethod(
-                    'seekNative', {'positionMs': value.round()});
+                  try {
+                    await _newPipeChannel.invokeMethod(
+                      'seekNative', {'positionMs': value.round()});
+                  } catch (_) {
+                    // A procura não deve gerar mensagens de erro no ecrã.
+                  }
                 }
                 if (mounted) setState(() {
                   _dragging = false;
@@ -5572,10 +5597,14 @@ class _HomeScreenState extends State<HomeScreen>
       // A quick, eased swipe reveals or dismisses the related queue.
       onVerticalDragEnd: (details) {
         final velocity = details.primaryVelocity ?? 0;
-        if (velocity < -120 && !_relatedExpanded) {
-          setState(() => _relatedExpanded = true);
-        } else if (velocity > 120 && _relatedExpanded) {
-          setState(() => _relatedExpanded = false);
+        if (velocity < -120) {
+          if (!_relatedExpanded) setState(() => _relatedExpanded = true);
+        } else if (velocity > 120) {
+          if (_relatedExpanded) {
+            setState(() => _relatedExpanded = false);
+          } else {
+            _minimizePlayer();
+          }
         }
       },
       child: AnimatedSize(
@@ -5822,7 +5851,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   @override
   Widget build(BuildContext context) {
-    final tv = MediaQuery.of(context).size.width > 700;
+    final tv = _isTvDevice;
     final ready = _nativeReady;
     final ar = _cur != null ? _mediaAspectRatio(_cur!, ready, tv: tv) : (16 / 9);
     final durMs = _nativeDurationMs.round();
@@ -6186,15 +6215,19 @@ class _HomeScreenState extends State<HomeScreen>
                                 embedded: true,
                                 onStateChanged: () { if (mounted) setState(() {}); },
                                 onOpenTvTab: () => _selectTab(3),
+                                 onPlaybackStarted: () { if (mounted) setState(() => _lastMiniPlayer = 'tv'); },
+                                 isTvDevice: tv,
                               ),
                             ]),
                   ),
-                  if (_tab != 3 && _tvScreenKey.currentState?.hasPlayer == true)
+                  if (_tab != 3 && _lastMiniPlayer == 'tv' &&
+                      _tvScreenKey.currentState?.hasPlayer == true)
                     ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 1280),
                       child: _tvScreenKey.currentState!.buildSharedMiniPlayer(tv),
-                    ),
-                  if (_cur != null && _minimized)
+                    )
+                  else if (_tab != 3 && _lastMiniPlayer == 'music' &&
+                      _cur != null && _minimized)
                     ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 1280),
                       child: _miniPlayer(tv, ready, durMs, maxMs, posMs, ar),
@@ -6261,7 +6294,8 @@ class KMTvScreen extends StatefulWidget {
   final VoidCallback? onPlaybackStarted;
   final VoidCallback? onStateChanged;
   final VoidCallback? onOpenTvTab;
-  const KMTvScreen({super.key, this.embedded = false, this.onPlaybackStarted, this.onStateChanged, this.onOpenTvTab});
+  final bool isTvDevice;
+  const KMTvScreen({super.key, this.embedded = false, this.onPlaybackStarted, this.onStateChanged, this.onOpenTvTab, this.isTvDevice = false});
   @override
   State<KMTvScreen> createState() => _KMTvScreenState();
 }
@@ -6481,13 +6515,13 @@ Future<void> activateForTab() async {
           name = null; id = null; logo = null; group = null;
         }
       }
-      // Prioridade editorial: TVI primeiro, CNN logo a seguir.
+      // CNN Portugal é o primeiro canal da lista.
       // A CNN só é apresentada se existir na M3U e passar a validação técnica.
       int priority(_KMTvChannel channel) {
         final n = channel.name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
-        if (n == 'tvi' || n == 'tvihd') return 0;
-        if (n.startsWith('tvi') || n.startsWith('vmaistvi') || n.startsWith('vtvi')) return 1;
-        if (n == 'cnnportugal' || n.startsWith('cnnportugalhd')) return 2;
+        if (n == 'cnn' || n == 'cnnportugal' || n.startsWith('cnnportugalhd')) return 0;
+        if (n == 'tvi' || n == 'tvihd') return 1;
+        if (n.startsWith('tvi') || n.startsWith('vmaistvi') || n.startsWith('vtvi')) return 2;
         return 3;
       }
 
@@ -6806,8 +6840,7 @@ Future<void> activateForTab() async {
     final failedChannel = _channels[index];
     widget.onPlaybackStarted?.call();
     final previous = _player;
-    final isTvDevice = MediaQuery.of(context).size.width > 700;
-    final useFullscreen = fullscreen && isTvDevice;
+    final useFullscreen = fullscreen && !widget.isTvDevice;
     setState(() { _selected = index; _fullScreen = useFullscreen; _starting = true; _controls = true; _message = null; });
     widget.onStateChanged?.call();
     if (useFullscreen) {
@@ -6903,7 +6936,7 @@ Future<void> activateForTab() async {
 
   @override
   Widget build(BuildContext context) {
-    final tv = MediaQuery.of(context).size.width > 700;
+    final tv = widget.isTvDevice;
     return WillPopScope(
       onWillPop: _fullScreen ? _onBack : (widget.embedded ? () async => true : _onBack),
       child: Scaffold(
@@ -7059,7 +7092,7 @@ Future<void> activateForTab() async {
           child: Builder(builder: (context) {
             final focused = Focus.of(context).hasFocus;
             return InkWell(
-              onTap: () => _playChannel(index, fullscreen: false),
+              onTap: () => _playChannel(index, fullscreen: !widget.isTvDevice),
               borderRadius: BorderRadius.circular(14),
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 140),
