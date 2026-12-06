@@ -5,6 +5,7 @@ import android.view.View
 import android.widget.FrameLayout
 import com.google.android.exoplayer2.C
 import com.google.android.exoplayer2.ExoPlayer
+import com.google.android.exoplayer2.DefaultLoadControl
 import com.google.android.exoplayer2.MediaItem
 import com.google.android.exoplayer2.Player
 import com.google.android.exoplayer2.PlaybackException
@@ -30,10 +31,23 @@ internal object KMNativePlayer {
         exoPlayer?.let { return it }
         val http = DefaultHttpDataSource.Factory()
             .setUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36")
-            .setConnectTimeoutMs(12000).setReadTimeoutMs(20000).setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15000).setReadTimeoutMs(30000).setAllowCrossProtocolRedirects(true)
             .setDefaultRequestProperties(mapOf("Referer" to "https://www.youtube.com/", "Origin" to "https://www.youtube.com"))
+        // Larger rebuffer reserve helps audio continue through short Wi-Fi
+        // drops instead of repeatedly stalling mid-track.
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                15_000, // minimum buffer
+                60_000, // maximum buffer
+                1_500,  // initial playback buffer
+                5_000   // buffer required after a rebuffer
+            )
+            .build()
         val factory = DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx.applicationContext, http))
-        val p = ExoPlayer.Builder(ctx.applicationContext).setMediaSourceFactory(factory).build()
+        val p = ExoPlayer.Builder(ctx.applicationContext)
+            .setLoadControl(loadControl)
+            .setMediaSourceFactory(factory)
+            .build()
         p.repeatMode = Player.REPEAT_MODE_OFF
         p.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
@@ -61,7 +75,7 @@ internal object KMNativePlayer {
     private fun mediaFactory(ctx: Context): DefaultMediaSourceFactory {
         val http = DefaultHttpDataSource.Factory()
             .setUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36")
-            .setConnectTimeoutMs(12000).setReadTimeoutMs(20000).setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15000).setReadTimeoutMs(30000).setAllowCrossProtocolRedirects(true)
             .setDefaultRequestProperties(mapOf("Referer" to "https://www.youtube.com/", "Origin" to "https://www.youtube.com"))
         return DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx.applicationContext, http))
     }
