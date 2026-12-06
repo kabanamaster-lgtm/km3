@@ -115,8 +115,8 @@ internal object NewPipeExtractorBridge {
                     (muxed == null || videoOnly.getHeight() > muxed.getHeight())
                 val data = if (useSeparate) mapOf(
                     "videoUrl" to videoOnly!!.getContent(), "audioUrl" to audio!!.getContent(),
-                    "videoMimeType" to (videoOnly.getFormat()?.getMimeType() ?: ""),
-                    "audioMimeType" to (audio.getFormat()?.getMimeType() ?: ""),
+                    "videoMimeType" to (videoOnly!!.getFormat()?.getMimeType() ?: ""),
+                    "audioMimeType" to (audio!!.getFormat()?.getMimeType() ?: ""),
                     "width" to videoOnly.getWidth(), "height" to videoOnly.getHeight(), "mode" to "separate"
                 ) else if (muxed != null) mapOf(
                     "videoUrl" to muxed.getContent(), "audioUrl" to "",
