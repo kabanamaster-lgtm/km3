@@ -15,7 +15,8 @@ class MainActivity : FlutterActivity() {
             flutterEngine.dartExecutor.binaryMessenger,
             "km.newpipe/extractor"
         ).setMethodCallHandler { call, result ->
-            when (call.method) {
+            try {
+                when (call.method) {
                 "isTvDevice" -> {
                     val uiMode = resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK
                     result.success(
@@ -66,7 +67,12 @@ class MainActivity : FlutterActivity() {
                 }
                 "seekNative" -> { KMNativePlayer.seek(call.argument<Number>("positionMs")?.toLong() ?: 0L); result.success(true) }
                 "stopNative" -> { KMNativePlayer.stop(); result.success(true) }
-                else -> result.notImplemented()
+                    else -> result.notImplemented()
+                }
+            } catch (error: Exception) {
+                // Invalid playback arguments or a transient ExoPlayer failure
+                // must be returned to Flutter, never crash the Android process.
+                result.error("KM_NATIVE_ERROR", error.message ?: "Native playback failed", null)
             }
         }
     }
