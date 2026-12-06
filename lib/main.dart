@@ -6261,7 +6261,7 @@ Future<void> activateForTab() async {
               win.performance.getEntriesByType('resource').forEach(entry => {
                 const url = entry && entry.name ? String(entry.name) : '';
                 if (/^https?:\\/\\//i.test(url) &&
-                    /\\.(m3u8|mpd)(?:$|[?#])|\\.(mp4|webm)(?:$|[?#])/i.test(url)) {
+                    /\\.(m3u8|mpd)(?:\$|[?#])|\\.(mp4|webm)(?:\$|[?#])/i.test(url)) {
                   networkCandidates.push(url);
                 }
               });
@@ -6320,8 +6320,8 @@ Future<void> activateForTab() async {
           !url.startsWith('blob:')) || '';
         const manifestCandidates = [...new Set(networkCandidates)];
         manifestCandidates.sort((a, b) => {
-          const score = url => /\\.m3u8(?:$|[?#])/i.test(url) ? 3 :
-            /\\.mpd(?:$|[?#])/i.test(url) ? 2 : 1;
+          const score = url => /\\.m3u8(?:\$|[?#])/i.test(url) ? 3 :
+            /\\.mpd(?:\$|[?#])/i.test(url) ? 2 : 1;
           return score(b) - score(a);
         });
         const streamUrl = directUrl || manifestCandidates[0] || '';
