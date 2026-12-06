@@ -3230,12 +3230,12 @@ class _HomeScreenState extends State<HomeScreen>
         if (videoId.length != 11 || !mounted || seq != _playSeq) return false;
 
         // Uma única extração NewPipe obtém o melhor formato disponível:
-        // muxed quando existe ou vídeo+áudio separados, sempre até 1080p.
+        // muxed quando existe ou vídeo+áudio separados, preferindo 1080p/720p.
         // Evita pedir duas vezes StreamInfo para o mesmo vídeo.
         try {
           final streams = await _newPipeChannel.invokeMapMethod<String, dynamic>(
             'extractYouTubeStreams',
-            {'videoId': videoId, 'maxHeight': 4320},
+            {'videoId': videoId, 'maxHeight': 1080},
           ).timeout(const Duration(seconds: 22));
           final videoUrl = (streams?['videoUrl'] ?? '').toString().trim();
           final audioUrl = (streams?['audioUrl'] ?? '').toString().trim();
@@ -5061,9 +5061,9 @@ class _HomeScreenState extends State<HomeScreen>
                     center: const Alignment(0, -0.55),
                     radius: 1.25,
                     colors: [
-                      playerPalette[0].withOpacity(0.38),
-                      playerPalette[1].withOpacity(0.30),
-                      const Color(0xFF050507),
+                      playerPalette[0].withOpacity(0.58),
+                      playerPalette[1].withOpacity(0.82),
+                      playerPalette[2],
                     ],
                     stops: const [0, 0.58, 1],
                   ),
