@@ -5445,10 +5445,6 @@ class _HomeScreenState extends State<HomeScreen>
                 icon: const Icon(Icons.person_search_rounded,
                     color: Colors.white70, size: 21),
               ),
-              if (_activeCollection != null &&
-                  _activeCollection!.type == KMCollectionType.album)
-                _heart(_isFavAlbum(_activeCollection!),
-                    () => _toggleFavAlbum(_activeCollection!), size: 19),
             ],
           ),
           const SizedBox(height: 3),
