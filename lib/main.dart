@@ -2144,6 +2144,10 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<bool> _handleSystemBack() async {
+    if (_lyricsEnabled) {
+      await _toggleLyrics();
+      return false;
+    }
     if (_cur != null && !_minimized) {
       setState(() {
         _minimized = true;
@@ -2808,7 +2812,7 @@ class _HomeScreenState extends State<HomeScreen>
     // Para música/VOD preferimos um stream muxed direto (áudio + vídeo),
     // evitando manifests HLS de live que podem não servir para videoclipes.
     try {
-      final maxHeight = maxQuality == yt.VideoQuality.medium480 ? 480 : 1080;
+      final maxHeight = maxQuality == yt.VideoQuality.medium480 ? 480 : 4320;
       final extracted = await _newPipeChannel.invokeMapMethod<String, dynamic>(
         'extractYouTubeStream',
         {
@@ -5723,7 +5727,7 @@ class _HomeScreenState extends State<HomeScreen>
     return WillPopScope(
       onWillPop: _handleSystemBack,
       child: Scaffold(
-      bottomNavigationBar: tv
+      bottomNavigationBar: (tv || _lyricsEnabled)
           ? null
           : SafeArea(
               top: false,
@@ -5763,7 +5767,7 @@ class _HomeScreenState extends State<HomeScreen>
             children: [
               Column(
                 children: [
-                  if (_cur == null || _minimized || tv)
+                  if (!_lyricsEnabled && (_cur == null || _minimized || tv))
                     Padding(
                     padding: EdgeInsets.fromLTRB(20, tv ? 16 : 12, 20, 10),
                     child: tv
