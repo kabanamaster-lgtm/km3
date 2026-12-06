@@ -120,6 +120,10 @@ internal object KMNativePlayer {
         return mapOf(
             "ready" to (p.playbackState == Player.STATE_READY),
             "playing" to p.isPlaying,
+            // Dart needs this flag to distinguish an intentional pause from a
+            // stream that has silently stalled while playback is still wanted.
+            "playWhenReady" to p.playWhenReady,
+            "playbackState" to p.playbackState,
             "buffering" to (p.playbackState == Player.STATE_BUFFERING),
             "positionMs" to p.currentPosition,
             "durationMs" to duration,
