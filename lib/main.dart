@@ -728,7 +728,12 @@ class _HomeScreenState extends State<HomeScreen>
 
   Timer? _nativeStateTimer;
   DateTime? _nativeBufferingSince;
-  bool _nativeBufferRecoveryUsed = false;
+  DateTime? _nativeLastProgressAt;
+  DateTime? _nativeLastRecoveryAt;
+  DateTime? _nativeErrorSince;
+  double _nativeLastObservedPositionMs = -1;
+  int _nativeRecoveryAttempts = 0;
+  bool _nativePollingInFlight = false;
   bool _nativeBufferRecoveryRunning = false;
   bool _nativeReady = false, _nativePlaying = false, _nativeBuffering = false;
   double _nativePositionMs = 0, _nativeDurationMs = 0;
@@ -2920,24 +2925,45 @@ class _HomeScreenState extends State<HomeScreen>
 
   void _startNativeStatePolling() {
     _nativeStateTimer?.cancel();
-    _nativeStateTimer = Timer.periodic(const Duration(milliseconds: 350), (_) async {
-      if (!mounted) return;
+    _nativeStateTimer = Timer.periodic(const Duration(milliseconds: 500), (_) async {
+      if (!mounted || _nativePollingInFlight) return;
+      _nativePollingInFlight = true;
       try {
-        final s = await _newPipeChannel.invokeMapMethod<String, dynamic>('nativeState');
+        final s = await _newPipeChannel.invokeMapMethod<String, dynamic>('nativeState')
+            .timeout(const Duration(seconds: 2));
         if (s == null || !mounted) return;
+        final now = DateTime.now();
         final ready = s['ready'] == true;
         final buffering = s['buffering'] == true;
         final wantsPlayback = s['playWhenReady'] == true;
+        final playing = s['playing'] == true;
         final positionMs = (s['positionMs'] as num?)?.toDouble() ?? 0;
         final durationMs = (s['durationMs'] as num?)?.toDouble() ?? 0;
+        final nativeError = (s['error'] ?? '').toString().trim();
+
+        if (_nativeLastObservedPositionMs < 0 ||
+            positionMs > _nativeLastObservedPositionMs + 350) {
+          _nativeLastProgressAt = now;
+          _nativeLastObservedPositionMs = positionMs;
+          if (playing) {
+            _nativeRecoveryAttempts = 0;
+            _nativeErrorSince = null;
+          }
+        } else if (positionMs < _nativeLastObservedPositionMs - 1500) {
+          // A seek or a new media item resets the progress watchdog.
+          _nativeLastProgressAt = now;
+          _nativeLastObservedPositionMs = positionMs;
+        }
+
         setState(() {
           _nativeReady = ready;
-          _nativePlaying = s['playing'] == true;
+          _nativePlaying = playing;
           _nativeBuffering = buffering;
           _nativePositionMs = positionMs;
-          _nativeDurationMs = (s['durationMs'] as num?)?.toDouble() ?? 0;
+          _nativeDurationMs = durationMs;
           if (ready) _loadingPlayer = false;
         });
+
         if (ready && durationMs > 0 &&
             durationMs - positionMs <= 30000 &&
             !_nextPrefetchNearEndTriggered) {
@@ -2949,21 +2975,48 @@ class _HomeScreenState extends State<HomeScreen>
             unawaited(_continueWithRelated(_cur!, _playSeq, startPlayback: false));
           }
         }
+
+        if (nativeError.isNotEmpty) {
+          _nativeErrorSince ??= now;
+        } else {
+          _nativeErrorSince = null;
+        }
         if (!buffering || !wantsPlayback) {
           _nativeBufferingSince = null;
         } else {
-          _nativeBufferingSince ??= DateTime.now();
-          final stalledFor = DateTime.now().difference(_nativeBufferingSince!);
-          if (stalledFor >= const Duration(seconds: 10) &&
-              !_nativeBufferRecoveryUsed && !_nativeBufferRecoveryRunning) {
-            final track = _cur;
-            if (track != null && (track.youtubeVideoId ?? '').isNotEmpty) {
-              _nativeBufferRecoveryUsed = true;
-              _nativeBufferRecoveryRunning = true;
-              unawaited(_recoverNativeBuffer(track, _playSeq, positionMs.round()));
-            }
+          _nativeBufferingSince ??= now;
+        }
+
+        // Detecta três tipos de falha: erro fatal do ExoPlayer, buffering
+        // prolongado ou player READY que deixou de avançar apesar de continuar
+        // com playWhenReady=true. Pausa voluntária nunca dispara recuperação.
+        final bufferingStalled = wantsPlayback &&
+            _nativeBufferingSince != null &&
+            now.difference(_nativeBufferingSince!) >= const Duration(seconds: 8);
+        final playbackStalled = wantsPlayback && ready && !playing &&
+            _nativeLastProgressAt != null &&
+            now.difference(_nativeLastProgressAt!) >= const Duration(seconds: 12);
+        final fatalError = wantsPlayback && nativeError.isNotEmpty &&
+            _nativeErrorSince != null &&
+            now.difference(_nativeErrorSince!) >= const Duration(seconds: 2);
+        final shouldRecover = _cur != null && wantsPlayback &&
+            (bufferingStalled || playbackStalled || fatalError) &&
+            !_nativeBufferRecoveryRunning;
+
+        if (shouldRecover) {
+          final lastRecovery = _nativeLastRecoveryAt;
+          final backoffSeconds = math.min(30, 5 * (1 << _nativeRecoveryAttempts.clamp(0, 2)));
+          final cooldownPassed = lastRecovery == null ||
+              now.difference(lastRecovery) >= Duration(seconds: backoffSeconds);
+          if (cooldownPassed) {
+            final track = _cur!;
+            final seq = _playSeq;
+            _nativeBufferRecoveryRunning = true;
+            _nativeRecoveryAttempts++;
+            unawaited(_recoverNativeBuffer(track, seq, positionMs.round()));
           }
         }
+
         if (s['ended'] == true && !_advancingOnEnd && _qIdx >= 0) {
           if (_qIdx + 1 < _queue.length) {
             _advancingOnEnd = true;
@@ -2977,7 +3030,11 @@ class _HomeScreenState extends State<HomeScreen>
             scheduleMicrotask(() => _continueWithRelated(endedTrack, seq));
           }
         }
-      } catch (_) {}
+      } catch (_) {
+        // Uma falha isolada na consulta de estado não deve parar o ticker.
+      } finally {
+        _nativePollingInFlight = false;
+      }
     });
   }
 
@@ -3052,18 +3109,100 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _recoverNativeBuffer(KMTrack track, int seq, int resumeAtMs) async {
+    final videoId = (track.youtubeVideoId ?? '').trim();
+    if (videoId.length != 11) {
+      _nativeBufferRecoveryRunning = false;
+      return;
+    }
     try {
-      // A stream URL can expire mid-playback. Re-extract the same video and
-      // resume near the previous position instead of leaving the player stuck.
-      await _newPipeChannel.invokeMethod('stopNative');
+      // Os URLs assinados podem expirar durante a reprodução. Forçar nova
+      // extração e retomar perto da posição anterior, sem trocar de faixa.
+      await _newPipeChannel.invokeMethod('stopNative')
+          .timeout(const Duration(seconds: 4));
       if (!mounted || seq != _playSeq) return;
-      await _startAudioOnly(track.youtubeVideoId!, seq,
-          startPositionMs: resumeAtMs);
+
+      var recovered = false;
+      if (_musicVideoMode) {
+        _musicVideoStreamCache.remove(videoId);
+        _musicVideoStreamCacheAt.remove(videoId);
+        final streams = await _resolveMusicVideoStreams(videoId, forceRefresh: true);
+        final videoUrl = (streams?['videoUrl'] ?? '').toString().trim();
+        final audioUrl = (streams?['audioUrl'] ?? '').toString().trim();
+        if (videoUrl.startsWith('http') && mounted && seq == _playSeq) {
+          await _newPipeChannel.invokeMethod('playNative', {
+            'videoUrl': videoUrl,
+            'audioUrl': audioUrl,
+            'videoMimeType': (streams?['videoMimeType'] ?? '').toString(),
+            'audioMimeType': (streams?['audioMimeType'] ?? '').toString(),
+            'startPositionMs': resumeAtMs,
+            'playWhenReady': true,
+          }).timeout(const Duration(seconds: 12));
+          recovered = await _waitForNativeReady(seq);
+          if (recovered && mounted && seq == _playSeq) {
+            final width = (streams?['width'] as num?)?.toDouble() ?? 16;
+            final height = (streams?['height'] as num?)?.toDouble() ?? 9;
+            setState(() {
+              _musicVideoMode = true;
+              _musicVideoAspectRatio = height > 0 ? (width / height).clamp(0.5, 2.5) : 16 / 9;
+              _loadingPlayer = false;
+            });
+          }
+        }
+      }
+
+      if (!recovered && mounted && seq == _playSeq) {
+        // Invalidar o áudio antigo antes de pedir um URL novo ao extractor.
+        _nativeAudioCache.remove(videoId);
+        _streamCache.remove(videoId);
+        _streamCacheAt.remove(videoId);
+        recovered = await _startAudioOnly(videoId, seq,
+            startPositionMs: resumeAtMs, playWhenReady: true);
+        if (recovered && mounted && seq == _playSeq) {
+          setState(() {
+            _musicVideoMode = false;
+            _loadingPlayer = false;
+          });
+        }
+      }
+
+      if (!recovered && mounted && seq == _playSeq) {
+        // Depois de uma tentativa falhada, procurar outra versão compatível
+        // da mesma música em vez de deixar o leitor permanentemente parado.
+        final queryKey = '${track.title.toLowerCase().trim()}__${track.artist.toLowerCase().trim()}';
+        _idCache.remove(queryKey);
+        final alternatives = await _findMatchingVideoIds(track, broadSearch: true)
+            .timeout(const Duration(seconds: 12), onTimeout: () => <String>[]);
+        for (final alternativeId in alternatives.take(5)) {
+          if (!mounted || seq != _playSeq || alternativeId == videoId) continue;
+          _nativeAudioCache.remove(alternativeId);
+          if (await _startAudioOnly(alternativeId, seq,
+              startPositionMs: resumeAtMs, playWhenReady: true)) {
+            track.youtubeVideoId = alternativeId;
+            _idCache[queryKey] = alternativeId;
+            _currentAudioStream = _currentAudioStream;
+            recovered = true;
+            if (mounted && seq == _playSeq) {
+              setState(() {
+                _musicVideoMode = false;
+                _loadingPlayer = false;
+              });
+            }
+            break;
+          }
+        }
+      }
+
+      if (!recovered && mounted && seq == _playSeq) {
+        setState(() => _loadingPlayer = false);
+      }
     } catch (_) {
-      // Keep the current queue and allow the user to retry manually.
+      if (mounted && seq == _playSeq) setState(() => _loadingPlayer = false);
     } finally {
       _nativeBufferRecoveryRunning = false;
       _nativeBufferingSince = null;
+      _nativeLastProgressAt = DateTime.now();
+      _nativeLastObservedPositionMs = -1;
+      _nativeLastRecoveryAt = DateTime.now();
     }
   }
 
@@ -3199,15 +3338,20 @@ class _HomeScreenState extends State<HomeScreen>
     setState(() => _nextVideoMode = !_nextVideoMode);
   }
 
-  Future<Map<String, dynamic>?> _resolveMusicVideoStreams(String videoId) async {
+  Future<Map<String, dynamic>?> _resolveMusicVideoStreams(String videoId,
+      {bool forceRefresh = false}) async {
     if (videoId.length != 11) return null;
-    final cached = _musicVideoStreamCache[videoId];
+    if (forceRefresh) {
+      _musicVideoStreamCache.remove(videoId);
+      _musicVideoStreamCacheAt.remove(videoId);
+    }
+    final cached = forceRefresh ? null : _musicVideoStreamCache[videoId];
     final cachedAt = _musicVideoStreamCacheAt[videoId];
     if (cached != null && cachedAt != null &&
         DateTime.now().difference(cachedAt) < const Duration(minutes: 12)) {
       return cached;
     }
-    final pending = _musicVideoStreamJobs[videoId];
+    final pending = forceRefresh ? null : _musicVideoStreamJobs[videoId];
     if (pending != null) return pending;
     final job = () async {
       try {
@@ -3890,7 +4034,11 @@ class _HomeScreenState extends State<HomeScreen>
     _musicWasPlayingBeforeTv = false;
     final seq = ++_playSeq;
     _nativeBufferingSince = null;
-    _nativeBufferRecoveryUsed = false;
+    _nativeLastProgressAt = DateTime.now();
+    _nativeLastRecoveryAt = null;
+    _nativeErrorSince = null;
+    _nativeLastObservedPositionMs = -1;
+    _nativeRecoveryAttempts = 0;
     _nativeBufferRecoveryRunning = false;
     _advancingOnEnd = false;
     _nextPrefetchNearEndTriggered = false;
