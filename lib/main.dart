@@ -3404,14 +3404,14 @@ class _HomeScreenState extends State<HomeScreen>
     if (!mounted || seq != _playSeq) return;
     var resumeAt = (currentState?['positionMs'] as num?)?.toInt() ??
         _nativePositionMs.round();
-    var wasPlaying = (currentState?['playing'] as bool?) ?? _nativePlaying;
+    var wasPlaying = (currentState?['playWhenReady'] as bool?) ?? _nativePlaying;
 
     Future<void> refreshAudioState() async {
       try {
         final state = await _newPipeChannel.invokeMapMethod<String, dynamic>('nativeState');
         final p = (state?['positionMs'] as num?)?.toInt();
         if (p != null) resumeAt = p;
-        final playing = state?['playing'];
+        final playing = state?['playWhenReady'];
         if (playing is bool) wasPlaying = playing;
       } catch (_) {}
     }
