@@ -1874,6 +1874,9 @@ class _HomeScreenState extends State<HomeScreen>
 
   void _schedulePlayerControlsHide() {
     _playerControlsHideTimer?.cancel();
+    // No telemóvel os controlos permanecem sempre visíveis.
+    // O auto-hide de 5 segundos é exclusivo da experiência Android TV.
+    if (!mounted || MediaQuery.of(context).size.shortestSide <= 600) return;
     _playerControlsHideTimer = Timer(const Duration(seconds: 5), () {
       if (!mounted || !_playerControlsVisible) return;
       setState(() => _playerControlsVisible = false);
@@ -5486,10 +5489,14 @@ class _HomeScreenState extends State<HomeScreen>
             ),
             if (!_musicVideoMode || !horizontal)
               AnimatedOpacity(
-                opacity: _playerControlsVisible ? 1 : 0,
+                opacity: (!horizontal ||
+                        MediaQuery.of(ctx).size.shortestSide <= 600 ||
+                        _playerControlsVisible) ? 1 : 0,
                 duration: const Duration(milliseconds: 220),
                 child: IgnorePointer(
-                  ignoring: !_playerControlsVisible,
+                  ignoring: horizontal &&
+                      MediaQuery.of(ctx).size.shortestSide > 600 &&
+                      !_playerControlsVisible,
                   child: mobileTransportPanel,
                 ),
               ),
@@ -5534,10 +5541,14 @@ class _HomeScreenState extends State<HomeScreen>
                 ),
                 if (!_musicVideoMode || horizontal == false)
                   AnimatedOpacity(
-                    opacity: _playerControlsVisible ? 1 : 0,
+                    opacity: (!horizontal ||
+                            MediaQuery.of(ctx).size.shortestSide <= 600 ||
+                            _playerControlsVisible) ? 1 : 0,
                     duration: const Duration(milliseconds: 220),
                     child: IgnorePointer(
-                      ignoring: !_playerControlsVisible,
+                      ignoring: horizontal &&
+                          MediaQuery.of(ctx).size.shortestSide > 600 &&
+                          !_playerControlsVisible,
                       child: mobileTransportPanel,
                     ),
                   ),
