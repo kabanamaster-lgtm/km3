@@ -3561,7 +3561,6 @@ class _HomeScreenState extends State<HomeScreen>
           _musicVideoMode = false;
           _loadingPlayer = false;
           _playerControlsVisible = false;
-          if (_isTvDevice) _nextVideoMode = false;
         });
         _playerControlsHideTimer?.cancel();
         // Falhas de vídeo ao alternar de modo são silenciosas; o áudio
@@ -4153,11 +4152,6 @@ class _HomeScreenState extends State<HomeScreen>
               _loadingPlayer = false;
               _playerControlsVisible = true;
             });
-            // No modo TV, iniciar automaticamente o vídeo quando essa foi
-            // a última opção escolhida. Áudio continua a ser a base segura.
-            if (_isTvDevice && _nextVideoMode) {
-              unawaited(_toggleMusicVideo());
-            }
             _prefetchMusicVideo(track);
             if (_nextLyricsEnabled) {
               unawaited(_loadSyncedLyrics(track));
@@ -4198,6 +4192,13 @@ class _HomeScreenState extends State<HomeScreen>
         if (!started) {
           throw StateError(lastError?.toString() ??
               'Não foi possível iniciar o áudio desta música nas fontes disponíveis.');
+        }
+        // Aplicar o modo escolhido pelo utilizador só depois de a nova
+        // faixa estar efetivamente a tocar. Abrange tanto a pesquisa rápida
+        // como a pesquisa alternativa usada quando a primeira fonte falha.
+        // Esta preferência só é aplicada na Android TV.
+        if (_isTvDevice && _nextVideoMode) {
+          await _toggleMusicVideo();
         }
         _playbackStartRetryCount = 0;
         _playbackStartRetryTimer?.cancel();
