@@ -3565,8 +3565,12 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   void _handleMusicMediaTap() {
-    // Tocar na capa/vídeo não altera o modo nem abre outro ecrã.
-    _revealPlayerControls(focusPlay: true);
+    // Um toque aumenta o vídeo; o toque seguinte regressa ao leitor normal.
+    if (_musicVideoFullscreen) {
+      Navigator.of(context).maybePop();
+      return;
+    }
+    if (_musicVideoMode) unawaited(_openMusicVideoFullscreen());
   }
 
   Widget _musicVideoControlsOverlay(
@@ -3793,11 +3797,8 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _openMusicVideoFullscreen() async {
-    // O leitor musical da Android TV permanece sempre integrado no ecrã
-    // dividido; o modo de ecrã completo fica reservado ao telemóvel.
-    final size = MediaQuery.sizeOf(context);
-    final wideScreen = _isTvDevice || (size.width >= 700 && size.width > size.height);
-    if (!mounted || wideScreen || !_musicVideoMode || _musicVideoFullscreen) return;
+    // Um toque no vídeo abre o ecrã completo em qualquer dispositivo.
+    if (!mounted || !_musicVideoMode || _musicVideoFullscreen) return;
     final mobile = !_isTvDevice;
     final tv = _isTvDevice;
     setState(() {
@@ -3867,27 +3868,21 @@ class _HomeScreenState extends State<HomeScreen>
                       }
                       return KeyEventResult.handled;
                     }
-                    if (tv &&
-                        (key == LogicalKeyboardKey.select ||
-                         key == LogicalKeyboardKey.enter ||
-                         key == LogicalKeyboardKey.numpadEnter ||
-                         key == LogicalKeyboardKey.gameButtonA ||
-                         key == LogicalKeyboardKey.space) &&
-                        FocusManager.instance.primaryFocus == null) {
-                      _fullscreenPlayerControlsFocusNode.requestFocus();
+                    if (key == LogicalKeyboardKey.select ||
+                        key == LogicalKeyboardKey.enter ||
+                        key == LogicalKeyboardKey.numpadEnter ||
+                        key == LogicalKeyboardKey.gameButtonA ||
+                        key == LogicalKeyboardKey.space) {
+                      Navigator.of(routeContext).maybePop();
                       return KeyEventResult.handled;
                     }
                     return KeyEventResult.ignored;
                   },
                   child: GestureDetector(
                     behavior: HitTestBehavior.opaque,
-                    onTap: _revealPlayerControls,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        const AndroidView(viewType: 'km.exoplayer/player'),
-                        _musicVideoControlsOverlay(routeContext, fullscreen: true),
-                      ],
+                    onTap: () => Navigator.of(routeContext).maybePop(),
+                    child: const SizedBox.expand(
+                      child: AndroidView(viewType: 'km.exoplayer/player'),
                     ),
                   ),
                 ),
@@ -7466,7 +7461,7 @@ Future<void> activateForTab() async {
 
   Future<void> _returnToChannels() async {
     _hideTimer?.cancel();
-    if (mounted) setState(() { _fullScreen = false; _starting = false; _controls = true; _message = null; });
+    if (mounted) setState(() { _fullScreen = false; _starting = false; _controls = false; _message = null; });
     if (_playerRouteOpen && Navigator.of(context, rootNavigator: true).canPop()) {
       Navigator.of(context, rootNavigator: true).pop();
     }
@@ -7959,18 +7954,10 @@ Future<void> activateForTab() async {
             key == LogicalKeyboardKey.numpadEnter ||
             key == LogicalKeyboardKey.gameButtonA ||
             key == LogicalKeyboardKey.space;
-        if (confirm && cleanFullscreen && !_controls) {
-          // OK/Select revela os controlos sem alterar a emissão.
-          _revealControls(focusPlay: true);
+        if (confirm) {
+          // OK no comando alterna do vídeo ampliado para a janela normal.
+          unawaited(_returnToChannels());
           return KeyEventResult.handled;
-        }
-        if (confirm && !_controls) {
-          _revealControls(focusPlay: true);
-          return KeyEventResult.handled;
-        }
-        if (confirm && _controls) {
-          // Let the focused IconButton or menu receive OK/Enter.
-          return KeyEventResult.ignored;
         }
         if (key == LogicalKeyboardKey.arrowRight ||
             key == LogicalKeyboardKey.arrowLeft) {
@@ -7998,19 +7985,8 @@ Future<void> activateForTab() async {
     }, child: GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () {
-        if (cleanFullscreen) {
-          // Primeiro toque mostra os controlos; outro toque no fundo oculta-os.
-          if (_controls) {
-            _hideTimer?.cancel();
-            setState(() => _controls = false);
-          } else {
-            _revealControls();
-          }
-        } else if (tapReturnsToPreview) {
-          unawaited(_returnToChannels());
-        } else {
-          _revealControls();
-        }
+        // Um toque no vídeo regressa imediatamente ao tamanho normal.
+        unawaited(_returnToChannels());
       },
       child: Stack(fit: StackFit.expand, children: [
       if (ready) Positioned.fill(
