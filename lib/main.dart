@@ -3536,7 +3536,7 @@ class _HomeScreenState extends State<HomeScreen>
       {
         Object? lastError;
         var started = false;
-        final candidates = <String>[...ids.take(3)];
+        final candidates = <String>[...ids.take(6)];
         for (final videoId in candidates) {
           if (!mounted || seq != _playSeq) return;
           track.youtubeVideoId = videoId;
@@ -3544,7 +3544,7 @@ class _HomeScreenState extends State<HomeScreen>
           try {
             final ok = await _startAudioOnly(videoId, seq);
             if (!ok) {
-              throw StateError('Falharam os extratores de áudio e a reprodução de vídeo.');
+              throw StateError('Não foi possível iniciar o áudio desta música.');
             }
             if (!mounted || seq != _playSeq) return;
             setState(() {
@@ -3566,8 +3566,28 @@ class _HomeScreenState extends State<HomeScreen>
           }
         }
         if (!started) {
+          final broaderIds = await _findMatchingVideoIds(track, broadSearch: true)
+              .timeout(const Duration(seconds: 16), onTimeout: () => <String>[]);
+          final extraIds = broaderIds.where((id) => !ids.contains(id)).take(8);
+          for (final videoId in extraIds) {
+            if (!mounted || seq != _playSeq) return;
+            track.youtubeVideoId = videoId;
+            _idCache[queryKey] = videoId;
+            try {
+              if (await _startAudioOnly(videoId, seq)) {
+                started = true;
+                if (_nextVideoMode) unawaited(_toggleMusicVideo());
+                break;
+              }
+              lastError = StateError('A fonte alternativa não forneceu áudio reproduzível.');
+            } catch (error) {
+              lastError = error;
+            }
+          }
+        }
+        if (!started) {
           throw StateError(lastError?.toString() ??
-              'Não foi possível iniciar a transmissão desta música.');
+              'Não foi possível iniciar o áudio desta música nas fontes disponíveis.');
         }
         unawaited(_savePlaybackCache());
         _prefetchNext(_queue, _qIdx);
@@ -6215,7 +6235,7 @@ Future<void> activateForTab() async {
   // Só canais nacionais portugueses; exclui rádios, áudio e canais estrangeiros.
   bool _isPortugueseTvChannel(String name, String group, String url, String tvgId) {
     final n = name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
-    // Apenas TVI, CNN Portugal e restantes canais da família TVI.
+    // Apenas canais da família TVI.
     return n.startsWith('tvi') || n.startsWith('vmaistvi') || n.startsWith('vtvi');
   }
 
