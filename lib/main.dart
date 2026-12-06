@@ -632,6 +632,8 @@ class _HomeScreenState extends State<HomeScreen>
   final _favAlbumFocus = FocusNode(debugLabel: 'Primeiro álbum favorito');
   final _videoFocusNode = FocusNode(debugLabel: 'Vídeo do player');
   final _playerControlsFocusNode = FocusNode(debugLabel: 'Controlos do vídeo');
+  final _fullscreenPlayerControlsFocusNode =
+      FocusNode(debugLabel: 'Controlos do vídeo em ecrã completo');
   final _scrollCtrl = ScrollController();
   bool _focusSearchResultsWhenReady = false;
   int _searchRequestId = 0;
@@ -1898,7 +1900,12 @@ class _HomeScreenState extends State<HomeScreen>
     _schedulePlayerControlsHide();
     if (focusPlay) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _playerControlsVisible) _playerControlsFocusNode.requestFocus();
+        if (mounted && _playerControlsVisible) {
+          (_musicVideoFullscreen
+                  ? _fullscreenPlayerControlsFocusNode
+                  : _playerControlsFocusNode)
+              .requestFocus();
+        }
       });
     }
   }
@@ -3482,7 +3489,10 @@ class _HomeScreenState extends State<HomeScreen>
                           color: Colors.white, size: fullscreen ? 34 : 24),
                       ),
                       IconButton(
-                        focusNode: _playerControlsFocusNode,
+                        focusNode: fullscreen
+                            ? _fullscreenPlayerControlsFocusNode
+                            : _playerControlsFocusNode,
+                        autofocus: fullscreen && _isTvDevice,
                         tooltip: _nativePlaying ? 'Pausa' : 'Reproduzir',
                         visualDensity: VisualDensity.compact,
                         constraints: BoxConstraints.tightFor(
@@ -4049,6 +4059,7 @@ class _HomeScreenState extends State<HomeScreen>
     _favAlbumFocus.dispose();
     _videoFocusNode.dispose();
     _playerControlsFocusNode.dispose();
+    _fullscreenPlayerControlsFocusNode.dispose();
     _backResetTimer?.cancel();
     _scrollCtrl.dispose();
     _relatedTracksScroll.dispose();
@@ -7431,6 +7442,7 @@ Future<void> activateForTab() async {
           ((now.toUtc().difference(current.start).inSeconds /
             current.stop.difference(current.start).inSeconds).clamp(0.0, 1.0));
         return Focus(
+          autofocus: tv && i == 0,
           canRequestFocus: true,
           skipTraversal: false,
           child: Builder(builder: (focusContext) {
