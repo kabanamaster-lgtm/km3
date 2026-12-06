@@ -3574,9 +3574,15 @@ class _HomeScreenState extends State<HomeScreen>
     // vídeo. Não mostramos uma segunda camada por cima da imagem nem
     // obrigamos o utilizador a abrir o ecrã completo.
     final overlaySize = MediaQuery.sizeOf(overlayContext);
+    final overlayOrientation = MediaQuery.orientationOf(overlayContext);
     final wideScreen = _isTvDevice ||
         (overlaySize.width >= 700 && overlaySize.width > overlaySize.height);
-    if (wideScreen && !fullscreen) return const SizedBox.shrink();
+    // Em ecrã completo horizontal, TV/tablet/telemóvel mostram apenas vídeo.
+    final cleanFullscreen = fullscreen &&
+        (_isTvDevice || overlayOrientation == Orientation.landscape);
+    if (cleanFullscreen || (wideScreen && !fullscreen)) {
+      return const SizedBox.shrink();
+    }
     final duration = _nativeDurationMs > 0 ? _nativeDurationMs : 1.0;
     final position = (_dragging ? _dragMs : _nativePositionMs)
         .clamp(0.0, duration);
@@ -7749,10 +7755,12 @@ Future<void> activateForTab() async {
         _selected < 0 || _selected >= _channels.length ||
         _player?.value.isInitialized != true) return;
 
+    final cleanFullscreen = widget.isTvDevice ||
+        MediaQuery.orientationOf(context) == Orientation.landscape;
     setState(() {
       _fullScreen = true;
-      // Android TV fullscreen is video-only; no controls are enabled.
-      _controls = !widget.isTvDevice;
+      // TV e qualquer ecrã horizontal entram em fullscreen só com vídeo.
+      _controls = !cleanFullscreen;
     });
 
     // Android TV já trabalha em landscape. Uma chamada de orientação pode
@@ -7764,7 +7772,7 @@ Future<void> activateForTab() async {
     if (!mounted || !_fullScreen) return;
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted || !_fullScreen) return;
-    _openFullscreenRoute(widget.isTvDevice);
+    _openFullscreenRoute(cleanFullscreen);
   }
 
   Widget _miniChannelPlayer(bool tv) {
@@ -7936,7 +7944,9 @@ Future<void> activateForTab() async {
   }
 
   Widget _playerView(bool tv) {
-    final tapReturnsToPreview = tv || widget.wideLayout ||
+    final cleanFullscreen = tv ||
+        MediaQuery.orientationOf(context) == Orientation.landscape;
+    final tapReturnsToPreview = cleanFullscreen || widget.wideLayout ||
         MediaQuery.sizeOf(context).shortestSide >= 600;
     final channel = _channels[_selected]; final c = _player;
     final ready = c?.value.isInitialized == true; final playing = ready && c!.value.isPlaying;
@@ -7949,7 +7959,7 @@ Future<void> activateForTab() async {
             key == LogicalKeyboardKey.numpadEnter ||
             key == LogicalKeyboardKey.gameButtonA ||
             key == LogicalKeyboardKey.space;
-        if (confirm && tv) {
+        if (confirm && cleanFullscreen) {
           // Fullscreen na Android TV é deliberadamente limpo, sem controlos.
           return KeyEventResult.handled;
         }
@@ -7963,7 +7973,7 @@ Future<void> activateForTab() async {
         }
         if (key == LogicalKeyboardKey.arrowRight ||
             key == LogicalKeyboardKey.arrowLeft) {
-          if (!tv) {
+          if (!cleanFullscreen) {
             _changeChannel(key == LogicalKeyboardKey.arrowRight ? 1 : -1);
             return KeyEventResult.handled;
           }
@@ -7972,7 +7982,7 @@ Future<void> activateForTab() async {
         }
         if (key == LogicalKeyboardKey.arrowUp ||
             key == LogicalKeyboardKey.arrowDown) {
-          if (tv) {
+          if (cleanFullscreen) {
             // Mantém a imagem limpa; as setas não mostram menus nem controlos.
             return KeyEventResult.handled;
           }
@@ -7988,8 +7998,8 @@ Future<void> activateForTab() async {
     }, child: GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () {
-        if (tv) {
-          // Ecrã inteiro limpo: tocar na imagem não apresenta controlos.
+        if (cleanFullscreen) {
+          // Ecrã inteiro horizontal limpo: tocar não apresenta controlos.
           return;
         } else if (tapReturnsToPreview) {
           unawaited(_returnToChannels());
@@ -8013,7 +8023,7 @@ Future<void> activateForTab() async {
       if (_starting && !tv) const Center(child: CircularProgressIndicator(color: kBluePrimary)),
       // Ecrã inteiro da Android TV sem qualquer sobreposição de controlos.
       // Tablet mantém a apresentação tátil temporária.
-      if (!tv && _controls) Container(
+      if (!cleanFullscreen && _controls) Container(
         decoration: BoxDecoration(
           gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
             colors: [Colors.black.withOpacity(0.62), Colors.transparent, Colors.black.withOpacity(0.70)],
@@ -8069,7 +8079,7 @@ Future<void> activateForTab() async {
           Text('${_selected + 1} / ${_channels.length}', style: const TextStyle(color: Colors.white54)),
         ])),
       ])),
-      if (!tv && _message != null) Positioned(
+      if (!cleanFullscreen && _message != null) Positioned(
         bottom: 20, left: 18, right: 18,
         child: Container(
           padding: const EdgeInsets.all(14),
