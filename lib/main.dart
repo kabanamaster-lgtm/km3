@@ -7547,9 +7547,10 @@ Future<void> activateForTab() async {
   }
 
   Future<void> _openChannelFullscreen() async {
-    // O ecrã completo dedicado é exclusivo da Android TV. No telemóvel,
-    // o vídeo continua integrado no layout habitual.
-    if (!widget.isTvDevice) return;
+    // Ecrã completo por OK/comando na Android TV e por toque em tablets.
+    // Os telemóveis mantêm o comportamento integrado habitual.
+    final tablet = MediaQuery.sizeOf(context).shortestSide >= 600;
+    if (!widget.isTvDevice && !widget.wideLayout && !tablet) return;
     if (!mounted || _fullScreen || _playerRouteOpen ||
         _selected < 0 || _selected >= _channels.length ||
         _player?.value.isInitialized != true) return;
@@ -7568,10 +7569,12 @@ Future<void> activateForTab() async {
     if (!mounted || !_fullScreen) return;
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted || !_fullScreen) return;
-    _openFullscreenRoute(true);
+    _openFullscreenRoute(widget.isTvDevice);
   }
 
   Widget _miniChannelPlayer(bool tv) {
+    final touchFullscreen = tv || widget.wideLayout ||
+        MediaQuery.sizeOf(context).shortestSide >= 600;
     final channel = _channels[_selected];
     final controller = _player;
     final ready = controller?.value.isInitialized == true;
@@ -7584,21 +7587,20 @@ Future<void> activateForTab() async {
             autofocus: tv,
             // O toque/clique no vídeo TV é tratado por um GestureDetector
             // próprio; o comando OK continua a ser tratado pelo FocusNode.
-            onTap: tv ? () => unawaited(_openChannelFullscreen()) : () async {
-              if (!ready) return;
-              if (controller!.value.isPlaying) {
-                await controller.pause();
-              } else {
-                await controller.play();
-              }
-              if (mounted) setState(() {});
-              widget.onStateChanged?.call();
-            },
+            onTap: touchFullscreen
+                ? (ready ? () => unawaited(_openChannelFullscreen()) : null)
+                : () async {
+                    if (!ready) return;
+                    if (controller!.value.isPlaying) {
+                      await controller.pause();
+                    } else {
+                      await controller.play();
+                    }
+                    if (mounted) setState(() {});
+                    widget.onStateChanged?.call();
+                  },
             borderRadius: BorderRadius.circular(16),
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: tv && ready ? () => unawaited(_openChannelFullscreen()) : null,
-              child: Builder(builder: (focusContext) {
+            child: Builder(builder: (focusContext) {
               final focused = Focus.of(focusContext).hasFocus;
               return AspectRatio(
               // A emissão usa a proporção real do stream em todos os telefones.
@@ -7631,8 +7633,7 @@ Future<void> activateForTab() async {
                 ]),
               ),
               );
-              }),
-            ),
+            }),
           ),
           const SizedBox(height: 9),
           Row(children: [
@@ -7740,6 +7741,8 @@ Future<void> activateForTab() async {
   }
 
   Widget _playerView(bool tv) {
+    final tapReturnsToPreview = tv || widget.wideLayout ||
+        MediaQuery.sizeOf(context).shortestSide >= 600;
     final channel = _channels[_selected]; final c = _player;
     final ready = c?.value.isInitialized == true; final playing = ready && c!.value.isPlaying;
     final current = _programme(channel); final upcoming = _programme(channel, next: true);
@@ -7807,7 +7810,16 @@ Future<void> activateForTab() async {
         }
       }
       return KeyEventResult.ignored;
-    }, child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: _revealControls, child: Stack(fit: StackFit.expand, children: [
+    }, child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {
+        if (tapReturnsToPreview) {
+          unawaited(_returnToChannels());
+        } else {
+          _revealControls();
+        }
+      },
+      child: Stack(fit: StackFit.expand, children: [
       if (ready) Positioned.fill(
         child: ClipRect(
           child: FittedBox(
