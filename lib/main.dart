@@ -3013,7 +3013,7 @@ class _HomeScreenState extends State<HomeScreen>
     try {
       final stream = await _newPipeChannel.invokeMapMethod<String, dynamic>(
         'extractInnerTubeAudio', {'videoId': videoId},
-      ).timeout(const Duration(seconds: 32));
+      ).timeout(const Duration(seconds: 18));
       final url = (stream?['audioUrl'] ?? '').toString().trim();
       final mime = (stream?['audioMimeType'] ?? '').toString();
       final headers = stream?['headers'] is Map
@@ -3187,6 +3187,7 @@ class _HomeScreenState extends State<HomeScreen>
           'audioUrl': audio['audioUrl'],
           'audioMimeType': audio['audioMimeType'] ?? '',
           'headers': audio['headers'] ?? {},
+          'headers': audio['headers'] ?? {},
           'title': track.title,
           'artist': track.artist,
           'startPositionMs': resumeAt,
@@ -3250,9 +3251,10 @@ class _HomeScreenState extends State<HomeScreen>
             _musicVideoMode = true;
             _musicVideoAspectRatio = detectedAspect;
             _loadingPlayer = false;
-            _playerControlsVisible = false;
+            _playerControlsVisible = true;
           });
           _playerControlsHideTimer?.cancel();
+          _schedulePlayerControlsHide();
         }
         nativePlaybackReplaced = false;
         return true;
@@ -5104,7 +5106,7 @@ class _HomeScreenState extends State<HomeScreen>
                                 ),
                               ),
                               IconButton(
-                                constraints: const BoxConstraints.tightFor(width: 46, height: 46),
+                                constraints: const BoxConstraints.tightFor(width: 54, height: 54),
                                 padding: EdgeInsets.zero,
                                 visualDensity: VisualDensity.standard,
                                 tooltip: 'Anterior',
@@ -5135,7 +5137,7 @@ class _HomeScreenState extends State<HomeScreen>
                                 onPressed: _qIdx < _queue.length - 1
                                     ? () => _playAt(_queue, _qIdx + 1) : null,
                                 icon: const Icon(Icons.skip_next_rounded,
-                                    color: Colors.white, size: 27),
+                                    color: Colors.white, size: 32),
                               ),
                             ],
                           ),
