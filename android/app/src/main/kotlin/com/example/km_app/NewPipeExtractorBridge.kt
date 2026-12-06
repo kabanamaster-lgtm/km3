@@ -101,26 +101,28 @@ internal object NewPipeExtractorBridge {
                 val videoCandidates = info.getVideoOnlyStreams().filter {
                     it.getContent().startsWith("http") && it.getHeight() > 0 && it.getHeight() <= maxHeight
                 }
-                val videoOnly = videoCandidates.firstOrNull { it.getHeight() == 1080 }
-                    ?: videoCandidates.firstOrNull { it.getHeight() == 720 }
-                    ?: videoCandidates.maxByOrNull { it.getHeight() }
-                val muxedList = info.getVideoStreams().filter { !it.isVideoOnly() && it.getContent().startsWith("http") }
-                val muxedCandidates = muxedList.filter { it.getHeight() > 0 && it.getHeight() <= maxHeight }
+                val videoOnly = videoCandidates.maxByOrNull { it.getHeight() }
+                val muxedCandidates = info.getVideoStreams().filter {
+                    !it.isVideoOnly() && it.getContent().startsWith("http") &&
+                        it.getHeight() > 0 && it.getHeight() <= maxHeight
+                }
                 val muxed = muxedCandidates.maxByOrNull { it.getHeight() }
                 val audio = audios.maxByOrNull { it.getAverageBitrate() }
-                // Preferir primeiro uma stream muxed: uma única ligação é mais
-                // rápida e evita erros de sincronização entre áudio e vídeo.
-                // Só usar streams separadas quando não existir muxed <=1080p.
-                val data = if (muxed != null) mapOf(
+                // Escolher a maior resolução disponível. Usar muxed quando tem
+                // qualidade igual/superior; caso contrário juntar vídeo+áudio
+                // de alta qualidade para não limitar a imagem à resolução muxed.
+                val useSeparate = videoOnly != null && audio != null &&
+                    (muxed == null || videoOnly.getHeight() > muxed.getHeight())
+                val data = if (useSeparate) mapOf(
+                    "videoUrl" to videoOnly!!.getContent(), "audioUrl" to audio!!.getContent(),
+                    "videoMimeType" to (videoOnly.getFormat()?.getMimeType() ?: ""),
+                    "audioMimeType" to (audio.getFormat()?.getMimeType() ?: ""),
+                    "width" to videoOnly.getWidth(), "height" to videoOnly.getHeight(), "mode" to "separate"
+                ) else if (muxed != null) mapOf(
                     "videoUrl" to muxed.getContent(), "audioUrl" to "",
                     "videoMimeType" to (muxed.getFormat()?.getMimeType() ?: ""),
                     "audioMimeType" to "",
                     "width" to muxed.getWidth(), "height" to muxed.getHeight(), "mode" to "muxed"
-                ) else if (videoOnly != null && audio != null) mapOf(
-                    "videoUrl" to videoOnly.getContent(), "audioUrl" to audio.getContent(),
-                    "videoMimeType" to (videoOnly.getFormat()?.getMimeType() ?: ""),
-                    "audioMimeType" to (audio.getFormat()?.getMimeType() ?: ""),
-                    "width" to videoOnly.getWidth(), "height" to videoOnly.getHeight(), "mode" to "separate"
                 ) else throw IllegalStateException("NewPipe não encontrou streams compatíveis.")
                 mainHandler.post { result.success(data) }
             } catch (e: Throwable) {
