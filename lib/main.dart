@@ -7813,7 +7813,11 @@ Future<void> activateForTab() async {
     }, child: GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () {
-        if (tapReturnsToPreview) {
+        if (tv) {
+          // Um toque na imagem revela/recupera o foco dos controlos; sair
+          // do ecrã inteiro na TV é feito exclusivamente pelo botão Voltar.
+          _revealControls(focusPlay: true);
+        } else if (tapReturnsToPreview) {
           unawaited(_returnToChannels());
         } else {
           _revealControls();
@@ -7833,7 +7837,9 @@ Future<void> activateForTab() async {
         ),
       ) else const Center(child: CircularProgressIndicator(color: kBluePrimary)),
       if (_starting) const Center(child: CircularProgressIndicator(color: kBluePrimary)),
-      if (_controls) Container(
+      // Na Android TV, os controlos ficam sempre visíveis e navegáveis pelo comando.
+      // Em tablet/uso tátil mantém-se a apresentação temporária habitual.
+      if (_controls || tv) Container(
         decoration: BoxDecoration(
           gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
             colors: [Colors.black.withOpacity(0.62), Colors.transparent, Colors.black.withOpacity(0.70)],
