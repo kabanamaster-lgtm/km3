@@ -646,6 +646,7 @@ class _HomeScreenState extends State<HomeScreen>
   final List<_LyricLine> _syncedLyrics = [];
   Timer? _lyricsTicker;
   bool _lyricsEnabled = false;
+  bool _lyricsWasPlaying = false;
   bool _nextLyricsEnabled = false;
   bool _nextVideoMode = false;
   bool _lyricsLoading = false;
@@ -1904,11 +1905,29 @@ class _HomeScreenState extends State<HomeScreen>
     setState(() { _minimized = false; _miniPlayerControlsVisible = true; });
   }
 
-  void _toggleLyrics() {
+  Future<void> _toggleLyrics() async {
     final enable = !_lyricsEnabled;
-    setState(() { _lyricsEnabled = enable; _nextLyricsEnabled = enable; });
-    if (enable && _cur != null) { unawaited(_loadSyncedLyrics(_cur!)); }
-    else { _lyricsTicker?.cancel(); }
+    if (enable) {
+      _lyricsWasPlaying = _nativePlaying;
+      await _newPipeChannel.invokeMethod('pauseNative').catchError((_) {});
+      if (!mounted) return;
+      setState(() {
+        _lyricsEnabled = true;
+        _nextLyricsEnabled = true;
+        _nativePlaying = false;
+      });
+      if (_cur != null) unawaited(_loadSyncedLyrics(_cur!));
+    } else {
+      _lyricsTicker?.cancel();
+      if (mounted) setState(() {
+        _lyricsEnabled = false;
+        _nextLyricsEnabled = false;
+      });
+      if (_lyricsWasPlaying) {
+        await _newPipeChannel.invokeMethod('resumeNative').catchError((_) {});
+      }
+      _lyricsWasPlaying = false;
+    }
   }
 
   void _recordHeardTrack(KMTrack t) {
@@ -2021,9 +2040,13 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _pauseMusicForTv() async {
+    _miniPlayerControlsHideTimer?.cancel();
+    if (mounted) setState(() {
+      _minimized = false;
+      _miniPlayerControlsVisible = false;
+    });
     // The TV and music players share one native ExoPlayer. Save the exact
     // music position before TV replaces its media item.
-    // Só restaurar música se o leitor nativo chegou realmente a iniciar.
     _musicSessionBeforeTv = _cur != null && _nativeReady;
     _musicWasPlayingBeforeTv = _nativePlaying;
     _musicVideoBeforeTv = _musicVideoMode;
@@ -3158,6 +3181,7 @@ class _HomeScreenState extends State<HomeScreen>
       String audioUrl = '',
       String videoMimeType = '',
       String audioMimeType = '',
+      double aspectRatio = 16 / 9,
     }) async {
       if (!videoUrl.startsWith('http') || !mounted || seq != _playSeq) return false;
       await refreshAudioState();
@@ -3175,7 +3199,8 @@ class _HomeScreenState extends State<HomeScreen>
         if (!ready || !mounted || seq != _playSeq) return false;
         setState(() {
           _musicVideoMode = true;
-          _musicVideoAspectRatio = 1.0;
+          _musicVideoAspectRatio = aspectRatio.isFinite && aspectRatio > 0
+              ? aspectRatio.clamp(0.5, 2.5) : 16 / 9;
           _loadingPlayer = false;
           _playerControlsVisible = true;
         });
@@ -3197,7 +3222,7 @@ class _HomeScreenState extends State<HomeScreen>
         try {
           final streams = await _newPipeChannel.invokeMapMethod<String, dynamic>(
             'extractYouTubeStreams',
-            {'videoId': videoId, 'maxHeight': 1080},
+            {'videoId': videoId, 'maxHeight': 4320},
           ).timeout(const Duration(seconds: 22));
           final videoUrl = (streams?['videoUrl'] ?? '').toString().trim();
           final audioUrl = (streams?['audioUrl'] ?? '').toString().trim();
@@ -3207,6 +3232,8 @@ class _HomeScreenState extends State<HomeScreen>
                 audioUrl: audioUrl,
                 videoMimeType: (streams?['videoMimeType'] ?? '').toString(),
                 audioMimeType: (streams?['audioMimeType'] ?? '').toString(),
+                aspectRatio: ((streams?['width'] as num?)?.toDouble() ?? 16) /
+                    (((streams?['height'] as num?)?.toDouble() ?? 9).clamp(1, 10000)),
               )) return true;
         } catch (_) {}
 
@@ -3724,6 +3751,9 @@ class _HomeScreenState extends State<HomeScreen>
             });
             if (_nextLyricsEnabled) {
               unawaited(_loadSyncedLyrics(track));
+              await _newPipeChannel.invokeMethod('pauseNative').catchError((_) {});
+              _lyricsWasPlaying = true;
+              _nativePlaying = false;
             }
             started = true;
             // Cada nova faixa começa em áudio; vídeo exige toque explícito.
@@ -4831,8 +4861,9 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   double _mediaAspectRatio(KMTrack t, bool ready) {
-    // Use the dimensions reported by the selected video stream, not a
-    // fixed 16:9 frame. Audio artwork remains square.
+    if (_musicVideoMode && _musicVideoAspectRatio.isFinite) {
+      return _musicVideoAspectRatio.clamp(0.5, 2.5);
+    }
     return 1.0;
   }
 
@@ -4855,118 +4886,57 @@ class _HomeScreenState extends State<HomeScreen>
         _bluePalette('${t.coverUrl}__${t.title}__${t.artist}');
     final playerPalette = _coverPalette ??
         _bluePalette('${t.coverUrl}__${t.title}__${t.artist}');
-    final lyricsOverlay = AnimatedContainer(
-      duration: const Duration(milliseconds: 900),
-      curve: Curves.easeInOutCubic,
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft, end: Alignment.bottomRight,
-          colors: [
-            Color.lerp(lyricPalette[0], Colors.black, 0.78)!.withOpacity(0.68),
-            Color.lerp(lyricPalette[1], Colors.black, 0.84)!.withOpacity(0.76),
-            Colors.black.withOpacity(0.84),
-          ],
+    final lyricsOverlay = Container(
+      color: const Color(0xFF050507),
+      alignment: Alignment.center,
+      child: Focus(
+        autofocus: horizontal,
+        canRequestFocus: true,
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: horizontal ? 42 : 22,
+            vertical: horizontal ? 28 : 20,
+          ),
+          child: _lyricsLoading
+            ? const CircularProgressIndicator(color: kBlueSoft)
+            : _syncedLyrics.isEmpty
+              ? const Text(
+                  'Não há letras sincronizadas disponíveis para esta versão.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.white70, height: 1.5, fontSize: 14))
+              : Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (var i = 0; i < visibleLyrics.length; i++)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 9),
+                        child: AnimatedDefaultTextStyle(
+                          duration: const Duration(milliseconds: 220),
+                          curve: Curves.easeOut,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: i == activeLyricVisibleIndex ? Colors.white
+                              : Colors.white.withOpacity(
+                                  i == activeLyricVisibleIndex - 1 ||
+                                  i == activeLyricVisibleIndex + 1 ? 0.62 : 0.34),
+                            fontSize: horizontal
+                              ? (i == activeLyricVisibleIndex ? 27 : 17)
+                              : (i == activeLyricVisibleIndex ? 21 : 13),
+                            fontWeight: i == activeLyricVisibleIndex
+                              ? FontWeight.w900 : FontWeight.w500,
+                            height: 1.4,
+                          ),
+                          child: Text(visibleLyrics[i].text,
+                            maxLines: 2, overflow: TextOverflow.ellipsis),
+                        ),
+                      ),
+                  ],
+                ),
         ),
       ),
-      child: Stack(children: [
-        // A capa original do single fica desfocada e discreta por trás das
-        // letras, sem competir com a leitura do texto sincronizado.
-        Positioned.fill(
-          child: IgnorePointer(
-            child: Opacity(
-              opacity: 0.18,
-              child: ImageFiltered(
-                imageFilter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
-                child: CachedNetworkImage(
-                  imageUrl: t.coverUrl,
-                  fit: BoxFit.cover,
-                  errorWidget: (_, __, ___) => const SizedBox.expand(),
-                ),
-              ),
-            ),
-          ),
-        ),
-        Positioned(
-          top: -90, right: -70,
-          child: IgnorePointer(child: Container(
-            width: 260, height: 260,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: RadialGradient(
-                colors: [kBluePrimary.withOpacity(0.22), Colors.transparent],
-              ),
-            ),
-          )),
-        ),
-        Positioned.fill(
-          child: Focus(
-            autofocus: horizontal,
-            canRequestFocus: true,
-            child: Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: horizontal ? 24 : 18,
-                vertical: horizontal ? 22 : 16,
-              ),
-              child: Column(children: [
-                Row(children: [
-                  const Icon(Icons.lyrics_rounded, color: kBlueSoft, size: 19),
-                  const SizedBox(width: 8),
-                  Expanded(child: Text(t.title, maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white,
-                      fontWeight: FontWeight.w800, fontSize: 13))),
-                ]),
-                const SizedBox(height: 4),
-                Align(alignment: Alignment.centerLeft,
-                  child: Text(t.artist, maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white54, fontSize: 10))),
-                const SizedBox(height: 12),
-                Expanded(child: Center(
-                  child: _lyricsLoading
-                    ? const CircularProgressIndicator(color: kBlueSoft)
-                    : _syncedLyrics.isEmpty
-                      ? const Text(
-                          'Não há letras sincronizadas disponíveis para esta versão.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: Colors.white70, height: 1.5, fontSize: 13))
-                      : Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            for (var i = 0; i < visibleLyrics.length; i++)
-                              Padding(
-                                padding: const EdgeInsets.symmetric(vertical: 7),
-                                child: AnimatedDefaultTextStyle(
-                                  duration: const Duration(milliseconds: 220),
-                                  curve: Curves.easeOut,
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    color: i == activeLyricVisibleIndex ? Colors.white
-                                      : Colors.white.withOpacity(
-                                          i == activeLyricVisibleIndex - 1 ||
-                                          i == activeLyricVisibleIndex + 1 ? 0.62 : 0.34),
-                                    fontSize: horizontal
-                                      ? (i == activeLyricVisibleIndex ? 23 : 15)
-                                      : (i == activeLyricVisibleIndex ? 19 : 12),
-                                    fontWeight: i == activeLyricVisibleIndex
-                                      ? FontWeight.w900 : FontWeight.w500,
-                                    height: 1.35,
-                                    shadows: const [Shadow(color: Colors.black87, blurRadius: 12)],
-                                  ),
-                                  child: Text(visibleLyrics[i].text,
-                                    maxLines: 2, overflow: TextOverflow.ellipsis),
-                                ),
-                              ),
-                          ],
-                        ),
-                )),
-              ]),
-            ),
-          ),
-        ),
-      ]),
     );
+    if (_lyricsEnabled) return SizedBox.expand(child: lyricsOverlay);
     final nextTrackOptions = Padding(
       padding: const EdgeInsets.only(top: 7, bottom: 3),
       child: Row(
@@ -6191,6 +6161,7 @@ class _KMTvScreenState extends State<KMTvScreen> {
 
   Future<void> deactivateForTab() async {
     if (_fullScreen) await _returnToChannels();
+    await _closeMiniPlayer();
   }
 
     int _preferredChannelIndex() {
