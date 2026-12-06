@@ -170,6 +170,10 @@ exoplayer_dependencies = [
     "com.google.android.exoplayer:exoplayer:2.19.1",
     "com.google.android.exoplayer:exoplayer-hls:2.19.1",
     "com.google.android.exoplayer:exoplayer-dash:2.19.1",
+    "com.github.MetrolistGroup.innertubex:innertubex:v0.13.2",
+    "io.ktor:ktor-client-okhttp:3.6.0",
+    "io.ktor:ktor-client-content-negotiation:3.6.0",
+    "io.ktor:ktor-serialization-kotlinx-json:3.6.0",
 ]
 match = re.search(r"dependencies\s*\{", text)
 if not match:
@@ -186,4 +190,4 @@ if additions:
     text = text[:match.end()] + "\n    " + "\n    ".join(additions) + "\n" + text[match.end():]
 
 app_gradle.write_text(text)
-print("Configured JitPack, NewPipe Extractor, Java 17, desugaring and targeted R8 JavaBeans rule.")
+print("Configured JitPack, NewPipe Extractor, InnerTubeX, Ktor, ExoPlayer, Java 17, desugaring and targeted R8 JavaBeans rule.")
