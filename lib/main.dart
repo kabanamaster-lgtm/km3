@@ -3171,9 +3171,7 @@ class _HomeScreenState extends State<HomeScreen>
         if (!ready || !mounted || seq != _playSeq) return false;
         setState(() {
           _musicVideoMode = true;
-          _musicVideoAspectRatio = width > 0 && height > 0
-              ? (width / height).clamp(0.45, 3.2).toDouble()
-              : 16 / 9;
+          _musicVideoAspectRatio = 1.0;
           _loadingPlayer = false;
           _playerControlsVisible = false;
         });
@@ -3195,7 +3193,7 @@ class _HomeScreenState extends State<HomeScreen>
         try {
           final extracted = await _newPipeChannel.invokeMapMethod<String, dynamic>(
             'extractYouTubeStream',
-            {'videoId': videoId, 'maxHeight': 2160, 'preferHls': false},
+            {'videoId': videoId, 'maxHeight': 1080, 'preferHls': false},
           ).timeout(const Duration(seconds: 18));
           final url = (extracted?['url'] ?? '').toString().trim();
           final type = (extracted?['type'] ?? '').toString();
@@ -3209,7 +3207,7 @@ class _HomeScreenState extends State<HomeScreen>
         // YouTubeExplode: free fallback, muxed/HLS with embedded audio.
         try {
           final url = await _resolveYoutubeExplodeStreamUrl(videoId,
-              maxQuality: yt.VideoQuality.high720)
+              maxQuality: yt.VideoQuality.high1080)
               .timeout(const Duration(seconds: 18));
           if (url != null && url.startsWith('http') &&
               await startMuxedVideo(url)) return;
@@ -4607,7 +4605,7 @@ class _HomeScreenState extends State<HomeScreen>
   double _mediaAspectRatio(KMTrack t, bool ready) {
     // Use the dimensions reported by the selected video stream, not a
     // fixed 16:9 frame. Audio artwork remains square.
-    return _musicVideoMode ? _musicVideoAspectRatio : 1.0;
+    return 1.0;
   }
 
   String _formatPlayerTime(double milliseconds) {
@@ -4765,7 +4763,7 @@ class _HomeScreenState extends State<HomeScreen>
           const SizedBox(width: 7),
           _CardBtn(
             radius: 18,
-            active: _nextVideoMode,
+            active: _musicVideoMode,
             onTap: _toggleMusicVideo,
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
@@ -4776,7 +4774,7 @@ class _HomeScreenState extends State<HomeScreen>
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 Icon(Icons.play_circle_outline_rounded, color: _nextVideoMode ? kBlueSoft : Colors.white70, size: 16),
                 const SizedBox(width: 5),
-                Text('Vídeo', style: TextStyle(color: _nextVideoMode ? Colors.white : Colors.white70, fontSize: 11)),
+                Text(_musicVideoMode ? 'Áudio' : 'Vídeo', style: TextStyle(color: _musicVideoMode ? Colors.white : Colors.white70, fontSize: 11))
               ]),
             ),
           ),
@@ -4874,12 +4872,7 @@ class _HomeScreenState extends State<HomeScreen>
                               onTap: _handleMusicMediaTap,
                               child: Stack(fit: StackFit.expand, children: [
                                 if (_musicVideoMode && !_musicVideoFullscreen)
-                                  Center(
-                                    child: AspectRatio(
-                                      aspectRatio: _musicVideoAspectRatio,
-                                      child: const AndroidView(viewType: 'km.exoplayer/player'),
-                                    ),
-                                  )
+                                  const AndroidView(viewType: 'km.exoplayer/player')
                                 else if (_musicVideoMode)
                                   const ColoredBox(color: Colors.black)
                                 else
@@ -4963,149 +4956,7 @@ class _HomeScreenState extends State<HomeScreen>
                   ),
                 ),
         
-      if (ready && (horizontal || (_musicVideoMode && _playerControlsVisible)))
-                Positioned(
-                  left: 8,
-                  right: 8,
-                  bottom: 8,
-                  child: Material(
-                    color: Colors.transparent,
-                    child: Container(
-                      padding: const EdgeInsets.fromLTRB(9, 20, 4, 3),
-                      decoration: const BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            Color(0x00101010),
-                            Color(0xB8000000),
-                            Color(0xE6000000),
-                          ],
-                          stops: [0.0, 0.42, 1.0],
-                        ),
-                      ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Row(
-                            children: [
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(7),
-                                child: CachedNetworkImage(imageUrl: t.coverUrl,
-                                  width: 46,
-                                  height: 46,
-                                  fit: BoxFit.cover,
-                                  errorWidget: (_, __, ___) => const SizedBox(
-                                    width: 46,
-                                    height: 46,
-                                    child: Icon(Icons.music_note_rounded,
-                                        color: Colors.white70, size: 18),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(t.title, maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w800)),
-                                    Text(t.artist, maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          color: Colors.white70, fontSize: 11)),
-                                  ],
-                                ),
-                              ),
-                              IconButton(
-                                constraints: BoxConstraints.tightFor(width: horizontal ? 66 : 54, height: horizontal ? 66 : 54),
-                                padding: EdgeInsets.zero,
-                                visualDensity: VisualDensity.standard,
-                                tooltip: 'Anterior',
-                                onPressed: _qIdx > 0
-                                    ? () => _playAt(_queue, _qIdx - 1) : null,
-                                icon: const Icon(Icons.skip_previous_rounded,
-                                    color: Colors.white, size: 32),
-                              ),
-                              IconButton(
-                                focusNode: _playerControlsFocusNode,
-                                constraints: BoxConstraints.tightFor(width: horizontal ? 78 : 62, height: horizontal ? 74 : 58),
-                                padding: EdgeInsets.zero,
-                                visualDensity: VisualDensity.standard,
-                                tooltip: playing ? 'Pausa' : 'Reproduzir',
-                                onPressed: () async {
-                                  await _musicPauseOrResume();
-                                  if (mounted) setState(() {});
-                                },
-                                icon: Icon(
-                                  playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                                  color: kBlueSoft, size: horizontal ? 48 : 39),
-                              ),
-                              IconButton(
-                                constraints: BoxConstraints.tightFor(width: horizontal ? 60 : 46, height: horizontal ? 60 : 46),
-                                padding: EdgeInsets.zero,
-                                visualDensity: VisualDensity.standard,
-                                tooltip: 'Seguinte',
-                                onPressed: _qIdx < _queue.length - 1
-                                    ? () => _playAt(_queue, _qIdx + 1) : null,
-                                icon: const Icon(Icons.skip_next_rounded,
-                                    color: Colors.white, size: 32),
-                              ),
-                            ],
-                          ),
-                          SliderTheme(
-                            data: SliderTheme.of(context).copyWith(
-                              trackHeight: 3.5,
-                              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5),
-                              overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
-                              activeTrackColor: kBluePrimary,
-                              inactiveTrackColor: Colors.white24,
-                              thumbColor: Colors.white,
-                            ),
-                            child: Slider(
-                              min: 0,
-                              max: maxMs > 0 ? maxMs : 1,
-                              value: posMs.clamp(0.0, maxMs > 0 ? maxMs : 1),
-                              onChangeStart: (value) => setState(() {
-                                _dragging = true;
-                                _dragMs = value;
-                              }),
-                              onChanged: (value) => setState(() {
-                                _dragging = true;
-                                _dragMs = value;
-                              }),
-                              onChangeEnd: (value) async {
-                                if (ready) {
-                                  await _newPipeChannel.invokeMethod('seekNative', {'positionMs': value.round()});
-                                }
-                                if (mounted) setState(() {
-                                  _dragging = false;
-                                  _dragMs = value;
-                                });
-                              },
-                            ),
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 5),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text(_formatPlayerTime(posMs), style: const TextStyle(color: Colors.white60, fontSize: 9)),
-                                Text(_formatPlayerTime(durMs.toDouble()), style: const TextStyle(color: Colors.white60, fontSize: 9)),
-                              ],
-                            ),
-                          ),
-                          nextTrackOptions,
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
+
             ],
           ),
             ),
@@ -5117,7 +4968,7 @@ class _HomeScreenState extends State<HomeScreen>
     // Apple Music-inspired mobile transport: the cover stays clean and
     // the title, timeline and transport controls live directly underneath it.
     final mobileTransportPanel = Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 7),
+      padding: const EdgeInsets.fromLTRB(16, 17, 16, 10),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -5203,7 +5054,7 @@ class _HomeScreenState extends State<HomeScreen>
                 icon: const Icon(Icons.skip_previous_rounded,
                   color: Colors.white, size: 34),
               ),
-              const SizedBox(width: 20),
+              const SizedBox(width: 28),
               SizedBox(
                 width: 58,
                 height: 58,
@@ -5222,7 +5073,7 @@ class _HomeScreenState extends State<HomeScreen>
                   ),
                 ),
               ),
-              const SizedBox(width: 20),
+              const SizedBox(width: 28),
               IconButton(
                 tooltip: 'Seguinte',
                 onPressed: _qIdx < _queue.length - 1
@@ -5232,6 +5083,7 @@ class _HomeScreenState extends State<HomeScreen>
               ),
             ],
           ),
+          const SizedBox(height: 12),
           nextTrackOptions,
         ],
       ),
@@ -5353,21 +5205,24 @@ class _HomeScreenState extends State<HomeScreen>
     final secondaryCard = relatedCard;
 
     if (horizontal) {
-      final playerFlex = _musicVideoMode
-          ? (ar >= 1.55 ? 10 : (ar >= 1.0 ? 8 : 7))
-          : 8;
       final playerPane = Expanded(
-        flex: playerFlex,
-        child: Center(child: AspectRatio(aspectRatio: ar, child: playerCard)),
+        flex: 8,
+        child: Column(
+          children: [
+            Expanded(
+              flex: 7,
+              child: Center(
+                child: AspectRatio(aspectRatio: 1, child: playerCard),
+              ),
+            ),
+            mobileTransportPanel,
+          ],
+        ),
       );
       final relatedPane = Expanded(flex: 5, child: secondaryCard);
-      // Put related tracks on the left in video mode so the video has the
-      // more natural right-side focus; audio mode keeps artwork on the left.
       return Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: _musicVideoMode
-            ? [relatedPane, const SizedBox(width: 8), playerPane]
-            : [playerPane, const SizedBox(width: 8), relatedPane],
+        children: [playerPane, const SizedBox(width: 12), relatedPane],
       );
     }
 
@@ -5400,7 +5255,7 @@ class _HomeScreenState extends State<HomeScreen>
                     ),
                   ),
                 ),
-                if (!_musicVideoMode) mobileTransportPanel,
+                mobileTransportPanel,
               ],
             ),
           ),
@@ -5424,7 +5279,7 @@ class _HomeScreenState extends State<HomeScreen>
     final col = _activeCollection;
 
     return Padding(
-      padding: EdgeInsets.fromLTRB(tv ? 22 : 14, tv ? 8 : 2, tv ? 22 : 14, tv ? 14 : 8),
+      padding: EdgeInsets.fromLTRB(tv ? 22 : 14, 0, tv ? 22 : 14, tv ? 14 : 8),
       child: Column(
         children: [
           Row(
@@ -5458,7 +5313,7 @@ class _HomeScreenState extends State<HomeScreen>
 
             ],
           ),
-          SizedBox(height: tv ? 10 : 4),
+          SizedBox(height: tv ? 5 : 2),
           Expanded(
             child: FocusTraversalGroup(
               policy: ReadingOrderTraversalPolicy(),
