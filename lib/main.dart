@@ -7581,13 +7581,10 @@ Future<void> activateForTab() async {
           InkWell(
             focusNode: tv ? _tvPreviewFocus : null,
             autofocus: tv,
-            onTap: () async {
+            // O toque/clique no vídeo TV é tratado por um GestureDetector
+            // próprio; o comando OK continua a ser tratado pelo FocusNode.
+            onTap: tv ? null : () async {
               if (!ready) return;
-              // Na Android TV, OK no vídeo abre a emissão em ecrã inteiro.
-              if (tv) {
-                await _openChannelFullscreen();
-                return;
-              }
               if (controller!.value.isPlaying) {
                 await controller.pause();
               } else {
@@ -7597,7 +7594,10 @@ Future<void> activateForTab() async {
               widget.onStateChanged?.call();
             },
             borderRadius: BorderRadius.circular(16),
-            child: Builder(builder: (focusContext) {
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: tv && ready ? () => unawaited(_openChannelFullscreen()) : null,
+              child: Builder(builder: (focusContext) {
               final focused = Focus.of(focusContext).hasFocus;
               return AspectRatio(
               // A emissão usa a proporção real do stream em todos os telefones.
@@ -7630,7 +7630,8 @@ Future<void> activateForTab() async {
                 ]),
               ),
               );
-            }),
+              }),
+            ),
           ),
           const SizedBox(height: 9),
           Row(children: [
