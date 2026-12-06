@@ -2756,7 +2756,7 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<List<String>> _findMatchingAudioIds(KMTrack track) async {
-    final cacheKey = '\${track.title.toLowerCase().trim()}__\${track.artist.toLowerCase().trim()}';
+    final cacheKey = '${track.title.toLowerCase().trim()}__${track.artist.toLowerCase().trim()}';
     final cached = _audioIdCache[cacheKey];
     if (cached != null && cached.isNotEmpty) return List<String>.from(cached);
 
