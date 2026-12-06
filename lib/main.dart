@@ -7354,7 +7354,7 @@ Future<void> activateForTab() async {
         if (key == LogicalKeyboardKey.escape || key == LogicalKeyboardKey.goBack || key == LogicalKeyboardKey.browserBack) { _returnToChannels(); return KeyEventResult.handled; }
       }
       return KeyEventResult.ignored;
-    }, child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () {}, child: Stack(fit: StackFit.expand, children: [
+    }, child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: _revealControls, child: Stack(fit: StackFit.expand, children: [
       if (ready) Positioned.fill(
         child: ClipRect(
           child: FittedBox(
