@@ -74,6 +74,14 @@ if wrapper.exists():
     wrapper.write_text(wrapper_text)
 
 text = app_gradle.read_text()
+
+# InnerTubeX, OkHttp 5 and QuackJS publish AAR metadata requiring API 37.
+# compileSdk can be raised independently of targetSdk/minSdk.
+compile_sdk_pattern = r"(?m)^(\\s*)compileSdk(?:Version)?\\s*(?:=\\s*)?(?:flutter\\.compileSdkVersion|[0-9]+)\\s*$"
+compile_sdk_replacement = r"\\g<1>compileSdk = 37" if kotlin_dsl else r"\\g<1>compileSdkVersion 37"
+text, compile_sdk_count = re.subn(compile_sdk_pattern, compile_sdk_replacement, text)
+if compile_sdk_count == 0:
+    raise SystemExit("Could not locate compileSdk declaration to raise it to API 37")
 dependency = (
     'implementation("com.github.teamnewpipe:NewPipeExtractor:v0.27.1")'
     if kotlin_dsl else
