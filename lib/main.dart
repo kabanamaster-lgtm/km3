@@ -5596,11 +5596,8 @@ class _HomeScreenState extends State<HomeScreen>
         if (velocity < -120) {
           if (!_relatedExpanded) setState(() => _relatedExpanded = true);
         } else if (velocity > 120) {
-          if (_relatedExpanded) {
-            setState(() => _relatedExpanded = false);
-          } else {
-            _minimizePlayer();
-          }
+          if (_relatedExpanded) setState(() => _relatedExpanded = false);
+          _minimizePlayer();
         }
       },
       child: AnimatedSize(
