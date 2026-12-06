@@ -6391,7 +6391,7 @@ Future<void> activateForTab() async {
     }
     // Retomar a mesma sessão/canal; só iniciar o canal preferido se ainda
     // não existir uma sessão TV guardada.
-    await _playChannel(preferred, fullscreen: false);
+    await _playChannel(preferred);
   }
   Widget buildSharedMiniPlayer(bool tv) {
     final channel = _channels[_selected];
@@ -6860,7 +6860,7 @@ Future<void> activateForTab() async {
     });
   }
 
-  Future<void> _playChannel(int index, {bool fullscreen = false}) async {
+  Future<void> _playChannel(int index) async {
     if (index < 0 || index >= _channels.length) return;
     final failedChannel = _channels[index];
     widget.onPlaybackStarted?.call();
@@ -7112,7 +7112,7 @@ Future<void> activateForTab() async {
           child: Builder(builder: (context) {
             final focused = Focus.of(context).hasFocus;
             return InkWell(
-              onTap: () => _playChannel(index, fullscreen: false),
+              onTap: () => _playChannel(index),
               borderRadius: BorderRadius.circular(14),
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 140),
@@ -7300,7 +7300,7 @@ Future<void> activateForTab() async {
           ((now.toUtc().difference(current.start).inSeconds /
             current.stop.difference(current.start).inSeconds).clamp(0.0, 1.0));
         return InkWell(
-          onTap: () => _playChannel(_channels.indexOf(channel), fullscreen: false),
+          onTap: () => _playChannel(_channels.indexOf(channel)),
           borderRadius: BorderRadius.circular(15),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
