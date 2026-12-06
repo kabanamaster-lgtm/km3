@@ -7583,7 +7583,7 @@ Future<void> activateForTab() async {
             autofocus: tv,
             // O toque/clique no vídeo TV é tratado por um GestureDetector
             // próprio; o comando OK continua a ser tratado pelo FocusNode.
-            onTap: tv ? null : () async {
+            onTap: tv ? () => unawaited(_openChannelFullscreen()) : () async {
               if (!ready) return;
               if (controller!.value.isPlaying) {
                 await controller.pause();
