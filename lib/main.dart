@@ -2723,22 +2723,27 @@ class _HomeScreenState extends State<HomeScreen>
     final manifest = await _yt.videos.streamsClient.getManifest(videoId)
         .timeout(const Duration(seconds: 12));
 
-    // Restore the exact main-branch preference: adaptive HLS first,
-    // then one progressive muxed stream carrying audio and video together.
+    // Keep every fallback within the requested quality ceiling (1080p).
     final hlsStreams = manifest.streams
         .whereType<yt.HlsMuxedStreamInfo>()
         .where((stream) =>
-            stream.videoQuality.index <= yt.VideoQuality.high720.index)
-        .toList()
-      ..sortByVideoQuality();
-    if (hlsStreams.isNotEmpty) return hlsStreams.first.url.toString();
+            stream.videoQuality.index <= maxQuality.index)
+        .toList();
+    final bestHls = hlsStreams.isEmpty
+        ? null
+        : hlsStreams.reduce((a, b) =>
+            a.videoQuality.index >= b.videoQuality.index ? a : b);
+    if (bestHls != null) return bestHls.url.toString();
 
     final muxed = manifest.muxed
         .where((stream) =>
             stream.videoQuality.index <= maxQuality.index)
-        .toList()
-      ..sortByVideoQuality();
-    return muxed.isNotEmpty ? muxed.first.url.toString() : null;
+        .toList();
+    final bestMuxed = muxed.isEmpty
+        ? null
+        : muxed.reduce((a, b) =>
+            a.videoQuality.index >= b.videoQuality.index ? a : b);
+    return bestMuxed?.url.toString();
   }
 
   Future<String?> _resolveStreamUrlInternal(KMTrack t,
