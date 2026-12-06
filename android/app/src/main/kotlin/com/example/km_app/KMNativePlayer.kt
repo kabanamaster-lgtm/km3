@@ -112,7 +112,8 @@ internal object KMNativePlayer {
 
     @Synchronized fun state(): Map<String, Any?> {
         val p = exoPlayer ?: return mapOf(
-            "ready" to false, "playing" to false, "buffering" to false,
+            "ready" to false, "playing" to false, "playWhenReady" to false,
+            "playbackState" to Player.STATE_IDLE, "buffering" to false,
             "positionMs" to 0L, "durationMs" to 0L, "ended" to false,
             "error" to (lastError ?: "")
         )
