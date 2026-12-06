@@ -7019,6 +7019,17 @@ Future<void> activateForTab() async {
                     )
                   else
                     const Center(child: Icon(Icons.live_tv_rounded, color: Colors.white54, size: 42)),
+                  if (tv)
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: CustomPaint(
+                          painter: _VideoGlowPainter(
+                            animation: _anim,
+                            accent: kBluePrimary,
+                          ),
+                        ),
+                      ),
+                    ),
                   if (!tv) Positioned(
                     right: 12, top: 10,
                     child: IconButton(
