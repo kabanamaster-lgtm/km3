@@ -1905,9 +1905,10 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   void _toggleLyrics() {
-    // Estas opções são preferências para a próxima faixa; não interrompem
-    // a música que está a tocar neste momento.
-    setState(() => _nextLyricsEnabled = !_nextLyricsEnabled);
+    final enable = !_lyricsEnabled;
+    setState(() { _lyricsEnabled = enable; _nextLyricsEnabled = enable; });
+    if (enable && _cur != null) { unawaited(_loadSyncedLyrics(_cur!)); }
+    else { _lyricsTicker?.cancel(); }
   }
 
   void _recordHeardTrack(KMTrack t) {
@@ -4772,9 +4773,6 @@ class _HomeScreenState extends State<HomeScreen>
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          const Text('PRÓXIMA', style: TextStyle(
-            color: Colors.white54, fontSize: 9, fontWeight: FontWeight.w800,
-            letterSpacing: 1.1)),
           const SizedBox(width: 10),
           _CardBtn(
             radius: 18,
@@ -4797,7 +4795,7 @@ class _HomeScreenState extends State<HomeScreen>
           _CardBtn(
             radius: 18,
             active: _nextVideoMode,
-            onTap: _toggleNextVideoMode,
+            onTap: _toggleMusicVideo,
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
               decoration: BoxDecoration(
@@ -4922,7 +4920,7 @@ class _HomeScreenState extends State<HomeScreen>
                                   Align(
                                     alignment: horizontal
                                         ? Alignment.center
-                                        : const Alignment(0, -0.28),
+                                        : const Alignment(0, -0.58),
                                     child: AspectRatio(
                                       aspectRatio: 1,
                                       child: CachedNetworkImage(
@@ -5153,7 +5151,7 @@ class _HomeScreenState extends State<HomeScreen>
     // Apple Music-inspired mobile transport: the cover stays clean and
     // the title, timeline and transport controls live directly underneath it.
     final mobileTransportPanel = Padding(
-      padding: const EdgeInsets.fromLTRB(16, 5, 16, 7),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 7),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -5694,14 +5692,11 @@ class _HomeScreenState extends State<HomeScreen>
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
                     colors: [
-                      pal[0].withOpacity(0.20),
-                      pal[1].withOpacity(0.42),
-                      const Color(0xF5000000),
+                      const Color(0x00000000),
+                      const Color(0x99000000),
+                      const Color(0xFF000000),
                     ],
-                    stops: const [0.0, 0.42, 1.0],
-                  ),
-                  border: Border(
-                    top: BorderSide(color: pal[0].withOpacity(0.16), width: 0.6),
+                    stops: const [0.0, 0.48, 1.0],
                   ),
                 ),
                 child: Row(
@@ -5756,7 +5751,6 @@ class _HomeScreenState extends State<HomeScreen>
                                       children: [
                                         for (final e in [
                                           'Início',
-                                          'Pesquisa',
                                           'Favoritos',
                                           'TV'
                                         ].asMap().entries)
@@ -5765,9 +5759,9 @@ class _HomeScreenState extends State<HomeScreen>
                                                 horizontal: 3),
                                             child: _CardBtn(
                                               radius: 22,
-                                              active: _tab == e.key,
+                                              active: _tab == (e.key == 0 ? 0 : e.key + 1),
                                               autofocus: e.key == 0 && _tab == 0,
-                                              onTap: () => _selectTab(e.key),
+                                              onTap: () => _selectTab(e.key == 0 ? 0 : e.key + 1),
                                               child: Container(
                                                 padding:
                                                     const EdgeInsets.symmetric(
@@ -6131,7 +6125,7 @@ class _KMTvScreenState extends State<KMTvScreen> {
     // Se a playlist não disponibilizar CNN, recuar para o canal TVI principal.
     final cnn = _channels.indexWhere((channel) {
       final name = normalise(channel.name);
-      return name == 'cnnportugal' || name == 'cnn';
+      return name == 'cnnportugal' || name.startsWith('cnnportugalhd');
     });
     if (cnn >= 0) return cnn;
     final tvi = _channels.indexWhere((channel) {
@@ -6306,7 +6300,7 @@ Future<void> activateForTab() async {
         final n = channel.name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
         if (n == 'tvi' || n == 'tvihd') return 0;
         if (n.startsWith('tvi') || n.startsWith('vmaistvi') || n.startsWith('vtvi')) return 1;
-        if (n == 'cnn' || n == 'cnnportugal' || n.startsWith('cnnportugalhd')) return 2;
+        if (n == 'cnnportugal' || n.startsWith('cnnportugalhd')) return 2;
         return 3;
       }
 
