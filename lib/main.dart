@@ -734,7 +734,12 @@ class _HomeScreenState extends State<HomeScreen>
     super.initState();
     _playerEventsChannel.setMethodCallHandler((call) async {
       if (call.method == 'interaction' && mounted && _cur != null) {
-        _revealPlayerControls(focusPlay: call.arguments?.toString() == 'key');
+        final interaction = call.arguments?.toString() ?? '';
+        if (interaction == 'tap' && _musicVideoMode && !_musicVideoFullscreen) {
+          unawaited(_openMusicVideoFullscreen());
+        } else {
+          _revealPlayerControls(focusPlay: interaction == 'key');
+        }
       }
     });
     _anim = AnimationController(
@@ -1865,8 +1870,6 @@ class _HomeScreenState extends State<HomeScreen>
 
   void _schedulePlayerControlsHide() {
     _playerControlsHideTimer?.cancel();
-    // Keep the large Tidal-style controls visible on mobile; TV auto-hides.
-    if (MediaQuery.of(context).size.width <= 700) return;
     _playerControlsHideTimer = Timer(const Duration(seconds: 5), () {
       if (!mounted || !_playerControlsVisible) return;
       setState(() => _playerControlsVisible = false);
@@ -3178,9 +3181,9 @@ class _HomeScreenState extends State<HomeScreen>
           _musicVideoMode = true;
           _musicVideoAspectRatio = 1.0;
           _loadingPlayer = false;
-          _playerControlsVisible = false;
+          _playerControlsVisible = true;
         });
-        _playerControlsHideTimer?.cancel();
+        _schedulePlayerControlsHide();
         videoReplacedAudio = false;
         return true;
       } catch (_) {
@@ -3189,8 +3192,19 @@ class _HomeScreenState extends State<HomeScreen>
     }
 
     try {
-      final candidates = await _findMatchingVideoIds(track)
+      // A música já foi identificada pelo YouTube quando o áudio começou.
+      // Tentar primeiro esse ID conhecido: não voltar a pesquisar antes de
+      // carregar o vídeo, pois isso tornava o botão lento e podia falhar.
+      final candidates = <String>[];
+      final knownId = (track.youtubeVideoId ?? '').trim();
+      final cachedId = (_idCache['${track.title.toLowerCase().trim()}__${track.artist.toLowerCase().trim()}'] ?? '').trim();
+      if (knownId.length == 11) candidates.add(knownId);
+      if (cachedId.length == 11 && !candidates.contains(cachedId)) candidates.add(cachedId);
+      final searched = await _findMatchingVideoIds(track)
           .timeout(const Duration(seconds: 18), onTimeout: () => <String>[]);
+      for (final id in searched) {
+        if (id.length == 11 && !candidates.contains(id)) candidates.add(id);
+      }
       if (!mounted || seq != _playSeq) return;
       for (final videoId in candidates.toSet()) {
         if (videoId.isEmpty) continue;
@@ -3237,18 +3251,228 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   void _handleMusicMediaTap() {
-    // Keep audio artwork and video inside the same square player surface.
+    if (_musicVideoMode && !_musicVideoFullscreen) {
+      unawaited(_openMusicVideoFullscreen());
+      return;
+    }
     _revealPlayerControls(focusPlay: true);
+  }
+
+  Widget _musicVideoControlsOverlay(
+    BuildContext overlayContext, {
+    bool fullscreen = false,
+  }) {
+    final duration = _nativeDurationMs > 0 ? _nativeDurationMs : 1.0;
+    final position = (_dragging ? _dragMs : _nativePositionMs)
+        .clamp(0.0, duration);
+    final compact = !fullscreen;
+    return IgnorePointer(
+      ignoring: !_playerControlsVisible,
+      child: AnimatedOpacity(
+        opacity: _playerControlsVisible ? 1 : 0,
+        duration: const Duration(milliseconds: 180),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Colors.black.withOpacity(0.58),
+                    Colors.transparent,
+                    Colors.transparent,
+                    Colors.black.withOpacity(0.78),
+                  ],
+                  stops: const [0, 0.24, 0.52, 1],
+                ),
+              ),
+            ),
+            Positioned(
+              top: fullscreen ? 22 : 7,
+              left: fullscreen ? 28 : 10,
+              right: fullscreen ? 28 : 10,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      _cur?.title ?? 'KM',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: fullscreen ? 17 : 11,
+                        fontWeight: FontWeight.w800,
+                        shadows: const [Shadow(color: Colors.black, blurRadius: 8)],
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: fullscreen ? 'Sair do ecrã inteiro' : 'Ecrã inteiro',
+                    visualDensity: VisualDensity.compact,
+                    constraints: BoxConstraints.tightFor(
+                      width: fullscreen ? 48 : 34,
+                      height: fullscreen ? 48 : 34,
+                    ),
+                    padding: EdgeInsets.zero,
+                    onPressed: () {
+                      if (fullscreen) {
+                        Navigator.of(overlayContext).maybePop();
+                      } else {
+                        unawaited(_openMusicVideoFullscreen());
+                      }
+                    },
+                    icon: Icon(
+                      fullscreen ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded,
+                      color: Colors.white,
+                      size: fullscreen ? 29 : 21,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Positioned(
+              left: fullscreen ? 30 : 5,
+              right: fullscreen ? 30 : 5,
+              bottom: fullscreen ? 24 : 5,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      IconButton(
+                        tooltip: 'Anterior',
+                        visualDensity: VisualDensity.compact,
+                        constraints: BoxConstraints.tightFor(
+                          width: fullscreen ? 54 : 38,
+                          height: fullscreen ? 54 : 38,
+                        ),
+                        onPressed: _qIdx > 0 ? () => _playAt(_queue, _qIdx - 1) : null,
+                        icon: Icon(Icons.skip_previous_rounded,
+                          color: Colors.white, size: fullscreen ? 34 : 24),
+                      ),
+                      IconButton(
+                        tooltip: _nativePlaying ? 'Pausa' : 'Reproduzir',
+                        visualDensity: VisualDensity.compact,
+                        constraints: BoxConstraints.tightFor(
+                          width: fullscreen ? 66 : 48,
+                          height: fullscreen ? 66 : 48,
+                        ),
+                        onPressed: () async {
+                          await _musicPauseOrResume();
+                          _revealPlayerControls();
+                        },
+                        icon: Icon(
+                          _nativePlaying ? Icons.pause_circle_filled_rounded : Icons.play_circle_fill_rounded,
+                          color: Colors.white,
+                          size: fullscreen ? 56 : 40,
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Seguinte',
+                        visualDensity: VisualDensity.compact,
+                        constraints: BoxConstraints.tightFor(
+                          width: fullscreen ? 54 : 38,
+                          height: fullscreen ? 54 : 38,
+                        ),
+                        onPressed: _qIdx < _queue.length - 1
+                            ? () => _playAt(_queue, _qIdx + 1) : null,
+                        icon: Icon(Icons.skip_next_rounded,
+                          color: Colors.white, size: fullscreen ? 34 : 24),
+                      ),
+                      IconButton(
+                        tooltip: 'Mudar para áudio',
+                        visualDensity: VisualDensity.compact,
+                        constraints: BoxConstraints.tightFor(
+                          width: fullscreen ? 54 : 38,
+                          height: fullscreen ? 54 : 38,
+                        ),
+                        onPressed: () async {
+                          await _toggleMusicVideo();
+                          if (mounted && !_musicVideoMode && _musicVideoFullscreen) {
+                            Navigator.of(context).maybePop();
+                          }
+                        },
+                        icon: Icon(Icons.music_note_rounded,
+                          color: Colors.white, size: fullscreen ? 28 : 21),
+                      ),
+                    ],
+                  ),
+                  SliderTheme(
+                    data: SliderTheme.of(overlayContext).copyWith(
+                      trackHeight: fullscreen ? 3 : 2,
+                      thumbShape: RoundSliderThumbShape(
+                        enabledThumbRadius: fullscreen ? 5 : 3,
+                      ),
+                      overlayShape: SliderComponentShape.noOverlay,
+                      activeTrackColor: Colors.white,
+                      inactiveTrackColor: Colors.white38,
+                      thumbColor: Colors.white,
+                    ),
+                    child: Slider(
+                      min: 0,
+                      max: duration,
+                      value: position,
+                      onChangeStart: (value) => setState(() {
+                        _dragging = true;
+                        _dragMs = value;
+                      }),
+                      onChanged: (value) => setState(() {
+                        _dragging = true;
+                        _dragMs = value;
+                      }),
+                      onChangeEnd: (value) async {
+                        await _newPipeChannel.invokeMethod(
+                          'seekNative', {'positionMs': value.round()});
+                        if (mounted) setState(() {
+                          _dragging = false;
+                          _dragMs = value;
+                        });
+                        _revealPlayerControls();
+                      },
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 5),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(_formatPlayerTime(position),
+                          style: TextStyle(color: Colors.white70,
+                            fontSize: fullscreen ? 11 : 8)),
+                        Text(_formatPlayerTime(duration),
+                          style: TextStyle(color: Colors.white70,
+                            fontSize: fullscreen ? 11 : 8)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _openMusicVideoFullscreen() async {
     if (!mounted || !_musicVideoMode || _musicVideoFullscreen) return;
+    final mobile = MediaQuery.of(context).size.width <= 700;
+    setState(() {
+      _musicVideoFullscreen = true;
+      _playerControlsVisible = true;
+    });
+    _schedulePlayerControlsHide();
     await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-    await SystemChrome.setPreferredOrientations([
-      DeviceOrientation.landscapeLeft,
-      DeviceOrientation.landscapeRight,
-    ]);
-    setState(() => _musicVideoFullscreen = true);
+    // Só forçar rotação no telemóvel. A TV mantém a orientação nativa.
+    if (mobile) {
+      await SystemChrome.setPreferredOrientations([
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
+    }
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted) return;
     try {
@@ -3264,50 +3488,38 @@ class _HomeScreenState extends State<HomeScreen>
               return false;
             },
             child: Scaffold(
-            backgroundColor: Colors.black,
-            body: Stack(
-              fit: StackFit.expand,
-              children: [
-                const AndroidView(viewType: 'km.exoplayer/player'),
-                Positioned(
-                  top: 8, left: 16, right: 16,
-                  child: Row(children: [
-                    Expanded(child: Text(
-                      _cur == null ? 'KM' : _cur!.title,
-                      maxLines: 1, overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: Colors.white, fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                        shadows: [Shadow(color: Colors.black, blurRadius: 8)]),
-                    )),
-                    Material(
-                      color: const Color(0xCC101010),
-                      shape: const CircleBorder(),
-                      child: IconButton(
-                        autofocus: true,
-                        tooltip: 'Voltar ao leitor',
-                        onPressed: () => Navigator.of(routeContext).maybePop(),
-                        icon: const Icon(Icons.fullscreen_exit_rounded,
-                          color: Colors.white, size: 28),
-                      ),
-                    ),
-                  ]),
+              backgroundColor: Colors.black,
+              body: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: _revealPlayerControls,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    const AndroidView(viewType: 'km.exoplayer/player'),
+                    _musicVideoControlsOverlay(routeContext, fullscreen: true),
+                  ],
                 ),
-              ],
+              ),
             ),
-          )),
+          ),
           transitionsBuilder: (_, animation, secondaryAnimation, child) =>
               FadeTransition(opacity: animation, child: child),
         ),
       );
     } finally {
-      await SystemChrome.setEnabledSystemUIMode(
-        SystemUiMode.manual, overlays: SystemUiOverlay.values);
-      if (mounted) setState(() => _musicVideoFullscreen = false);
-      await SystemChrome.setPreferredOrientations([
-        DeviceOrientation.portraitUp,
-        DeviceOrientation.landscapeLeft,
-        DeviceOrientation.landscapeRight,
-      ]);
+      _playerControlsHideTimer?.cancel();
+      if (mounted) {
+        setState(() {
+          _musicVideoFullscreen = false;
+          _playerControlsVisible = false;
+        });
+      }
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+      if (mobile) {
+        await SystemChrome.setPreferredOrientations([
+          DeviceOrientation.portraitUp,
+        ]);
+      }
     }
   }
 
@@ -3431,6 +3643,7 @@ class _HomeScreenState extends State<HomeScreen>
       _loadingPlayer = true;
       _dragging = false;
       _minimized = false;
+      _relatedExpanded = false;
       _playerControlsVisible = true;
       _dragMs = 0;
       _lyricsEnabled = _nextLyricsEnabled;
@@ -4770,11 +4983,11 @@ class _HomeScreenState extends State<HomeScreen>
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
               decoration: BoxDecoration(
-                color: _nextVideoMode ? kBlueDeep.withOpacity(0.65) : Colors.white.withOpacity(0.06),
+                color: _musicVideoMode ? kBlueDeep.withOpacity(0.65) : Colors.white.withOpacity(0.06),
                 borderRadius: BorderRadius.circular(18),
               ),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Icon(Icons.play_circle_outline_rounded, color: _nextVideoMode ? kBlueSoft : Colors.white70, size: 16),
+                Icon(Icons.play_circle_outline_rounded, color: _musicVideoMode ? kBlueSoft : Colors.white70, size: 16),
                 const SizedBox(width: 5),
                 Text(_musicVideoMode ? 'Áudio' : 'Vídeo', style: TextStyle(color: _musicVideoMode ? Colors.white : Colors.white70, fontSize: 11))
               ]),
@@ -4892,6 +5105,10 @@ class _HomeScreenState extends State<HomeScreen>
                                         ),
                                       ),
                                     ),
+                                  ),
+                                if (_musicVideoMode && !_musicVideoFullscreen)
+                                  Positioned.fill(
+                                    child: _musicVideoControlsOverlay(context),
                                   ),
                                 if (_loadingPlayer && !_nativeReady)
                                   Container(color: const Color(0x99050505), alignment: Alignment.center,
@@ -5214,7 +5431,7 @@ class _HomeScreenState extends State<HomeScreen>
                 child: AspectRatio(aspectRatio: 1, child: playerCard),
               ),
             ),
-            mobileTransportPanel,
+            if (!_musicVideoMode) mobileTransportPanel,
           ],
         ),
       );
@@ -5254,7 +5471,7 @@ class _HomeScreenState extends State<HomeScreen>
                     ),
                   ),
                 ),
-                mobileTransportPanel,
+                if (!_musicVideoMode) mobileTransportPanel,
               ],
             ),
           ),
