@@ -3156,21 +3156,19 @@ class _HomeScreenState extends State<HomeScreen>
       videoReplacedAudio = false;
     }
 
-    Future<bool> startMuxedVideo(String videoUrl, {
-      String mimeType = '',
-      int width = 16,
-      int height = 9,
+    Future<bool> startVideoStreams(String videoUrl, {
+      String audioUrl = '',
+      String videoMimeType = '',
+      String audioMimeType = '',
     }) async {
       if (!videoUrl.startsWith('http') || !mounted || seq != _playSeq) return false;
       await refreshAudioState();
       try {
-        // Preferir uma stream única com áudio e vídeo, evitando a junção de
-        // duas streams adaptativas que pode falhar no ExoPlayer.
         await _newPipeChannel.invokeMethod('playNative', {
           'videoUrl': videoUrl,
-          'audioUrl': '',
-          'videoMimeType': mimeType,
-          'audioMimeType': '',
+          'audioUrl': audioUrl,
+          'videoMimeType': videoMimeType,
+          'audioMimeType': audioMimeType,
           'startPositionMs': resumeAt,
           'playWhenReady': wasPlaying,
         }).timeout(const Duration(seconds: 12));
@@ -3203,19 +3201,37 @@ class _HomeScreenState extends State<HomeScreen>
           final url = (extracted?['url'] ?? '').toString().trim();
           final type = (extracted?['type'] ?? '').toString();
           if (url.startsWith('http') &&
-              await startMuxedVideo(url,
-                  mimeType: type == 'hls' ? 'application/x-mpegURL' : '',
-                  width: (extracted?['width'] as num?)?.toInt() ?? 16,
-                  height: (extracted?['height'] as num?)?.toInt() ?? 9)) return true;
+              await startVideoStreams(url,
+                  videoMimeType: type == 'hls' ? 'application/x-mpegURL' : '')) return true;
         } catch (_) {}
         if (!mounted || seq != _playSeq) return false;
+
+        // Segunda tentativa: streams de vídeo e áudio separadas do NewPipe.
+        // Alguns vídeos não disponibilizam uma stream muxed <=1080p.
+        try {
+          final streams = await _newPipeChannel.invokeMapMethod<String, dynamic>(
+            'extractYouTubeStreams',
+            {'videoId': videoId, 'maxHeight': 1080},
+          ).timeout(const Duration(seconds: 18));
+          final videoUrl = (streams?['videoUrl'] ?? '').toString().trim();
+          final audioUrl = (streams?['audioUrl'] ?? '').toString().trim();
+          if (videoUrl.startsWith('http') &&
+              await startVideoStreams(
+                videoUrl,
+                audioUrl: audioUrl,
+                videoMimeType: (streams?['videoMimeType'] ?? '').toString(),
+                audioMimeType: (streams?['audioMimeType'] ?? '').toString(),
+              )) return true;
+        } catch (_) {}
+        if (!mounted || seq != _playSeq) return false;
+
         // Fallback gratuito YouTubeExplode, também limitado a 1080p.
         try {
           final url = await _resolveYoutubeExplodeStreamUrl(videoId,
               maxQuality: yt.VideoQuality.high1080)
               .timeout(const Duration(seconds: 18));
           if (url != null && url.startsWith('http') &&
-              await startMuxedVideo(url)) return true;
+              await startVideoStreams(url)) return true;
         } catch (_) {}
         return false;
       }
@@ -3466,6 +3482,7 @@ class _HomeScreenState extends State<HomeScreen>
   Future<void> _openMusicVideoFullscreen() async {
     if (!mounted || !_musicVideoMode || _musicVideoFullscreen) return;
     final mobile = MediaQuery.of(context).size.width <= 700;
+    final tv = !mobile;
     setState(() {
       _musicVideoFullscreen = true;
       _playerControlsVisible = true;
@@ -3502,7 +3519,8 @@ class _HomeScreenState extends State<HomeScreen>
                   fit: StackFit.expand,
                   children: [
                     const AndroidView(viewType: 'km.exoplayer/player'),
-                    _musicVideoControlsOverlay(routeContext, fullscreen: true),
+                    if (tv)
+                      _musicVideoControlsOverlay(routeContext, fullscreen: true),
                   ],
                 ),
               ),
@@ -4846,6 +4864,8 @@ class _HomeScreenState extends State<HomeScreen>
     final activeLyricVisibleIndex = lyricStart - lyricOffset;
     final lyricPalette = _coverPalette ??
         _bluePalette('${t.coverUrl}__${t.title}__${t.artist}');
+    final playerPalette = _coverPalette ??
+        _bluePalette('${t.coverUrl}__${t.title}__${t.artist}');
     final lyricsOverlay = AnimatedContainer(
       duration: const Duration(milliseconds: 900),
       curve: Curves.easeInOutCubic,
@@ -5062,7 +5082,22 @@ class _HomeScreenState extends State<HomeScreen>
               child: Stack(
             fit: StackFit.expand,
             children: [
-              Container(color: Colors.black),
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 900),
+                curve: Curves.easeInOutCubic,
+                decoration: BoxDecoration(
+                  gradient: RadialGradient(
+                    center: const Alignment(0, -0.55),
+                    radius: 1.25,
+                    colors: [
+                      playerPalette[0].withOpacity(0.38),
+                      playerPalette[1].withOpacity(0.30),
+                      const Color(0xFF050507),
+                    ],
+                    stops: const [0, 0.58, 1],
+                  ),
+                ),
+              ),
               AnimatedSwitcher(
                 duration: const Duration(milliseconds: 160),
                 switchInCurve: Curves.easeOutCubic,
@@ -5112,7 +5147,7 @@ class _HomeScreenState extends State<HomeScreen>
                                       ),
                                     ),
                                   ),
-                                if (_musicVideoMode && !_musicVideoFullscreen)
+                                if (horizontal && _musicVideoMode && !_musicVideoFullscreen)
                                   Positioned.fill(
                                     child: _musicVideoControlsOverlay(context),
                                   ),
@@ -5437,7 +5472,15 @@ class _HomeScreenState extends State<HomeScreen>
                 child: AspectRatio(aspectRatio: 1, child: playerCard),
               ),
             ),
-            if (!_musicVideoMode) mobileTransportPanel,
+            if (!_musicVideoMode || !horizontal)
+              AnimatedOpacity(
+                opacity: _playerControlsVisible ? 1 : 0,
+                duration: const Duration(milliseconds: 220),
+                child: IgnorePointer(
+                  ignoring: !_playerControlsVisible,
+                  child: mobileTransportPanel,
+                ),
+              ),
           ],
         ),
       );
@@ -5477,7 +5520,15 @@ class _HomeScreenState extends State<HomeScreen>
                     ),
                   ),
                 ),
-                if (!_musicVideoMode) mobileTransportPanel,
+                if (!_musicVideoMode || horizontal == false)
+                  AnimatedOpacity(
+                    opacity: _playerControlsVisible ? 1 : 0,
+                    duration: const Duration(milliseconds: 220),
+                    child: IgnorePointer(
+                      ignoring: !_playerControlsVisible,
+                      child: mobileTransportPanel,
+                    ),
+                  ),
               ],
             ),
           ),
