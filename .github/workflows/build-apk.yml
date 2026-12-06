@@ -8,6 +8,7 @@ on:
       - km-next-player-tv-20261205
       - km-audio-tv-layout-fix-20261206
       - km-tidal-innertubex-20261206
+      - km-tv-layout-review-20261206
 
 concurrency:
   group: km3-android-apk-${{ github.ref }}
