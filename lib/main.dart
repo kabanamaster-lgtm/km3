@@ -3201,7 +3201,7 @@ class _HomeScreenState extends State<HomeScreen>
         setState(() {
           _musicVideoMode = true;
           _musicVideoAspectRatio = aspectRatio.isFinite && aspectRatio > 0
-              ? aspectRatio.clamp(0.5, 2.5) : 16 / 9;
+              ? aspectRatio.clamp(0.5, 2.5).toDouble() : 16 / 9;
           _loadingPlayer = false;
           _playerControlsVisible = true;
         });
@@ -4868,7 +4868,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   double _mediaAspectRatio(KMTrack t, bool ready) {
     if (_musicVideoMode && _musicVideoAspectRatio.isFinite) {
-      return _musicVideoAspectRatio.clamp(0.5, 2.5);
+      return _musicVideoAspectRatio.clamp(0.5, 2.5).toDouble();
     }
     return 1.0;
   }
