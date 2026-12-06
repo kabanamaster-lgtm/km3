@@ -7358,13 +7358,16 @@ Future<void> activateForTab() async {
   }
 
   void _openFullscreenRoute(bool tv) {
-    if (!widget.embedded || _playerRouteOpen || !mounted) return;
+    // O fullscreen tem de ser uma rota do Navigator raiz também quando a aba
+    // TV é o ecrã principal (embedded=false). Caso contrário, a navegação da
+    // página/shell permanece por cima ou por baixo do vídeo.
+    if (_playerRouteOpen || !mounted) return;
     _playerRouteOpen = true;
     Navigator.of(context, rootNavigator: true).push<void>(PageRouteBuilder<void>(
       opaque: true,
       barrierColor: Colors.black,
-      transitionDuration: const Duration(milliseconds: 180),
-      reverseTransitionDuration: const Duration(milliseconds: 140),
+      transitionDuration: tv ? Duration.zero : const Duration(milliseconds: 180),
+      reverseTransitionDuration: tv ? Duration.zero : const Duration(milliseconds: 140),
       pageBuilder: (_, __, ___) => WillPopScope(
         onWillPop: _onBack,
         child: Scaffold(
@@ -7372,7 +7375,8 @@ Future<void> activateForTab() async {
           body: _playerView(tv),
         ),
       ),
-      transitionsBuilder: (_, animation, __, child) => FadeTransition(opacity: animation, child: child),
+      transitionsBuilder: (_, animation, __, child) =>
+          tv ? child : FadeTransition(opacity: animation, child: child),
     )).then((_) {
       _playerRouteOpen = false;
       if (mounted && _fullScreen) setState(() { _fullScreen = false; _starting = false; _controls = true; });
@@ -7382,6 +7386,11 @@ Future<void> activateForTab() async {
         SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp, DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
       }
     });
+    // Reforçar o modo imersivo depois de empilhar a rota: em alguns firmwares
+    // Android TV a transição da página restaura as barras do sistema.
+    if (tv) {
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky, overlays: []);
+    }
   }
 
   Future<void> _playChannel(int index) async {
