@@ -7,6 +7,7 @@ on:
     branches:
       - km-next-player-tv-20261205
       - km-audio-tv-layout-fix-20261206
+      - km-tidal-innertubex-20261206
 
 permissions:
   contents: read
