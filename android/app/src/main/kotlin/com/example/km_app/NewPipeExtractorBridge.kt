@@ -106,10 +106,7 @@ internal object NewPipeExtractorBridge {
                     ?: videoCandidates.maxByOrNull { it.getHeight() }
                 val muxedList = info.getVideoStreams().filter { !it.isVideoOnly() && it.getContent().startsWith("http") }
                 val muxedCandidates = muxedList.filter { it.getHeight() > 0 && it.getHeight() <= maxHeight }
-                val muxed = muxedCandidates.firstOrNull { it.getHeight() == 1080 }
-                    ?: muxedCandidates.firstOrNull { it.getHeight() == 720 }
-                    ?: muxedCandidates.maxByOrNull { it.getHeight() }
-                    ?: muxedList.maxByOrNull { it.getHeight() }
+                val muxed = muxedCandidates.maxByOrNull { it.getHeight() }
                 val audio = audios.maxByOrNull { it.getAverageBitrate() }
                 val data = if (videoOnly != null && audio != null) mapOf(
                     "videoUrl" to videoOnly.getContent(), "audioUrl" to audio.getContent(),
@@ -179,22 +176,12 @@ internal object NewPipeExtractorBridge {
                     return@Thread
                 }
 
-                if (hlsUrl.startsWith("https://")) {
-                    mainHandler.post {
-                        result.success(mapOf(
-                            "url" to hlsUrl,
-                            "resolution" to "adaptive",
-                            "type" to "hls"
-                        ))
-                    }
-                } else {
-                    mainHandler.post {
-                        result.error(
-                            "NEWPIPE_NO_PLAYABLE_STREAM",
-                            "No HLS or muxed stream was returned by NewPipe",
-                            null
-                        )
-                    }
+                mainHandler.post {
+                    result.error(
+                        "NEWPIPE_NO_PLAYABLE_STREAM",
+                        "No muxed stream was available at or below the requested resolution",
+                        null
+                    )
                 }
             } catch (error: Throwable) {
                 mainHandler.post {
