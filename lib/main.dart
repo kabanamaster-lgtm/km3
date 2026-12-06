@@ -4877,12 +4877,12 @@ class _HomeScreenState extends State<HomeScreen>
               // Destaques panorâmicos para ecrãs largos, legíveis à distância.
               // Na Android TV, Destaques usa capas verticais de single (2:3).
               // O telefone mantém o cartão panorâmico original.
-              // Na Android TV, a capa em destaque tem exatamente o formato
-              // quadrado e a dimensão da arte dos Singles (166 × 166).
+              // Na Android TV, manter o formato quadrado e duplicar a dimensão
+              // dos destaques (332 × 332), sem alterar o carrossel mobile.
               final cardWidth = tv
-                  ? 166.0
+                  ? 332.0
                   : (constraints.maxWidth * 0.22).clamp(240.0, 320.0);
-              final cardHeight = tv ? 166.0 : cardWidth * 0.68;
+              final cardHeight = tv ? 332.0 : cardWidth * 0.68;
               return SizedBox(
                 height: cardHeight,
                 child: ListView.separated(
@@ -5550,7 +5550,7 @@ class _HomeScreenState extends State<HomeScreen>
     // Controlos compactos exclusivos dos ecrãs largos: ficam sempre
     // visíveis abaixo do vídeo/capa, sem sobrepor a imagem.
     final wideTransportPanel = Padding(
-      padding: const EdgeInsets.fromLTRB(8, 8, 8, 6),
+      padding: const EdgeInsets.fromLTRB(8, 22, 8, 6),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -5627,7 +5627,7 @@ class _HomeScreenState extends State<HomeScreen>
                       Text(_musicVideoMode ? 'Áudio' : 'Vídeo',
                         style: const TextStyle(color: Colors.white70, fontSize: 10)),
                     ]))),
-                const SizedBox(width: 6),
+                const SizedBox(width: 14),
                 _CardBtn(radius: 16, active: _nextLyricsEnabled, onTap: _toggleLyrics,
                   child: Padding(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
                     child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -5635,7 +5635,7 @@ class _HomeScreenState extends State<HomeScreen>
                       const SizedBox(width: 4),
                       Text('Letra', style: const TextStyle(color: Colors.white70, fontSize: 10)),
                     ]))),
-                const SizedBox(width: 6),
+                const SizedBox(width: 14),
                 _CardBtn(radius: 16, active: _queueShuffled, onTap: _shuffleRelatedTracks,
                   child: const Padding(padding: EdgeInsets.symmetric(horizontal: 9, vertical: 5),
                     child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -5792,7 +5792,10 @@ class _HomeScreenState extends State<HomeScreen>
                 child: AnimatedSize(
                   duration: const Duration(milliseconds: 360),
                   curve: Curves.easeInOutCubic,
-                  child: AspectRatio(aspectRatio: ar, child: playerCard),
+                  child: Transform.translate(
+                    offset: const Offset(0, -18),
+                    child: AspectRatio(aspectRatio: ar, child: playerCard),
+                  ),
                 ),
               ),
             ),
