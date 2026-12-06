@@ -583,6 +583,10 @@ class KMApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: ThemeData.dark().copyWith(
         scaffoldBackgroundColor: kAmoledBlack,
+        // Give standard Flutter controls (IconButton, InkWell, menus and
+        // text fields) a clear focus treatment when operated with a TV remote.
+        focusColor: kBluePrimary.withOpacity(0.30),
+        hoverColor: kBluePrimary.withOpacity(0.12),
         colorScheme: const ColorScheme.dark(
           primary: Colors.white,
           secondary: kBluePrimary,
