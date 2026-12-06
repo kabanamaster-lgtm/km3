@@ -3400,6 +3400,10 @@ class _HomeScreenState extends State<HomeScreen>
     BuildContext overlayContext, {
     bool fullscreen = false,
   }) {
+    // Na Android TV, todos os controlos ficam na barra fixa por baixo do
+    // vídeo. Não mostramos uma segunda camada por cima da imagem nem
+    // obrigamos o utilizador a abrir o ecrã completo.
+    if (_isTvDevice && !fullscreen) return const SizedBox.shrink();
     final duration = _nativeDurationMs > 0 ? _nativeDurationMs : 1.0;
     final position = (_dragging ? _dragMs : _nativePositionMs)
         .clamp(0.0, duration);
@@ -3448,27 +3452,28 @@ class _HomeScreenState extends State<HomeScreen>
                       ),
                     ),
                   ),
-                  IconButton(
-                    tooltip: fullscreen ? 'Sair do ecrã inteiro' : 'Ecrã inteiro',
-                    visualDensity: VisualDensity.compact,
-                    constraints: BoxConstraints.tightFor(
-                      width: fullscreen ? 48 : 34,
-                      height: fullscreen ? 48 : 34,
+                  if (!_isTvDevice || fullscreen)
+                    IconButton(
+                      tooltip: fullscreen ? 'Sair do ecrã inteiro' : 'Ecrã inteiro',
+                      visualDensity: VisualDensity.compact,
+                      constraints: BoxConstraints.tightFor(
+                        width: fullscreen ? 48 : 34,
+                        height: fullscreen ? 48 : 34,
+                      ),
+                      padding: EdgeInsets.zero,
+                      onPressed: () {
+                        if (fullscreen) {
+                          Navigator.of(overlayContext).maybePop();
+                        } else {
+                          unawaited(_openMusicVideoFullscreen());
+                        }
+                      },
+                      icon: Icon(
+                        fullscreen ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded,
+                        color: Colors.white,
+                        size: fullscreen ? 29 : 21,
+                      ),
                     ),
-                    padding: EdgeInsets.zero,
-                    onPressed: () {
-                      if (fullscreen) {
-                        Navigator.of(overlayContext).maybePop();
-                      } else {
-                        unawaited(_openMusicVideoFullscreen());
-                      }
-                    },
-                    icon: Icon(
-                      fullscreen ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded,
-                      color: Colors.white,
-                      size: fullscreen ? 29 : 21,
-                    ),
-                  ),
                 ],
               ),
             ),
