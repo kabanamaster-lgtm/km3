@@ -37,10 +37,10 @@ internal object KMNativePlayer {
         // drops instead of repeatedly stalling mid-track.
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                15_000, // minimum buffer
-                60_000, // maximum buffer
-                1_500,  // initial playback buffer
-                5_000   // buffer required after a rebuffer
+                20_000, // keep a larger reserve for unstable connections
+                90_000, // allow longer buffering for high-bitrate streams
+                2_500,  // avoid starting before a useful buffer is ready
+                5_000   // rebuffer threshold before resuming
             )
             .build()
         val factory = DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx.applicationContext, http))
