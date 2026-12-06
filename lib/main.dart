@@ -3465,14 +3465,30 @@ class _HomeScreenState extends State<HomeScreen>
         next.youtubeVideoId = videoId;
         _idCache[key] = videoId;
         unawaited(_savePlaybackCache());
-        // Pre-extract only audio for the next track. Video remains on-demand.
+        // Warm the next track's audio URL in the background, using the
+        // same NewPipe route first so the Audio button can switch immediately.
         unawaited(() async {
+          try {
+            final audio = await _newPipeChannel.invokeMapMethod<String, dynamic>(
+              'extractYouTubeAudio', {'videoId': videoId},
+            ).timeout(const Duration(seconds: 16));
+            if (audio != null && (audio['audioUrl'] ?? '').toString().startsWith('http')) {
+              _nativeAudioCache[videoId!] = {
+                ...Map<String, dynamic>.from(audio),
+                'resolver': 'NewPipe',
+              };
+              return;
+            }
+          } catch (_) {}
           try {
             final audio = await _newPipeChannel.invokeMapMethod<String, dynamic>(
               'extractInnerTubeAudio', {'videoId': videoId},
             ).timeout(const Duration(seconds: 18));
             if (audio != null && (audio['audioUrl'] ?? '').toString().startsWith('http')) {
-              _nativeAudioCache[videoId!] = {...Map<String, dynamic>.from(audio), 'resolver': 'InnerTubeX'};
+              _nativeAudioCache[videoId!] = {
+                ...Map<String, dynamic>.from(audio),
+                'resolver': 'InnerTubeX',
+              };
             }
           } catch (_) {}
         }());
