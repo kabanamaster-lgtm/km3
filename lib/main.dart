@@ -5053,9 +5053,8 @@ class _HomeScreenState extends State<HomeScreen>
 
   double _mediaAspectRatio(KMTrack t, bool ready, {required bool tv}) {
     if (!tv) return 1.0;
-    if (_musicVideoMode && _musicVideoAspectRatio.isFinite) {
-      return _musicVideoAspectRatio.clamp(0.5, 2.5).toDouble();
-    }
+    // Moldura fixa 16:9 na Android TV; o vídeo é apresentado integralmente.
+    if (_musicVideoMode) return 16 / 9;
     return 1.0;
   }
 
@@ -5135,55 +5134,55 @@ class _HomeScreenState extends State<HomeScreen>
         children: [
           const SizedBox(width: 10),
           _CardBtn(
-            radius: 18,
+             radius: horizontal ? 22 : 18,
             active: _nextLyricsEnabled,
             onTap: _toggleLyrics,
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+               padding: EdgeInsets.symmetric(horizontal: horizontal ? 18 : 11, vertical: horizontal ? 13 : 8),
               decoration: BoxDecoration(
                 color: _nextLyricsEnabled ? kBlueDeep.withOpacity(0.65) : Colors.white.withOpacity(0.06),
                 borderRadius: BorderRadius.circular(18),
               ),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Icon(Icons.lyrics_rounded, color: _nextLyricsEnabled ? kBlueSoft : Colors.white70, size: 16),
-                const SizedBox(width: 5),
-                Text('Letra', style: TextStyle(color: _nextLyricsEnabled ? Colors.white : Colors.white70, fontSize: 11)),
+                 Icon(Icons.lyrics_rounded, color: _nextLyricsEnabled ? kBlueSoft : Colors.white70, size: horizontal ? 22 : 16),
+                 SizedBox(width: horizontal ? 8 : 5),
+                 Text('Letra', style: TextStyle(color: _nextLyricsEnabled ? Colors.white : Colors.white70, fontSize: horizontal ? 15 : 11)),
               ]),
             ),
           ),
-          const SizedBox(width: 7),
+           SizedBox(width: horizontal ? 12 : 7),
           _CardBtn(
-            radius: 18,
+             radius: horizontal ? 22 : 18,
             active: _musicVideoMode,
             onTap: _toggleMusicVideo,
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+               padding: EdgeInsets.symmetric(horizontal: horizontal ? 18 : 11, vertical: horizontal ? 13 : 8),
               decoration: BoxDecoration(
                 color: _musicVideoMode ? kBlueDeep.withOpacity(0.65) : Colors.white.withOpacity(0.06),
                 borderRadius: BorderRadius.circular(18),
               ),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Icon(Icons.play_circle_outline_rounded, color: _musicVideoMode ? kBlueSoft : Colors.white70, size: 16),
-                const SizedBox(width: 5),
-                Text(_musicVideoMode ? 'Áudio' : 'Vídeo', style: TextStyle(color: _musicVideoMode ? Colors.white : Colors.white70, fontSize: 11))
+                 Icon(Icons.play_circle_outline_rounded, color: _musicVideoMode ? kBlueSoft : Colors.white70, size: horizontal ? 22 : 16),
+                 SizedBox(width: horizontal ? 8 : 5),
+                 Text(_musicVideoMode ? 'Áudio' : 'Vídeo', style: TextStyle(color: _musicVideoMode ? Colors.white : Colors.white70, fontSize: horizontal ? 15 : 11))
               ]),
             ),
           ),
-          const SizedBox(width: 7),
+           SizedBox(width: horizontal ? 12 : 7),
           _CardBtn(
-            radius: 18,
+             radius: horizontal ? 22 : 18,
             active: _queueShuffled,
             onTap: _shuffleRelatedTracks,
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+               padding: EdgeInsets.symmetric(horizontal: horizontal ? 18 : 11, vertical: horizontal ? 13 : 8),
               decoration: BoxDecoration(
                 color: _queueShuffled ? kBlueDeep.withOpacity(0.65) : Colors.white.withOpacity(0.06),
                 borderRadius: BorderRadius.circular(18),
               ),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Icon(Icons.shuffle_rounded, color: _queueShuffled ? kBlueSoft : Colors.white70, size: 16),
-                const SizedBox(width: 5),
-                Text('Misturar', style: TextStyle(color: _queueShuffled ? Colors.white : Colors.white70, fontSize: 11)),
+                 Icon(Icons.shuffle_rounded, color: _queueShuffled ? kBlueSoft : Colors.white70, size: horizontal ? 22 : 16),
+                 SizedBox(width: horizontal ? 8 : 5),
+                 Text('Misturar', style: TextStyle(color: _queueShuffled ? Colors.white : Colors.white70, fontSize: horizontal ? 15 : 11)),
               ]),
             ),
           ),
@@ -5603,7 +5602,7 @@ class _HomeScreenState extends State<HomeScreen>
     ];
 
     final relatedCard = Container(
-      padding: const EdgeInsets.all(9),
+      padding: EdgeInsets.all(horizontal ? 16 : 9),
       decoration: BoxDecoration(
         color: kCardDark.withOpacity(0.58),
         borderRadius: BorderRadius.circular(18),
@@ -5728,7 +5727,7 @@ class _HomeScreenState extends State<HomeScreen>
 
     if (horizontal) {
       final playerPane = Expanded(
-        flex: 7,
+        flex: 6,
         child: Column(
           children: [
             Expanded(
@@ -5745,10 +5744,10 @@ class _HomeScreenState extends State<HomeScreen>
           ],
         ),
       );
-      final relatedPane = Expanded(flex: 5, child: secondaryCard);
+      final relatedPane = Expanded(flex: 6, child: secondaryCard);
       return Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [playerPane, const SizedBox(width: 12), relatedPane],
+        children: [playerPane, const SizedBox(width: 18), relatedPane],
       );
     }
 
