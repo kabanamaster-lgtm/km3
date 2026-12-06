@@ -7562,6 +7562,7 @@ Future<void> activateForTab() async {
                       ),
                     ),
                 ]),
+              ),
               );
             }),
           ),
