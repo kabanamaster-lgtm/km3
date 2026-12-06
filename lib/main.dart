@@ -2127,6 +2127,26 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
+  Future<void> _toggleMusicFromMiniPlayer() async {
+    if (_tab == 3) {
+      // Mudar o foco para Música primeiro: a sessão TV pausa e a sessão
+      // musical é restaurada na posição e no estado em que ficou.
+      final previousTab = _tab;
+      setState(() {
+        _tab = 0;
+        _minimized = false;
+        _miniPlayerControlsVisible = true;
+      });
+      await _syncPlaybackForTab(0, previousTab);
+      // Se a música estava pausada antes de abrir TV, o botão Play deve
+      // retomá-la; se já estava a tocar, a restauração já o fez.
+      if (mounted && !_nativePlaying) await _musicPauseOrResume();
+    } else {
+      await _musicPauseOrResume();
+    }
+    if (mounted) setState(() {});
+  }
+
   void _armBackExit() {
     _backArmed = true;
     _backResetTimer?.cancel();
@@ -5643,8 +5663,7 @@ class _HomeScreenState extends State<HomeScreen>
                             icon: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
                               color: Colors.white, size: 23),
                             onPressed: !ready ? null : () async {
-                              await _musicPauseOrResume();
-                              if (mounted) setState(() {});
+                              await _toggleMusicFromMiniPlayer();
                               _scheduleMiniPlayerControlsHide();
                             },
                           ),
@@ -6272,7 +6291,7 @@ Future<void> activateForTab() async {
                   const SizedBox(height: 2),
                   const Text('EM DIRETO · KM TV', style: TextStyle(color: kBlueSoft, fontSize: 9, fontWeight: FontWeight.w800, letterSpacing: .6)),
                 ])),
-                IconButton(tooltip: 'Pausar/Reproduzir', onPressed: !ready ? null : () { controller!.value.isPlaying ? controller.pause() : controller.play(); }, icon: Icon(ready && controller!.value.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.white, size: 25)),
+                IconButton(tooltip: 'Abrir leitor TV', onPressed: !ready ? null : widget.onOpenTvTab, icon: Icon(ready && controller!.value.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.white, size: 25)),
                 if (!tv) IconButton(tooltip: 'Fechar leitor', onPressed: stopPlayback, icon: const Icon(Icons.close_rounded, color: Colors.white60, size: 20)),
               ]),
             ),
