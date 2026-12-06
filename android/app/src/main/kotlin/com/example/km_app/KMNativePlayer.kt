@@ -109,8 +109,10 @@ internal object KMNativePlayer {
         val p = getOrCreate(ctx)
         val builder = MediaItem.Builder().setUri(audioUrl)
         args["audioMimeType"]?.toString()?.takeIf { it.isNotBlank() }?.let { builder.setMimeType(it) }
+        val headers = args["headers"] as? Map<*, *>
+        val source = mediaFactory(ctx, headers).createMediaSource(builder.build())
         lastError = null
-        p.setMediaItem(builder.build())
+        p.setMediaSource(source)
         p.prepare()
         val start = (args["startPositionMs"] as? Number)?.toLong() ?: 0L
         if (start > 0) p.seekTo(start)
