@@ -2440,25 +2440,26 @@ class _HomeScreenState extends State<HomeScreen>
 
   Future<List<String>> _findMatchingVideoIdsWithNewPipe(
       KMTrack track, {bool broadSearch = true}) async {
+    // Deezer fornece os metadados fiáveis da faixa; usar artista + título
+    // para pesquisar no YouTube pelo NewPipe, como na versão que funcionava.
     final artist = _cleanQuery(track.artist);
     final title = _cleanQuery(track.title);
     if (artist.isEmpty || title.isEmpty) return <String>[];
 
-    final queries = [
-      // Audio is the first target; video and lyrics are fallbacks.
-      '$artist $title official audio',
+    final allQueries = [
       '$artist $title official music video',
-      if (broadSearch) '$artist $title official lyrics',
-      if (broadSearch) '$artist $title',
+      '$artist $title official video',
+      '$artist $title music video',
+      '$artist $title',
     ];
-    final selectedQueries = broadSearch ? queries : queries.take(2).toList();
+    final queries = broadSearch ? allQueries : allQueries.take(2).toList();
 
     Future<List<Map<String, dynamic>>> search(String query) async {
       try {
         final raw = await _newPipeChannel.invokeMethod<List<dynamic>>(
           'searchYouTube',
-          {'query': query, 'limit': 14},
-        ).timeout(const Duration(seconds: 5));
+          {'query': query, 'limit': 20},
+        ).timeout(const Duration(seconds: 12));
         return (raw ?? const <dynamic>[])
             .whereType<Map>()
             .map((item) => Map<String, dynamic>.from(item))
@@ -2468,29 +2469,20 @@ class _HomeScreenState extends State<HomeScreen>
       }
     }
 
-    // Search official-audio and official-video variants concurrently, with
-    // a hard upper bound so one stalled endpoint cannot freeze playback.
-    final resultSets = await Future.wait(selectedQueries.map(search))
-        .timeout(const Duration(seconds: 6), onTimeout: () => <List<Map<String, dynamic>>>[]);
+    final resultSets = await Future.wait(queries.map(search));
     final ranked = <String, MapEntry<int, int>>{};
     var order = 0;
     for (final results in resultSets) {
       for (final item in results) {
         final id = (item['id'] ?? '').toString().trim();
-        final rawCandidateTitle = (item['title'] ?? '').toString();
-        final candidateTitle = _cleanQuery(rawCandidateTitle);
+        final candidateTitle = _cleanQuery((item['title'] ?? '').toString());
         final uploader = _cleanQuery((item['uploader'] ?? '').toString());
-        final durationSeconds = (item['durationSeconds'] as num?)?.toInt() ?? 0;
-        if (RegExp(r'\b(live|concert|fan.?edit|fan.?made|cover|karaoke|nightcore|slowed|reverb|sped up|reaction|compilation|remix)\b', caseSensitive: false).hasMatch(rawCandidateTitle) ||
-            RegExp(r'\b(fan.?made|fan.?edit|cover|karaoke|reaction)\b', caseSensitive: false).hasMatch(uploader)) {
+        if (id.length != 11 || candidateTitle.isEmpty) {
           order++;
           continue;
         }
-        if (durationSeconds <= 0 || durationSeconds > 600) { order++; continue; }
-        if (id.isEmpty || candidateTitle.isEmpty) {
-          order++;
-          continue;
-        }
+        // Não rejeitar resultados por duração desconhecida ou por serem
+        // ligeiramente mais longos: o extractor pode obter áudio na mesma.
         final titleMatches = candidateTitle.contains(title) ||
             title.contains(candidateTitle);
         final artistInTitle = candidateTitle.contains(artist);
@@ -2502,10 +2494,10 @@ class _HomeScreenState extends State<HomeScreen>
         var score = candidateTitle == title ? 85 : 65;
         if (artistInTitle) score += 22;
         if (artistInUploader) score += 35;
-        if (RegExp(r'official audio|audio oficial').hasMatch(candidateTitle)) score += 60;
-        if (RegExp(r'official music video|official video|music video|video oficial').hasMatch(candidateTitle)) score += 45;
-        if (RegExp(r'official lyrics|official lyric video|letra oficial').hasMatch(candidateTitle)) score += 35;
-        if (RegExp(r'podcast|interview|movie|film|trailer|reaction|cover|karaoke|live|concert|compilation').hasMatch(candidateTitle)) score -= 100;
+        if (RegExp(r'official music video|official video|music video|video oficial',
+            caseSensitive: false).hasMatch(candidateTitle)) {
+          score += 30;
+        }
         final previous = ranked[id];
         final adjusted = score + (previous == null ? 0 : 7);
         if (previous == null || adjusted > previous.key) {
@@ -2659,69 +2651,55 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<List<String>> _findMatchingVideoIds(KMTrack track, {bool broadSearch = true}) async {
-    // Start both providers together. A slow NewPipe response must not block
-    // youtube_explode from finding a playable alternative (or vice versa).
-    final newPipeFuture = _findMatchingVideoIdsWithNewPipe(
-      track, broadSearch: broadSearch)
-        .timeout(const Duration(seconds: 10), onTimeout: () => <String>[]);
+    // Prioridade original: NewPipe primeiro; youtube_explode só como fallback.
+    final newPipeMatches = await _findMatchingVideoIdsWithNewPipe(
+      track, broadSearch: broadSearch);
+    if (newPipeMatches.isNotEmpty) return newPipeMatches;
 
-    final youtubeFuture = () async {
-      final artist = _cleanQuery(track.artist);
-      final title = _cleanQuery(track.title);
-      if (artist.isEmpty || title.isEmpty) return <String>[];
+    final artist = _cleanQuery(track.artist);
+    final title = _cleanQuery(track.title);
+    if (artist.isEmpty || title.isEmpty) return <String>[];
 
-      Future<List<yt.Video>> searchQuery(String query) async {
-        try {
-          final results = await _yt.search.search(query)
-              .timeout(const Duration(seconds: 9));
-          return results.take(20).toList();
-        } catch (_) {
-          return <yt.Video>[];
-        }
+    Future<List<yt.Video>> searchQuery(String query) async {
+      try {
+        final results = await _yt.search.search(query)
+            .timeout(const Duration(seconds: 8));
+        return results.take(20).toList();
+      } catch (_) {
+        return <yt.Video>[];
       }
+    }
 
-      final allQueries = [
-        '$artist $title official audio',
-        '$artist $title official music video',
-        if (broadSearch) '$artist $title official lyrics',
-        if (broadSearch) '$artist $title',
-      ];
-      final queries = broadSearch ? allQueries : allQueries.take(2).toList();
-      final resultSets = await Future.wait(queries.map(searchQuery));
-      final ranked = <String, MapEntry<int, int>>{};
-      var order = 0;
-      for (final results in resultSets) {
-        for (final video in results) {
-          final id = video.id.value;
-          final score = _scoreVideoCandidate(track, video);
-          if (score > -500) {
-            final previous = ranked[id];
-            final adjusted = score + (previous == null ? 0 : 7);
-            if (previous == null || adjusted > previous.key) {
-              ranked[id] = MapEntry(adjusted, order);
-            }
+    final allQueries = [
+      '$artist $title official music video',
+      '$artist $title official video',
+      '$artist $title music video',
+      '$artist $title',
+    ];
+    final queries = broadSearch ? allQueries : allQueries.take(2).toList();
+    final resultSets = await Future.wait(queries.map(searchQuery));
+    final ranked = <String, MapEntry<int, int>>{};
+    var order = 0;
+    for (final results in resultSets) {
+      for (final video in results) {
+        final id = video.id.value;
+        final score = _scoreVideoCandidate(track, video);
+        if (score > -500) {
+          final previous = ranked[id];
+          final adjusted = score + (previous == null ? 0 : 7);
+          if (previous == null || adjusted > previous.key) {
+            ranked[id] = MapEntry(adjusted, order);
           }
-          order++;
         }
+        order++;
       }
-      final candidates = ranked.entries.toList()
-        ..sort((a, b) {
-          final byScore = b.value.key.compareTo(a.value.key);
-          return byScore != 0 ? byScore : a.value.value.compareTo(b.value.value);
-        });
-      return candidates.take(8).map((entry) => entry.key).toList();
-    }().timeout(const Duration(seconds: 10), onTimeout: () => <String>[]);
-
-    // Return the first usable search provider immediately. Waiting for both
-    // providers made the player sit on "A procurar" even when one already had
-    // a valid official-audio match. The other provider remains available as a
-    // fallback if the first stream cannot be extracted or played.
-    return Future.any<List<String>>([
-      newPipeFuture.then((ids) async =>
-          ids.isNotEmpty ? ids : await youtubeFuture),
-      youtubeFuture.then((ids) async =>
-          ids.isNotEmpty ? ids : await newPipeFuture),
-    ]);
+    }
+    final candidates = ranked.entries.toList()
+      ..sort((a, b) {
+        final byScore = b.value.key.compareTo(a.value.key);
+        return byScore != 0 ? byScore : a.value.value.compareTo(b.value.value);
+      });
+    return candidates.take(8).map((entry) => entry.key).toList();
   }
 
   Future<String?> _resolveStreamUrl(KMTrack t,
@@ -5369,7 +5347,7 @@ class _HomeScreenState extends State<HomeScreen>
         // the artwork/player to bring the related queue forward; swipe down
         // to restore the large artwork.
         Expanded(
-          flex: _relatedExpanded ? 3 : 7,
+          flex: _relatedExpanded ? 3 : 6,
           child: GestureDetector(
             behavior: HitTestBehavior.translucent,
             onVerticalDragEnd: (details) {
@@ -5390,7 +5368,7 @@ class _HomeScreenState extends State<HomeScreen>
         ),
         const SizedBox(height: 8),
         Expanded(
-          flex: _relatedExpanded ? 7 : 3,
+          flex: _relatedExpanded ? 7 : 4,
           child: secondaryCard,
         ),
       ],
