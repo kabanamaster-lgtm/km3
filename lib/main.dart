@@ -3148,7 +3148,11 @@ class _HomeScreenState extends State<HomeScreen>
       videoReplacedAudio = false;
     }
 
-    Future<bool> startMuxedVideo(String videoUrl, {String mimeType = ''}) async {
+    Future<bool> startMuxedVideo(String videoUrl, {
+      String mimeType = '',
+      int width = 16,
+      int height = 9,
+    }) async {
       if (!videoUrl.startsWith('http') || !mounted || seq != _playSeq) return false;
       await refreshAudioState();
       try {
@@ -3167,7 +3171,9 @@ class _HomeScreenState extends State<HomeScreen>
         if (!ready || !mounted || seq != _playSeq) return false;
         setState(() {
           _musicVideoMode = true;
-          _musicVideoAspectRatio = 16 / 9;
+          _musicVideoAspectRatio = width > 0 && height > 0
+              ? (width / height).clamp(0.45, 3.2).toDouble()
+              : 16 / 9;
           _loadingPlayer = false;
           _playerControlsVisible = false;
         });
@@ -3195,7 +3201,9 @@ class _HomeScreenState extends State<HomeScreen>
           final type = (extracted?['type'] ?? '').toString();
           if (url.startsWith('http') &&
               await startMuxedVideo(url,
-                  mimeType: type == 'hls' ? 'application/x-mpegURL' : '')) return;
+                  mimeType: type == 'hls' ? 'application/x-mpegURL' : '',
+                  width: (extracted?['width'] as num?)?.toInt() ?? 16,
+                  height: (extracted?['height'] as num?)?.toInt() ?? 9)) return;
         } catch (_) {}
         if (!mounted || seq != _playSeq) return;
         // YouTubeExplode: free fallback, muxed/HLS with embedded audio.
