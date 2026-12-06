@@ -1862,6 +1862,8 @@ class _HomeScreenState extends State<HomeScreen>
 
   void _schedulePlayerControlsHide() {
     _playerControlsHideTimer?.cancel();
+    // Keep the large Tidal-style controls visible on mobile; TV auto-hides.
+    if (MediaQuery.of(context).size.width <= 700) return;
     _playerControlsHideTimer = Timer(const Duration(seconds: 5), () {
       if (!mounted || !_playerControlsVisible) return;
       setState(() => _playerControlsVisible = false);
@@ -2967,15 +2969,19 @@ class _HomeScreenState extends State<HomeScreen>
     final cached = _nativeAudioCache.remove(videoId);
     var audioUrl = (cached?['audioUrl'] ?? '').toString().trim();
     var audioMimeType = (cached?['audioMimeType'] ?? '').toString();
+    var audioHeaders = cached?['headers'] is Map
+        ? Map<String, String>.from((cached!['headers'] as Map).map((k, v) => MapEntry(k.toString(), v.toString())))
+        : <String, String>{};
     var usedCachedUrl = audioUrl.startsWith('http');
     var newPipeSource = false;
 
-    Future<bool> tryAudioUrl(String url, String mimeType) async {
+    Future<bool> tryAudioUrl(String url, String mimeType, [Map<String, String> headers = const {}]) async {
       if (!url.startsWith('http') || !mounted || seq != _playSeq) return false;
       try {
         await _newPipeChannel.invokeMethod('playAudioNative', {
           'audioUrl': url,
           'audioMimeType': mimeType,
+          'headers': headers,
           'title': _cur?.title ?? 'KM Music',
           'artist': _cur?.artist ?? '',
           'startPositionMs': startPositionMs,
@@ -2990,8 +2996,8 @@ class _HomeScreenState extends State<HomeScreen>
 
     // A pre-fetched URL may have expired. If it fails, stop that source and
     // resolve a fresh URL for the same video before switching providers.
-    if (usedCachedUrl && await tryAudioUrl(audioUrl, audioMimeType)) {
-      _currentAudioStream = {'audioUrl': audioUrl, 'audioMimeType': audioMimeType};
+    if (usedCachedUrl && await tryAudioUrl(audioUrl, audioMimeType, audioHeaders)) {
+      _currentAudioStream = {'audioUrl': audioUrl, 'audioMimeType': audioMimeType, 'headers': audioHeaders};
       _musicVideoMode = false;
       _startNativeStatePolling();
       return true;
@@ -3002,9 +3008,29 @@ class _HomeScreenState extends State<HomeScreen>
       audioMimeType = '';
     }
 
-    // Resolve both extractors at the same time. Whichever provider returns
-    // usable audio first gets the first playback attempt; if that source fails,
-    // use the other provider without repeating the YouTube search.
+    // InnerTubeX (the resolver used by MetroList) gets first priority.
+    // NewPipe and youtube_explode remain as fallbacks if it cannot prepare audio.
+    try {
+      final stream = await _newPipeChannel.invokeMapMethod<String, dynamic>(
+        'extractInnerTubeAudio', {'videoId': videoId},
+      ).timeout(const Duration(seconds: 32));
+      final url = (stream?['audioUrl'] ?? '').toString().trim();
+      final mime = (stream?['audioMimeType'] ?? '').toString();
+      final headers = stream?['headers'] is Map
+          ? Map<String, String>.from((stream!['headers'] as Map).map((k, v) => MapEntry(k.toString(), v.toString())))
+          : <String, String>{};
+      if (url.startsWith('http') && await tryAudioUrl(url, mime, headers)) {
+        _currentAudioStream = {'audioUrl': url, 'audioMimeType': mime, 'headers': headers,
+          'bitrate': stream?['bitrate'], 'resolver': 'InnerTubeX'};
+        _musicVideoMode = false;
+        _startNativeStatePolling();
+        return true;
+      }
+      try { await _newPipeChannel.invokeMethod('stopNative'); } catch (_) {}
+    } catch (_) {
+      // A failed InnerTubeX request must not block the existing fallback path.
+    }
+
     final newPipeCandidatesFuture = () async {
       try {
         final streams = await _newPipeChannel.invokeMapMethod<String, dynamic>(
@@ -3061,10 +3087,14 @@ class _HomeScreenState extends State<HomeScreen>
         if (!mounted || seq != _playSeq) return false;
         final candidateUrl = (candidate['audioUrl'] ?? '').toString().trim();
         final candidateMime = (candidate['audioMimeType'] ?? '').toString();
-        if (await tryAudioUrl(candidateUrl, candidateMime)) {
+        final candidateHeaders = candidate['headers'] is Map
+            ? Map<String, String>.from((candidate['headers'] as Map).map((k, v) => MapEntry(k.toString(), v.toString())))
+            : <String, String>{};
+        if (await tryAudioUrl(candidateUrl, candidateMime, candidateHeaders)) {
           _currentAudioStream = {
             'audioUrl': candidateUrl,
             'audioMimeType': candidateMime,
+            'headers': candidateHeaders,
           };
           _musicVideoMode = false;
           _startNativeStatePolling();
@@ -3502,7 +3532,7 @@ class _HomeScreenState extends State<HomeScreen>
       _loadingPlayer = true;
       _dragging = false;
       _minimized = false;
-      _playerControlsVisible = false;
+      _playerControlsVisible = true;
       _dragMs = 0;
       _lyricsEnabled = false;
       _musicVideoMode = false;
@@ -5166,9 +5196,9 @@ class _HomeScreenState extends State<HomeScreen>
     final relatedCard = Container(
       padding: const EdgeInsets.all(9),
       decoration: BoxDecoration(
-        color: kCardDark.withOpacity(0.95),
+        color: kCardDark.withOpacity(0.58),
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: kBlueSoft.withOpacity(0.22)),
+        border: Border.all(color: kBlueSoft.withOpacity(0.12)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -5253,7 +5283,7 @@ class _HomeScreenState extends State<HomeScreen>
                       padding: const EdgeInsets.symmetric(
                           horizontal: 10, vertical: 8),
                       decoration: BoxDecoration(
-                        color: act ? const Color(0xFF0A1D37) : kCardDark,
+                        color: act ? kBlueDeep.withOpacity(0.30) : Colors.black.withOpacity(0.20),
                         borderRadius: BorderRadius.circular(11),
                       ),
                       child: Row(
