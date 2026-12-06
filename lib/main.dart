@@ -4773,10 +4773,10 @@ class _HomeScreenState extends State<HomeScreen>
           ),
           LayoutBuilder(
             builder: (context, constraints) {
-              // Destaques panorâmicos para o ecrã grande: cartões 16:9
-              // que mostram mais informação e aproveitam a largura da TV.
-              final cardWidth = (constraints.maxWidth * 0.31).clamp(300.0, 420.0);
-              final cardHeight = (cardWidth * 0.5625).clamp(168.0, 236.0);
+              // Destaques contínuos em formato quadrado, igual à capa do single.
+              // Mantém a proporção original da arte e evita cartões panorâmicos forçados.
+              final cardWidth = (constraints.maxWidth * 0.205).clamp(176.0, 232.0);
+              final cardHeight = cardWidth;
               return SizedBox(
                 height: cardHeight,
                 child: ListView.separated(
@@ -7185,6 +7185,9 @@ Future<void> activateForTab() async {
   }
 
   Future<void> _openChannelFullscreen() async {
+    // No telemóvel a TV permanece integrada na página; só a Android TV usa
+    // a rota de visualização dedicada.
+    if (!widget.isTvDevice) return;
     if (!mounted || _fullScreen || _selected < 0 || _selected >= _channels.length) return;
     setState(() { _fullScreen = true; _controls = false; });
     await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
@@ -7219,7 +7222,15 @@ Future<void> activateForTab() async {
         children: [
           InkWell(
             onTap: () async {
-              if (ready) await _openChannelFullscreen();
+              if (!ready) return;
+              if (!widget.isTvDevice) {
+                // No mobile, tocar diretamente no vídeo pausa a emissão.
+                await controller!.pause();
+                if (mounted) setState(() {});
+                widget.onStateChanged?.call();
+              } else {
+                await _openChannelFullscreen();
+              }
             },
             borderRadius: BorderRadius.circular(16),
             child: AspectRatio(
@@ -7245,15 +7256,6 @@ Future<void> activateForTab() async {
                     )
                   else
                     const Center(child: Icon(Icons.live_tv_rounded, color: Colors.white54, size: 42)),
-                  if (!tv) Positioned(
-                    right: 12, top: 10,
-                    child: IconButton(
-                      tooltip: 'Fechar reprodução',
-                      onPressed: _closeMiniPlayer,
-                      style: IconButton.styleFrom(backgroundColor: Colors.black54),
-                      icon: const Icon(Icons.close_rounded, color: Colors.white),
-                    ),
-                  ),
                 ]),
               ),
             ),
