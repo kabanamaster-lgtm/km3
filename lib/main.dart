@@ -3188,7 +3188,7 @@ class _HomeScreenState extends State<HomeScreen>
     if (id.length != 11) return;
     // A stream é resolvida em segundo plano enquanto o áudio continua,
     // para que o botão Vídeo não tenha de esperar pela extração.
-    unawaited(_resolveMusicVideoStreams(id));
+    unawaited(_resolveMusicVideoStreams(id).then<void>((_) {}));
   }
 
   Future<void> _toggleMusicVideo() async {
