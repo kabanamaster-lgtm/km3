@@ -5016,7 +5016,7 @@ class _HomeScreenState extends State<HomeScreen>
                   ),
                 ),
         
-      if (ready && (!_musicVideoMode || _playerControlsVisible))
+      if (ready && (horizontal || (_musicVideoMode && _playerControlsVisible)))
                 Positioned(
                   left: 8,
                   right: 8,
@@ -5163,6 +5163,126 @@ class _HomeScreenState extends State<HomeScreen>
             ),
           ),
         ),
+      ),
+    );
+
+    // Apple Music-inspired mobile transport: the cover stays clean and
+    // the title, timeline and transport controls live directly underneath it.
+    final mobileTransportPanel = Padding(
+      padding: const EdgeInsets.fromLTRB(16, 5, 16, 7),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(t.title,
+                      maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white, fontSize: 15,
+                        fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 3),
+                    Text(t.artist,
+                      maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white60, fontSize: 12)),
+                  ],
+                ),
+              ),
+              if (col != null && col.type == KMCollectionType.album)
+                _heart(_isFavAlbum(col), () => _toggleFavAlbum(col), size: 19),
+            ],
+          ),
+          const SizedBox(height: 3),
+          SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              trackHeight: 2.5,
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 4),
+              overlayShape: const RoundSliderOverlayShape(overlayRadius: 10),
+              activeTrackColor: Colors.white,
+              inactiveTrackColor: Colors.white24,
+              thumbColor: Colors.white,
+            ),
+            child: Slider(
+              min: 0,
+              max: maxMs > 0 ? maxMs : 1,
+              value: posMs.clamp(0.0, maxMs > 0 ? maxMs : 1),
+              onChangeStart: (value) => setState(() {
+                _dragging = true;
+                _dragMs = value;
+              }),
+              onChanged: (value) => setState(() {
+                _dragging = true;
+                _dragMs = value;
+              }),
+              onChangeEnd: (value) async {
+                if (ready) {
+                  await _newPipeChannel.invokeMethod(
+                    'seekNative', {'positionMs': value.round()});
+                }
+                if (mounted) setState(() {
+                  _dragging = false;
+                  _dragMs = value;
+                });
+              },
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(_formatPlayerTime(posMs),
+                  style: const TextStyle(color: Colors.white54, fontSize: 10)),
+                Text(_formatPlayerTime(durMs.toDouble()),
+                  style: const TextStyle(color: Colors.white54, fontSize: 10)),
+              ],
+            ),
+          ),
+          const SizedBox(height: 3),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              IconButton(
+                tooltip: 'Anterior',
+                onPressed: _qIdx > 0 ? () => _playAt(_queue, _qIdx - 1) : null,
+                icon: const Icon(Icons.skip_previous_rounded,
+                  color: Colors.white, size: 34),
+              ),
+              const SizedBox(width: 20),
+              SizedBox(
+                width: 58,
+                height: 58,
+                child: Material(
+                  color: Colors.white,
+                  shape: const CircleBorder(),
+                  child: IconButton(
+                    tooltip: playing ? 'Pausa' : 'Reproduzir',
+                    onPressed: () async {
+                      await _musicPauseOrResume();
+                      if (mounted) setState(() {});
+                    },
+                    icon: Icon(
+                      playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                      color: Colors.black, size: 34),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 20),
+              IconButton(
+                tooltip: 'Seguinte',
+                onPressed: _qIdx < _queue.length - 1
+                    ? () => _playAt(_queue, _qIdx + 1) : null,
+                icon: const Icon(Icons.skip_next_rounded,
+                  color: Colors.white, size: 34),
+              ),
+            ],
+          ),
+        ],
       ),
     );
 
@@ -5364,11 +5484,10 @@ class _HomeScreenState extends State<HomeScreen>
 
     return Column(
       children: [
-        // Mobile starts with a prominent Spotify-like player. Swipe up over
-        // the artwork/player to bring the related queue forward; swipe down
-        // to restore the large artwork.
+        // Swipe up over the Apple Music-style player to reveal the related
+        // queue; swipe down to bring the single artwork and controls forward.
         Expanded(
-          flex: _relatedExpanded ? 3 : 6,
+          flex: _relatedExpanded ? 4 : 7,
           child: GestureDetector(
             behavior: HitTestBehavior.translucent,
             onVerticalDragEnd: (details) {
@@ -5379,11 +5498,18 @@ class _HomeScreenState extends State<HomeScreen>
                 setState(() => _relatedExpanded = false);
               }
             },
-            child: Center(
-              child: AspectRatio(
-                aspectRatio: ar,
-                child: playerCard,
-              ),
+            child: Column(
+              children: [
+                Expanded(
+                  child: Center(
+                    child: AspectRatio(
+                      aspectRatio: ar,
+                      child: playerCard,
+                    ),
+                  ),
+                ),
+                if (!_musicVideoMode) mobileTransportPanel,
+              ],
             ),
           ),
         ),
