@@ -6404,7 +6404,7 @@ class _HomeScreenState extends State<HomeScreen>
                                                                   color:
                                                                       kBluePrimary)),
                                                     )
-                                                  else ...[
+
                                                     if (_searchCtrl.text.trim().isEmpty && _personalSearchSuggestions().isNotEmpty) ...[
                                                       const SizedBox(height: 22),
                                                       _trackList(
@@ -6468,7 +6468,6 @@ class _HomeScreenState extends State<HomeScreen>
                                                           ],
                                                         ),
                                                       ),
-                                                  ],
                                                 ],
                                               ),
                                             ),
