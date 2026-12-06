@@ -1908,12 +1908,15 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   void _schedulePlayerControlsHide() {
-    // O leitor mantém os controlos sempre visíveis em mobile e Android TV.
-    // Tocar no vídeo não esconde a barra nem abre outro ecrã.
+    // No ecrã completo horizontal, os controlos reaparecem ao toque e
+    // desaparecem novamente após cinco segundos de reprodução.
     _playerControlsHideTimer?.cancel();
-    if (mounted && !_playerControlsVisible) {
-      setState(() => _playerControlsVisible = true);
-    }
+    if (!_musicVideoFullscreen || !_nativePlaying) return;
+    _playerControlsHideTimer = Timer(const Duration(seconds: 5), () {
+      if (!mounted || !_musicVideoFullscreen || !_nativePlaying ||
+          !_playerControlsVisible) return;
+      setState(() => _playerControlsVisible = false);
+    });
   }
 
   void _revealPlayerControls({bool focusPlay = false}) {
@@ -3577,10 +3580,9 @@ class _HomeScreenState extends State<HomeScreen>
     final overlayOrientation = MediaQuery.orientationOf(overlayContext);
     final wideScreen = _isTvDevice ||
         (overlaySize.width >= 700 && overlaySize.width > overlaySize.height);
-    // Em ecrã completo horizontal, TV/tablet/telemóvel mostram apenas vídeo.
-    final cleanFullscreen = fullscreen &&
-        (_isTvDevice || overlayOrientation == Orientation.landscape);
-    if (cleanFullscreen || (wideScreen && !fullscreen)) {
+    // Em ecrã completo horizontal, os controlos ficam disponíveis por toque,
+    // mas começam ocultos e desaparecem novamente durante a reprodução.
+    if (wideScreen && !fullscreen) {
       return const SizedBox.shrink();
     }
     final duration = _nativeDurationMs > 0 ? _nativeDurationMs : 1.0;
@@ -3884,8 +3886,7 @@ class _HomeScreenState extends State<HomeScreen>
                       fit: StackFit.expand,
                       children: [
                         const AndroidView(viewType: 'km.exoplayer/player'),
-                        if (tv)
-                          _musicVideoControlsOverlay(routeContext, fullscreen: true),
+                        _musicVideoControlsOverlay(routeContext, fullscreen: true),
                       ],
                     ),
                   ),
@@ -7489,9 +7490,8 @@ Future<void> activateForTab() async {
   Future<bool> _onBack() async { if (_fullScreen) { await _returnToChannels(); return false; } return true; }
   void _scheduleHide() {
     _hideTimer?.cancel();
-    // Android TV controls remain visible and focusable while using a remote.
-    // The five-second auto-hide is retained for touch-first fullscreen use.
-    if (widget.isTvDevice) return;
+    // Em TV e ecrãs horizontais, os controlos ocultam-se após cinco
+    // segundos sem interação enquanto a emissão continua a reproduzir.
     _hideTimer = Timer(const Duration(seconds: 5), () {
       if (mounted && _fullScreen && _player?.value.isPlaying == true) {
         setState(() => _controls = false);
@@ -7959,8 +7959,9 @@ Future<void> activateForTab() async {
             key == LogicalKeyboardKey.numpadEnter ||
             key == LogicalKeyboardKey.gameButtonA ||
             key == LogicalKeyboardKey.space;
-        if (confirm && cleanFullscreen) {
-          // Fullscreen na Android TV é deliberadamente limpo, sem controlos.
+        if (confirm && cleanFullscreen && !_controls) {
+          // OK/Select revela os controlos sem alterar a emissão.
+          _revealControls(focusPlay: true);
           return KeyEventResult.handled;
         }
         if (confirm && !_controls) {
@@ -7973,19 +7974,18 @@ Future<void> activateForTab() async {
         }
         if (key == LogicalKeyboardKey.arrowRight ||
             key == LogicalKeyboardKey.arrowLeft) {
+          if (cleanFullscreen && !_controls) {
+            return KeyEventResult.handled;
+          }
           if (!cleanFullscreen) {
             _changeChannel(key == LogicalKeyboardKey.arrowRight ? 1 : -1);
             return KeyEventResult.handled;
           }
-          // Não há controlos focáveis no ecrã inteiro da Android TV.
-          return KeyEventResult.handled;
         }
-        if (key == LogicalKeyboardKey.arrowUp ||
-            key == LogicalKeyboardKey.arrowDown) {
-          if (cleanFullscreen) {
-            // Mantém a imagem limpa; as setas não mostram menus nem controlos.
-            return KeyEventResult.handled;
-          }
+        if ((key == LogicalKeyboardKey.arrowUp ||
+             key == LogicalKeyboardKey.arrowDown) &&
+            cleanFullscreen && !_controls) {
+          return KeyEventResult.handled;
         }
         if (key == LogicalKeyboardKey.escape ||
             key == LogicalKeyboardKey.goBack ||
@@ -7999,8 +7999,13 @@ Future<void> activateForTab() async {
       behavior: HitTestBehavior.opaque,
       onTap: () {
         if (cleanFullscreen) {
-          // Ecrã inteiro horizontal limpo: tocar não apresenta controlos.
-          return;
+          // Primeiro toque mostra os controlos; outro toque no fundo oculta-os.
+          if (_controls) {
+            _hideTimer?.cancel();
+            setState(() => _controls = false);
+          } else {
+            _revealControls();
+          }
         } else if (tapReturnsToPreview) {
           unawaited(_returnToChannels());
         } else {
@@ -8023,7 +8028,7 @@ Future<void> activateForTab() async {
       if (_starting && !tv) const Center(child: CircularProgressIndicator(color: kBluePrimary)),
       // Ecrã inteiro da Android TV sem qualquer sobreposição de controlos.
       // Tablet mantém a apresentação tátil temporária.
-      if (!cleanFullscreen && _controls) Container(
+      if (_controls) Container(
         decoration: BoxDecoration(
           gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
             colors: [Colors.black.withOpacity(0.62), Colors.transparent, Colors.black.withOpacity(0.70)],
@@ -8079,7 +8084,7 @@ Future<void> activateForTab() async {
           Text('${_selected + 1} / ${_channels.length}', style: const TextStyle(color: Colors.white54)),
         ])),
       ])),
-      if (!cleanFullscreen && _message != null) Positioned(
+      if (_message != null && (!cleanFullscreen || _controls)) Positioned(
         bottom: 20, left: 18, right: 18,
         child: Container(
           padding: const EdgeInsets.all(14),
