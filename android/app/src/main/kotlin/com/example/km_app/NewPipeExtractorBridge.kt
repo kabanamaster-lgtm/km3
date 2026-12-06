@@ -163,8 +163,8 @@ internal object NewPipeExtractorBridge {
                     val height = it.getHeight()
                     height > 0 && height <= maxHeight
                 }
-                val selected = (if (compatible.isNotEmpty()) compatible else muxed)
-                    .maxByOrNull { it.getHeight() }
+                // Never fall back to a stream above the requested ceiling.
+                val selected = compatible.maxByOrNull { it.getHeight() }
 
                 if (selected != null) {
                     mainHandler.post {
