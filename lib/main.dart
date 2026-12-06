@@ -5193,13 +5193,15 @@ class _HomeScreenState extends State<HomeScreen>
                   ],
                 ),
               ),
-              if (col != null && col.type == KMCollectionType.album)
-                _heart(_isFavAlbum(col), () => _toggleFavAlbum(col), size: 19),
+              if (_activeCollection != null &&
+                  _activeCollection!.type == KMCollectionType.album)
+                _heart(_isFavAlbum(_activeCollection!),
+                    () => _toggleFavAlbum(_activeCollection!), size: 19),
             ],
           ),
           const SizedBox(height: 3),
           SliderTheme(
-            data: SliderTheme.of(context).copyWith(
+            data: SliderTheme.of(ctx).copyWith(
               trackHeight: 2.5,
               thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 4),
               overlayShape: const RoundSliderOverlayShape(overlayRadius: 10),
