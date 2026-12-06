@@ -7742,7 +7742,8 @@ Future<void> activateForTab() async {
 
     setState(() {
       _fullScreen = true;
-      _controls = true;
+      // Android TV fullscreen is video-only; no controls are enabled.
+      _controls = !widget.isTvDevice;
     });
 
     // Android TV já trabalha em landscape. Uma chamada de orientação pode
@@ -7999,8 +8000,8 @@ Future<void> activateForTab() async {
             ),
           ),
         ),
-      ) else const Center(child: CircularProgressIndicator(color: kBluePrimary)),
-      if (_starting) const Center(child: CircularProgressIndicator(color: kBluePrimary)),
+      ) else if (!tv) const Center(child: CircularProgressIndicator(color: kBluePrimary)),
+      if (_starting && !tv) const Center(child: CircularProgressIndicator(color: kBluePrimary)),
       // Ecrã inteiro da Android TV sem qualquer sobreposição de controlos.
       // Tablet mantém a apresentação tátil temporária.
       if (!tv && _controls) Container(
@@ -8059,7 +8060,7 @@ Future<void> activateForTab() async {
           Text('${_selected + 1} / ${_channels.length}', style: const TextStyle(color: Colors.white54)),
         ])),
       ])),
-      if (_message != null) Positioned(
+      if (!tv && _message != null) Positioned(
         bottom: 20, left: 18, right: 18,
         child: Container(
           padding: const EdgeInsets.all(14),
