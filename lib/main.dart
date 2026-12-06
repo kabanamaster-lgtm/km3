@@ -2971,13 +2971,72 @@ class _HomeScreenState extends State<HomeScreen>
     final track = _cur;
     if (track == null) return false;
     track.youtubeVideoId = videoId;
+
+    // First request a genuine audio-only URL from InnerTubeX. If that client
+    // cannot resolve this video, try NewPipe's independent audio extractor.
+    final audioCandidates = <Map<String, dynamic>>[];
+    try {
+      final data = await _newPipeChannel.invokeMapMethod<String, dynamic>(
+        'extractInnerTubeAudio', {'videoId': videoId},
+      ).timeout(const Duration(seconds: 38));
+      if (data != null && (data['audioUrl'] ?? '').toString().startsWith('http')) {
+        audioCandidates.add(Map<String, dynamic>.from(data));
+      }
+    } catch (_) {}
+    if (audioCandidates.isEmpty && mounted && seq == _playSeq) {
+      try {
+        final data = await _newPipeChannel.invokeMapMethod<String, dynamic>(
+          'extractYouTubeAudio', {'videoId': videoId},
+        ).timeout(const Duration(seconds: 35));
+        if (data != null) {
+          final alternatives = data['audioCandidates'];
+          if (alternatives is List) {
+            for (final item in alternatives) {
+              if (item is Map && (item['audioUrl'] ?? '').toString().startsWith('http')) {
+                audioCandidates.add(Map<String, dynamic>.from(item));
+              }
+            }
+          }
+          if (audioCandidates.isEmpty && (data['audioUrl'] ?? '').toString().startsWith('http')) {
+            audioCandidates.add(Map<String, dynamic>.from(data));
+          }
+        }
+      } catch (_) {}
+    }
+
+    for (final candidate in audioCandidates.take(5)) {
+      if (!mounted || seq != _playSeq) return false;
+      try {
+        await _newPipeChannel.invokeMethod('playAudioNative', {
+          'audioUrl': candidate['audioUrl'],
+          'audioMimeType': candidate['audioMimeType'] ?? '',
+          'headers': candidate['headers'] ?? const {
+            'Referer': 'https://www.youtube.com/',
+            'Origin': 'https://www.youtube.com',
+          },
+          'title': track.title,
+          'artist': track.artist,
+          'startPositionMs': startPositionMs,
+          'playWhenReady': playWhenReady,
+        }).timeout(const Duration(seconds: 12));
+        if (await _waitForNativeReady(seq) && mounted && seq == _playSeq) {
+          _currentAudioStream = candidate['audioUrl']?.toString();
+          _musicVideoMode = false;
+          _startNativeStatePolling();
+          return true;
+        }
+      } catch (_) {}
+      try { await _newPipeChannel.invokeMethod('stopNative'); } catch (_) {}
+    }
+
+    // Audio extraction failed: do not leave a fake audio screen running.
+    // Open the known-good muxed video stream visibly so sound can still be
+    // heard through normal video playback, and report this as video fallback.
     try {
       final url = await _resolveStreamUrl(
-        track, maxQuality: yt.VideoQuality.high720,
-      ).timeout(const Duration(seconds: 18));
-      if (url == null || !url.startsWith('http') ||
-          !mounted || seq != _playSeq) return false;
-
+        track, forceRefresh: true, maxQuality: yt.VideoQuality.high720,
+      ).timeout(const Duration(seconds: 20));
+      if (url == null || !url.startsWith('http') || !mounted || seq != _playSeq) return false;
       await _newPipeChannel.invokeMethod('playNative', {
         'videoUrl': url,
         'audioUrl': '',
@@ -2992,11 +3051,9 @@ class _HomeScreenState extends State<HomeScreen>
         'playWhenReady': playWhenReady,
         'startMediaService': true,
       }).timeout(const Duration(seconds: 12));
-
-      if (!await _waitForNativeReady(seq)) return false;
-      if (!mounted || seq != _playSeq) return false;
+      if (!await _waitForNativeReady(seq) || !mounted || seq != _playSeq) return false;
       _currentAudioStream = null;
-      _musicVideoMode = false;
+      _musicVideoMode = true;
       _startNativeStatePolling();
       return true;
     } catch (_) {
@@ -3308,40 +3365,16 @@ class _HomeScreenState extends State<HomeScreen>
           track.youtubeVideoId = videoId;
           _idCache[queryKey] = videoId;
           try {
-            final streamUrl = await _resolveStreamUrl(
-              track, maxQuality: yt.VideoQuality.high720,
-            ).timeout(const Duration(seconds: 18));
-            if (streamUrl == null || !streamUrl.startsWith('http')) {
-              throw StateError('O YouTube não forneceu uma transmissão reproduzível.');
-            }
-            await _newPipeChannel.invokeMethod('playNative', {
-              'videoUrl': streamUrl,
-              'audioUrl': '',
-              'videoMimeType': '',
-              'headers': const {
-                'Referer': 'https://www.youtube.com/',
-                'Origin': 'https://www.youtube.com',
-              },
-              'title': track.title,
-              'artist': track.artist,
-              'startPositionMs': 0,
-              'playWhenReady': true,
-              'startMediaService': true,
-            }).timeout(const Duration(seconds: 12));
-            if (!await _waitForNativeReady(seq)) {
-              final state = await _newPipeChannel.invokeMapMethod<String, dynamic>('nativeState');
-              final detail = (state?['error'] ?? '').toString();
-              throw StateError(detail.isNotEmpty ? detail : 'O leitor não iniciou a transmissão.');
+            final ok = await _startAudioOnly(videoId, seq);
+            if (!ok) {
+              throw StateError('Falharam os extratores de áudio e a reprodução de vídeo.');
             }
             if (!mounted || seq != _playSeq) return;
-            _currentAudioStream = null;
             setState(() {
-              _musicVideoMode = false;
               _nativeReady = true;
               _loadingPlayer = false;
               _playerControlsVisible = true;
             });
-            _startNativeStatePolling();
             started = true;
             break;
           } catch (error) {
@@ -4786,7 +4819,7 @@ class _HomeScreenState extends State<HomeScreen>
                                 ),
                               ),
                               IconButton(
-                                constraints: const BoxConstraints.tightFor(width: 54, height: 54),
+                                constraints: BoxConstraints.tightFor(width: horizontal ? 66 : 54, height: horizontal ? 66 : 54),
                                 padding: EdgeInsets.zero,
                                 visualDensity: VisualDensity.standard,
                                 tooltip: 'Anterior',
@@ -4797,7 +4830,7 @@ class _HomeScreenState extends State<HomeScreen>
                               ),
                               IconButton(
                                 focusNode: _playerControlsFocusNode,
-                                constraints: const BoxConstraints.tightFor(width: 62, height: 58),
+                                constraints: BoxConstraints.tightFor(width: horizontal ? 78 : 62, height: horizontal ? 74 : 58),
                                 padding: EdgeInsets.zero,
                                 visualDensity: VisualDensity.standard,
                                 tooltip: playing ? 'Pausa' : 'Reproduzir',
@@ -4807,10 +4840,10 @@ class _HomeScreenState extends State<HomeScreen>
                                 },
                                 icon: Icon(
                                   playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                                  color: kBlueSoft, size: 39),
+                                  color: kBlueSoft, size: horizontal ? 48 : 39),
                               ),
                               IconButton(
-                                constraints: const BoxConstraints.tightFor(width: 46, height: 46),
+                                constraints: BoxConstraints.tightFor(width: horizontal ? 60 : 46, height: horizontal ? 60 : 46),
                                 padding: EdgeInsets.zero,
                                 visualDensity: VisualDensity.standard,
                                 tooltip: 'Seguinte',
@@ -5196,8 +5229,7 @@ class _HomeScreenState extends State<HomeScreen>
 
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
-      // The related queue is a separate swipe-up screen: it is not shown
-      // or allocated any space until the user asks for it.
+      // A quick, eased swipe reveals or dismisses the related queue.
       onVerticalDragEnd: (details) {
         final velocity = details.primaryVelocity ?? 0;
         if (velocity < -120 && !_relatedExpanded) {
@@ -5206,7 +5238,11 @@ class _HomeScreenState extends State<HomeScreen>
           setState(() => _relatedExpanded = false);
         }
       },
-      child: Column(
+      child: AnimatedSize(
+        duration: const Duration(milliseconds: 380),
+        curve: Curves.easeInOutCubic,
+        alignment: Alignment.topCenter,
+        child: Column(
         children: [
           Expanded(
             flex: _relatedExpanded ? 4 : 1,
@@ -5232,6 +5268,7 @@ class _HomeScreenState extends State<HomeScreen>
             ),
           ],
         ],
+        ),
       ),
     );
   }
@@ -5470,8 +5507,20 @@ class _HomeScreenState extends State<HomeScreen>
           ? null
           : SafeArea(
               top: false,
-              child: SizedBox(
+              child: Container(
                 height: 54,
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Color(0x00101010),
+                      Color(0xD9000000),
+                      Color(0xFF000000),
+                    ],
+                    stops: [0.0, 0.38, 1.0],
+                  ),
+                ),
                 child: Row(
                   children: [
                     _mobileNavItem(Icons.home_rounded, 'Início', 0),
