@@ -646,7 +646,6 @@ class _HomeScreenState extends State<HomeScreen>
   final List<_LyricLine> _syncedLyrics = [];
   Timer? _lyricsTicker;
   bool _lyricsEnabled = false;
-  bool _lyricsWasPlaying = false;
   bool _nextLyricsEnabled = false;
   bool _nextVideoMode = false;
   bool _lyricsLoading = false;
@@ -1908,13 +1907,14 @@ class _HomeScreenState extends State<HomeScreen>
   Future<void> _toggleLyrics() async {
     final enable = !_lyricsEnabled;
     if (enable) {
-      _lyricsWasPlaying = _nativePlaying;
-      await _newPipeChannel.invokeMethod('pauseNative').catchError((_) {});
+      // Manter a posição a avançar para sincronizar as linhas, mas silenciar
+      // completamente o áudio e cobrir o vídeo com a vista limpa de letra.
+      await _newPipeChannel.invokeMethod('setVolumeNative', {'volume': 0.0})
+          .catchError((_) {});
       if (!mounted) return;
       setState(() {
         _lyricsEnabled = true;
         _nextLyricsEnabled = true;
-        _nativePlaying = false;
       });
       if (_cur != null) unawaited(_loadSyncedLyrics(_cur!));
     } else {
@@ -1923,10 +1923,8 @@ class _HomeScreenState extends State<HomeScreen>
         _lyricsEnabled = false;
         _nextLyricsEnabled = false;
       });
-      if (_lyricsWasPlaying) {
-        await _newPipeChannel.invokeMethod('resumeNative').catchError((_) {});
-      }
-      _lyricsWasPlaying = false;
+      await _newPipeChannel.invokeMethod('setVolumeNative', {'volume': 1.0})
+          .catchError((_) {});
     }
   }
 
@@ -3767,9 +3765,7 @@ class _HomeScreenState extends State<HomeScreen>
             });
             if (_nextLyricsEnabled) {
               unawaited(_loadSyncedLyrics(track));
-              await _newPipeChannel.invokeMethod('pauseNative').catchError((_) {});
-              _lyricsWasPlaying = true;
-              _nativePlaying = false;
+              await _newPipeChannel.invokeMethod('setVolumeNative', {'volume': 0.0}).catchError((_) {});
             }
             started = true;
             // Cada nova faixa começa em áudio; vídeo exige toque explícito.
@@ -3794,9 +3790,7 @@ class _HomeScreenState extends State<HomeScreen>
                 started = true;
                 if (_nextLyricsEnabled) {
                   unawaited(_loadSyncedLyrics(track));
-                  await _newPipeChannel.invokeMethod('pauseNative').catchError((_) {});
-                  _lyricsWasPlaying = true;
-                  _nativePlaying = false;
+                  await _newPipeChannel.invokeMethod('setVolumeNative', {'volume': 0.0}).catchError((_) {});
                 }
                 break;
               }
