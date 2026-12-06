@@ -1,13 +1,10 @@
 package com.example.km_app
 import android.content.Context
-import android.net.Uri
 import android.graphics.Color
 import android.view.View
 import android.widget.FrameLayout
 import com.google.android.exoplayer2.C
-import com.google.android.exoplayer2.audio.AudioAttributes
 import com.google.android.exoplayer2.ExoPlayer
-import com.google.android.exoplayer2.DefaultLoadControl
 import com.google.android.exoplayer2.MediaItem
 import com.google.android.exoplayer2.Player
 import com.google.android.exoplayer2.PlaybackException
@@ -35,35 +32,11 @@ internal object KMNativePlayer {
             .setConnectTimeoutMs(12000).setReadTimeoutMs(20000).setAllowCrossProtocolRedirects(true)
             .setDefaultRequestProperties(mapOf("Referer" to "https://www.youtube.com/", "Origin" to "https://www.youtube.com"))
         val factory = DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx.applicationContext, http))
-        // Audio-first tuning: begin promptly, then keep a healthy reserve to
-        // reduce repeated rebuffering on variable Wi-Fi connections.
-        val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(20_000, 90_000, 1_200, 5_000)
-            .setPrioritizeTimeOverSizeThresholds(true)
-            .build()
-        val p = ExoPlayer.Builder(ctx.applicationContext)
-            .setLoadControl(loadControl)
-            .setMediaSourceFactory(factory)
-            .setWakeMode(C.WAKE_MODE_LOCAL)
-            .build()
-        p.setAudioAttributes(
-            AudioAttributes.Builder()
-                .setUsage(C.USAGE_MEDIA)
-                .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-                .build(),
-            true
-        )
+        val p = ExoPlayer.Builder(ctx.applicationContext).setMediaSourceFactory(factory).build()
         p.repeatMode = Player.REPEAT_MODE_OFF
-        // KM intentionally plays without subtitles/captions in both audio
-        // and video modes.
-        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
-            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-            .build()
         p.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
-                // Preserve ExoPlayer's error code so Flutter can abandon a
-                // broken URL promptly and try the next resolver candidate.
-                lastError = "${error.errorCodeName}: ${error.message ?: error.cause?.message ?: "Playback failed"}"
+                lastError = error.message ?: error.errorCodeName
             }
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_READY) lastError = null
@@ -84,32 +57,11 @@ internal object KMNativePlayer {
         v.player = null
     }
 
-    private fun mediaFactory(
-        ctx: Context,
-        requestHeaders: Map<*, *>? = null,
-        mediaUrl: String? = null
-    ): DefaultMediaSourceFactory {
-        val headers = linkedMapOf(
-            "User-Agent" to "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
-            "Accept" to "*/*"
-        )
-        // YouTube/googlevideo stream URLs require the same origin context
-        // used by the previous working audio-first player. Keep resolver-
-        // supplied headers authoritative, but restore safe YouTube defaults.
-        val host = runCatching { Uri.parse(mediaUrl.orEmpty()).host?.lowercase().orEmpty() }.getOrDefault("")
-        if (host.endsWith("youtube.com") || host.endsWith("googlevideo.com") ||
-            host.endsWith("youtube-nocookie.com")) {
-            headers["Referer"] = "https://www.youtube.com/"
-            headers["Origin"] = "https://www.youtube.com"
-        }
-        requestHeaders?.forEach { (key, value) ->
-            if (key != null && value != null) headers[key.toString()] = value.toString()
-        }
+    private fun mediaFactory(ctx: Context): DefaultMediaSourceFactory {
         val http = DefaultHttpDataSource.Factory()
-            .setConnectTimeoutMs(15000)
-            .setReadTimeoutMs(30000)
-            .setAllowCrossProtocolRedirects(true)
-            .setDefaultRequestProperties(headers)
+            .setUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36")
+            .setConnectTimeoutMs(12000).setReadTimeoutMs(20000).setAllowCrossProtocolRedirects(true)
+            .setDefaultRequestProperties(mapOf("Referer" to "https://www.youtube.com/", "Origin" to "https://www.youtube.com"))
         return DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx.applicationContext, http))
     }
 
@@ -120,21 +72,14 @@ internal object KMNativePlayer {
         val p = getOrCreate(ctx)
         val builder = MediaItem.Builder().setUri(audioUrl)
         args["audioMimeType"]?.toString()?.takeIf { it.isNotBlank() }?.let { builder.setMimeType(it) }
-        val headers = args["headers"] as? Map<*, *>
-        val source = mediaFactory(ctx, headers, audioUrl).createMediaSource(builder.build())
         lastError = null
-        p.setMediaSource(source)
+        p.setMediaItem(builder.build())
         p.prepare()
         val start = (args["startPositionMs"] as? Number)?.toLong() ?: 0L
         if (start > 0) p.seekTo(start)
         val shouldPlay = args["playWhenReady"] as? Boolean ?: true
         p.playWhenReady = shouldPlay
-        if (shouldPlay) {
-            p.play()
-            KMPlaybackService.start(ctx.applicationContext,
-                args["title"]?.toString() ?: "KM Music",
-                args["artist"]?.toString() ?: "")
-        } else p.pause()
+        if (shouldPlay) p.play() else p.pause()
         return true
     }
 
@@ -144,26 +89,9 @@ internal object KMNativePlayer {
         val audioUrl = args["audioUrl"]?.toString().orEmpty()
         require(videoUrl.startsWith("http")) { "URL de vídeo inválido." }
         val p = getOrCreate(ctx)
-        val factory = mediaFactory(ctx, args["headers"] as? Map<*, *>, videoUrl)
+        val factory = mediaFactory(ctx)
         val videoBuilder = MediaItem.Builder().setUri(videoUrl)
         args["videoMimeType"]?.toString()?.takeIf { it.isNotBlank() }?.let { videoBuilder.setMimeType(it) }
-        val drmScheme = args["drmScheme"]?.toString()?.lowercase()
-        val drmLicenseUrl = args["drmLicenseUrl"]?.toString().orEmpty()
-        val drmUuid = when (drmScheme) {
-            "widevine" -> C.WIDEVINE_UUID
-            "clearkey", "clear_key" -> C.CLEARKEY_UUID
-            else -> null
-        }
-        if (drmUuid != null && drmLicenseUrl.startsWith("https://")) {
-            val drmHeaders = (args["drmHeaders"] as? Map<*, *>)?.entries
-                ?.filter { it.key != null && it.value != null }
-                ?.associate { it.key.toString() to it.value.toString() } ?: emptyMap()
-            val drmConfig = MediaItem.DrmConfiguration.Builder(drmUuid)
-                .setLicenseUri(drmLicenseUrl)
-                .setLicenseRequestHeaders(drmHeaders)
-                .build()
-            videoBuilder.setDrmConfiguration(drmConfig)
-        }
         val videoSource: MediaSource = factory.createMediaSource(videoBuilder.build())
         val source = if (audioUrl.startsWith("http")) {
             val audioBuilder = MediaItem.Builder().setUri(audioUrl)
@@ -177,20 +105,10 @@ internal object KMNativePlayer {
         if (start > 0) p.seekTo(start)
         val shouldPlay = args["playWhenReady"] as? Boolean ?: true
         p.playWhenReady = shouldPlay
-        if (shouldPlay) {
-            p.play()
-            if (args["startMediaService"] != false) {
-                KMPlaybackService.start(ctx.applicationContext,
-                    args["title"]?.toString() ?: "KM Music",
-                    args["artist"]?.toString() ?: "")
-            }
-        } else p.pause()
+        if (shouldPlay) p.play() else p.pause()
         views.forEach { it.player = p }
         return true
     }
-
-    @Synchronized fun isPlaying(): Boolean = exoPlayer?.isPlaying == true
-    @Synchronized fun positionMs(): Long = exoPlayer?.currentPosition ?: 0L
 
     @Synchronized fun state(): Map<String, Any?> {
         val p = exoPlayer ?: return mapOf(
@@ -206,14 +124,12 @@ internal object KMNativePlayer {
             "positionMs" to p.currentPosition,
             "durationMs" to duration,
             "ended" to (p.playbackState == Player.STATE_ENDED),
-            "playWhenReady" to p.playWhenReady,
             "error" to (lastError ?: "")
         )
     }
 
     @Synchronized fun pause() { exoPlayer?.pause() }
     @Synchronized fun resume() { exoPlayer?.play() }
-    @Synchronized fun setVolume(volume: Float) { exoPlayer?.volume = volume.coerceIn(0f, 1f) }
     @Synchronized fun seek(ms: Long) { exoPlayer?.seekTo(ms.coerceAtLeast(0L)) }
     @Synchronized fun stop() { exoPlayer?.stop(); exoPlayer?.clearMediaItems(); lastError = null }
 }
