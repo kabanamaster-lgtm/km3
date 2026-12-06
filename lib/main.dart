@@ -4936,7 +4936,10 @@ class _HomeScreenState extends State<HomeScreen>
                                 else if (_musicVideoMode)
                                   const ColoredBox(color: Colors.black)
                                 else
-                                  Center(
+                                  Align(
+                                    alignment: horizontal
+                                        ? Alignment.center
+                                        : const Alignment(0, -0.28),
                                     child: AspectRatio(
                                       aspectRatio: 1,
                                       child: CachedNetworkImage(
