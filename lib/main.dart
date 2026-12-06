@@ -2072,9 +2072,9 @@ class _HomeScreenState extends State<HomeScreen>
               startPositionMs: _musicPositionBeforeTvMs,
               playWhenReady: wasPlaying);
           if (restored && mounted && seq == _playSeq) {
-            if (restoreVideo) {
-              await _toggleMusicVideo();
-            } else if (!wasPlaying) {
+            // Ao regressar da aba TV, a música é sempre retomada em áudio.
+            // O vídeo só volta a ser ativado por ação explícita no botão Vídeo.
+            if (!wasPlaying) {
               setState(() => _nativePlaying = false);
             }
           }
@@ -3726,7 +3726,7 @@ class _HomeScreenState extends State<HomeScreen>
               unawaited(_loadSyncedLyrics(track));
             }
             started = true;
-            if (_nextVideoMode) unawaited(_toggleMusicVideo());
+            // Cada nova faixa começa em áudio; vídeo exige toque explícito.
             break;
           } catch (error) {
             lastError = error;
