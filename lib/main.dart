@@ -7346,8 +7346,9 @@ Future<void> activateForTab() async {
       autofocus: false,
       canRequestFocus: true,
       skipTraversal: false,
-      onKeyEvent: (_, event) {
-        if (tv && event is KeyDownEvent &&
+      onKeyEvent: (node, event) {
+        if (node.hasPrimaryFocus &&
+            tv && event is KeyDownEvent &&
             (event.logicalKey == LogicalKeyboardKey.select ||
              event.logicalKey == LogicalKeyboardKey.enter ||
              event.logicalKey == LogicalKeyboardKey.numpadEnter ||
@@ -7384,7 +7385,9 @@ Future<void> activateForTab() async {
               widget.onStateChanged?.call();
             },
             borderRadius: BorderRadius.circular(16),
-            child: AspectRatio(
+            child: Builder(builder: (focusContext) {
+              final focused = Focus.of(focusContext).hasFocus;
+              return AspectRatio(
               // No telemóvel, o quadro é 1:1. O vídeo é ampliado e recortado
               // proporcionalmente dentro do ClipRect: remove barras sem esticar.
               // Na Android TV mantém-se a proporção original da transmissão.
@@ -7398,7 +7401,10 @@ Future<void> activateForTab() async {
                 decoration: BoxDecoration(
                   color: const Color(0xFF080808),
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: kBluePrimary.withOpacity(0.42), width: 1.2),
+                  border: Border.all(
+                    color: focused ? kBlueSoft : kBluePrimary.withOpacity(0.42),
+                    width: focused ? 2.4 : 1.2,
+                  ),
                 ),
                 child: Stack(fit: StackFit.expand, children: [
                   if (ready)
@@ -7417,9 +7423,27 @@ Future<void> activateForTab() async {
                     )
                   else
                     const Center(child: Icon(Icons.live_tv_rounded, color: Colors.white54, size: 42)),
+                  if (tv)
+                    Positioned(
+                      top: 8,
+                      right: 8,
+                      child: Material(
+                        color: Colors.black.withOpacity(0.72),
+                        shape: const CircleBorder(),
+                        child: IconButton(
+                          tooltip: 'Ecrã inteiro',
+                          onPressed: _openChannelFullscreen,
+                          icon: const Icon(
+                            Icons.fullscreen_rounded,
+                            color: Colors.white,
+                            size: 26,
+                          ),
+                        ),
+                      ),
+                    ),
                 ]),
-              ),
-            ),
+              );
+            }),
           ),
           const SizedBox(height: 9),
           Row(children: [
