@@ -6425,7 +6425,24 @@ Future<void> activateForTab() async {
                   const SizedBox(height: 2),
                   const Text('EM DIRETO · KM TV', style: TextStyle(color: kBlueSoft, fontSize: 9, fontWeight: FontWeight.w800, letterSpacing: .6)),
                 ])),
-                IconButton(tooltip: 'Abrir leitor TV', onPressed: !ready ? null : widget.onOpenTvTab, icon: Icon(ready && controller!.value.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.white, size: 25)),
+                 IconButton(
+                   tooltip: ready && controller!.value.isPlaying ? 'Pausar TV' : 'Retomar TV',
+                   onPressed: !ready ? null : () async {
+                     if (controller!.value.isPlaying) {
+                       await controller.pause();
+                     } else {
+                       widget.onOpenTvTab?.call();
+                       await controller.play();
+                     }
+                     if (mounted) setState(() {});
+                     widget.onStateChanged?.call();
+                   },
+                   icon: Icon(
+                     ready && controller!.value.isPlaying
+                         ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                     color: Colors.white, size: 25,
+                   ),
+                 ),
                 if (!tv) IconButton(tooltip: 'Fechar leitor', onPressed: stopPlayback, icon: const Icon(Icons.close_rounded, color: Colors.white60, size: 20)),
               ]),
             ),
