@@ -5431,7 +5431,7 @@ class _HomeScreenState extends State<HomeScreen>
             child: Slider(
               min: 0,
               max: maxMs > 0 ? maxMs : 1,
-              value: posMs.clamp(0.0, maxMs > 0 ? maxMs : 1),
+              value: posMs.clamp(0.0, maxMs > 0 ? maxMs : 1).toDouble(),
               onChangeStart: (value) => setState(() {
                 _dragging = true;
                 _dragMs = value;
@@ -6074,7 +6074,7 @@ class _HomeScreenState extends State<HomeScreen>
     final durMs = _nativeDurationMs.round();
     final maxMs = durMs > 0 ? durMs.toDouble() : 1.0;
     final currentPositionMs = _nativePositionMs;
-    final posMs = (_dragging ? _dragMs : currentPositionMs).clamp(0.0, maxMs);
+    final posMs = (_dragging ? _dragMs : currentPositionMs).clamp(0.0, maxMs).toDouble();
 
     final featuredTrack = _spotlightTracks.isNotEmpty
         ? _spotlightTracks[_spotlightPage.clamp(0, _spotlightTracks.length - 1)]
