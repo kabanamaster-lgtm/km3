@@ -3187,7 +3187,6 @@ class _HomeScreenState extends State<HomeScreen>
           'audioUrl': audio['audioUrl'],
           'audioMimeType': audio['audioMimeType'] ?? '',
           'headers': audio['headers'] ?? {},
-          'headers': audio['headers'] ?? {},
           'title': track.title,
           'artist': track.artist,
           'startPositionMs': resumeAt,
