@@ -128,6 +128,10 @@ internal object KMNativePlayer {
         )
     }
 
+    /** Playback state accessors used by the foreground media notification service. */
+    @Synchronized fun isPlaying(): Boolean = exoPlayer?.isPlaying == true
+    @Synchronized fun positionMs(): Long = exoPlayer?.currentPosition?.coerceAtLeast(0L) ?: 0L
+
     @Synchronized fun pause() { exoPlayer?.pause() }
     @Synchronized fun resume() { exoPlayer?.play() }
     @Synchronized fun seek(ms: Long) { exoPlayer?.seekTo(ms.coerceAtLeast(0L)) }
