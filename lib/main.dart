@@ -648,6 +648,7 @@ class _HomeScreenState extends State<HomeScreen>
   final Map<String, String> _idCache = {};
   // Vídeo oficial resolvido separadamente para que a pesquisa nunca atrase o áudio.
   final Map<String, String> _officialVideoIdCache = {};
+  final Map<String, List<String>> _audioIdCache = {};
   final Map<String, String> _streamCache = {};
   final Map<String, DateTime> _streamCacheAt = {};
   final Map<String, Future<String?>> _streamResolveJobs = {};
@@ -2754,6 +2755,118 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
+  Future<List<String>> _findMatchingAudioIds(KMTrack track) async {
+    final cacheKey = '\${track.title.toLowerCase().trim()}__\${track.artist.toLowerCase().trim()}';
+    final cached = _audioIdCache[cacheKey];
+    if (cached != null && cached.isNotEmpty) return List<String>.from(cached);
+
+    final artist = _cleanQuery(track.artist);
+    final title = _cleanQuery(track.title);
+    if (artist.isEmpty || title.isEmpty) return <String>[];
+
+    final queries = [
+      '$artist $title official audio',
+      '$artist $title audio',
+      '$artist $title topic',
+    ];
+    final results = <Map<String, dynamic>>[];
+
+    Future<void> searchNewPipe(String query) async {
+      try {
+        final raw = await _newPipeChannel.invokeMethod<List<dynamic>>(
+          'searchYouTube', {'query': query, 'limit': 20},
+        ).timeout(const Duration(seconds: 9));
+        results.addAll((raw ?? const <dynamic>[])
+            .whereType<Map>()
+            .map((item) => Map<String, dynamic>.from(item)));
+      } catch (_) {}
+    }
+
+    await Future.wait(queries.map(searchNewPipe));
+    final wantedWords = title.toLowerCase().split(RegExp(r'\s+'))
+        .where((word) => word.length > 1).toSet();
+    final artistWords = artist.toLowerCase().split(RegExp(r'\s+'))
+        .where((word) => word.length > 1).toList();
+    final ranked = <String, MapEntry<int, int>>{};
+    var order = 0;
+    for (final item in results) {
+      final id = (item['id'] ?? '').toString().trim();
+      final rawTitle = (item['title'] ?? '').toString();
+      final rawUploader = (item['uploader'] ?? '').toString();
+      final candidate = _cleanQuery(rawTitle).toLowerCase();
+      final uploader = _cleanQuery(rawUploader).toLowerCase();
+      final duration = (item['durationSeconds'] as num?)?.toInt() ?? 0;
+      if (id.length != 11 || candidate.isEmpty ||
+          (duration > 0 && (duration < 30 || duration > 600)) ||
+          RegExp(r'\b(live|concert|karaoke|cover|remix|nightcore|slowed|reverb|reaction|compilation|fan.?made)\b',
+              caseSensitive: false).hasMatch(rawTitle)) {
+        order++;
+        continue;
+      }
+      final foundWords = candidate.split(RegExp(r'\s+'))
+          .where((word) => word.length > 1).toSet();
+      final titleRatio = wantedWords.isEmpty ? 0.0
+          : wantedWords.intersection(foundWords).length / wantedWords.length;
+      final artistMatches = artistWords.where((word) =>
+          candidate.contains(word) || uploader.contains(word)).length;
+      if (titleRatio < 0.60 || (artistWords.isNotEmpty && artistMatches == 0)) {
+        order++;
+        continue;
+      }
+      final officialAudio = RegExp(r'\b(official audio|audio oficial|official song|áudio oficial)\b',
+          caseSensitive: false).hasMatch(rawTitle);
+      final topicChannel = uploader.contains(' - topic') || uploader.endsWith('topic');
+      final officialChannel = RegExp(r'\b(official|vevo)\b',
+          caseSensitive: false).hasMatch(rawUploader);
+      var score = (titleRatio * 70).round() + artistMatches * 8;
+      if (officialAudio) score += 55;
+      if (topicChannel) score += 35;
+      if (officialChannel) score += 25;
+      final previous = ranked[id];
+      if (previous == null || score > previous.key) {
+        ranked[id] = MapEntry(score, order);
+      }
+      order++;
+    }
+
+    final rankedEntries = ranked.entries.toList()
+      ..sort((a, b) {
+        final byScore = b.value.key.compareTo(a.value.key);
+        return byScore != 0 ? byScore : a.value.value.compareTo(b.value.value);
+      });
+    var matches = rankedEntries.take(8).map((entry) => entry.key).toList();
+
+    if (matches.isEmpty) {
+      for (final query in queries.take(2)) {
+        try {
+          final found = await _yt.search.search(query)
+              .timeout(const Duration(seconds: 8));
+          for (final video in found.take(20)) {
+            final rawTitle = video.title;
+            final candidate = _cleanQuery(rawTitle).toLowerCase();
+            final foundWords = candidate.split(RegExp(r'\s+'))
+                .where((word) => word.length > 1).toSet();
+            final titleRatio = wantedWords.isEmpty ? 0.0
+                : wantedWords.intersection(foundWords).length / wantedWords.length;
+            final uploader = _cleanQuery(video.author).toLowerCase();
+            final artistMatches = artistWords.where((word) =>
+                candidate.contains(word) || uploader.contains(word)).length;
+            if (titleRatio < 0.60 ||
+                (artistWords.isNotEmpty && artistMatches == 0)) continue;
+            if (RegExp(r'\b(live|concert|karaoke|cover|remix|nightcore|slowed|reverb|reaction)\b',
+                caseSensitive: false).hasMatch(rawTitle)) continue;
+            final id = video.id.value;
+            if (id.length == 11 && !matches.contains(id)) matches.add(id);
+          }
+          if (matches.isNotEmpty) break;
+        } catch (_) {}
+      }
+    }
+
+    if (matches.isNotEmpty) _audioIdCache[cacheKey] = matches;
+    return matches;
+  }
+
   Future<List<String>> _findMatchingVideoIds(KMTrack track, {bool broadSearch = true}) async {
     // Prioridade original: NewPipe primeiro; youtube_explode só como fallback.
     final newPipeMatches = await _findMatchingVideoIdsWithNewPipe(
@@ -4007,13 +4120,8 @@ class _HomeScreenState extends State<HomeScreen>
               !_nativeAudioPrefetchJobs.containsKey(videoId)) {
             unawaited(_prefetchNativeAudio(videoId));
           }
-          // Dar prioridade ao vídeo da próxima faixa, mas apenas quando o
-          // utilizador escolheu manter Vídeo. Se falhar, o áudio já fica pronto.
-          if (idx + 1 < list.length &&
-              identical(next, list[idx + 1]) &&
-              _nextVideoMode) {
-            unawaited(_resolveMusicVideoStreams(videoId));
-          }
+          // Não extrair vídeo em segundo plano: reservar essa pesquisa
+          // exclusivamente para o toque explícito no botão Vídeo.
         } else if (!_nativeAudioCache.containsKey(videoId)) {
           // Manter o pré-carregamento anterior nos telemóveis.
           unawaited(_resolveStreamUrl(next));
@@ -4171,18 +4279,22 @@ class _HomeScreenState extends State<HomeScreen>
       final queryKey = '${track.title.toLowerCase().trim()}__${track.artist.toLowerCase().trim()}';
       final cachedId = (track.youtubeVideoId?.trim().isNotEmpty == true)
           ? track.youtubeVideoId!.trim() : _idCache[queryKey];
-      List<String> ids = <String>[];
-      // A known YouTube ID is the fastest and most reliable lookup. Do not
-      // block playback by repeating a search before trying a cached match.
-      if (cachedId != null && cachedId.isNotEmpty) ids.add(cachedId);
+      // Primeiro procurar uma publicação de áudio dedicada (Official Audio /
+      // Topic). Só quando não existir uma correspondência válida é que se
+      // reutiliza a pesquisa antiga, que também encontra videoclipes.
+      List<String> ids = await _findMatchingAudioIds(track)
+          .timeout(const Duration(seconds: 18), onTimeout: () => <String>[]);
       if (ids.isEmpty) {
-        final quickMatches = await _findMatchingVideoIds(track, broadSearch: false)
-            .timeout(const Duration(seconds: 7), onTimeout: () => <String>[]);
-        for (final id in quickMatches) { if (!ids.contains(id)) ids.add(id); }
-      }
-      if (ids.isEmpty) {
-        ids = await _findMatchingVideoIds(track, broadSearch: true)
-            .timeout(const Duration(seconds: 9), onTimeout: () => <String>[]);
+        if (cachedId != null && cachedId.isNotEmpty) ids.add(cachedId);
+        if (ids.isEmpty) {
+          final quickMatches = await _findMatchingVideoIds(track, broadSearch: false)
+              .timeout(const Duration(seconds: 7), onTimeout: () => <String>[]);
+          for (final id in quickMatches) { if (!ids.contains(id)) ids.add(id); }
+        }
+        if (ids.isEmpty) {
+          ids = await _findMatchingVideoIds(track, broadSearch: true)
+              .timeout(const Duration(seconds: 9), onTimeout: () => <String>[]);
+        }
       }
       if (!mounted || seq != _playSeq) return;
       if (ids.isEmpty) {
@@ -4211,7 +4323,6 @@ class _HomeScreenState extends State<HomeScreen>
               _loadingPlayer = false;
               _playerControlsVisible = true;
             });
-            _prefetchMusicVideo(track);
             if (_nextLyricsEnabled) {
               unawaited(_loadSyncedLyrics(track));
             }
@@ -4236,8 +4347,7 @@ class _HomeScreenState extends State<HomeScreen>
             try {
               if (await _startAudioOnly(videoId, seq)) {
                 started = true;
-                _prefetchMusicVideo(track);
-                if (_nextLyricsEnabled) {
+                    if (_nextLyricsEnabled) {
                   unawaited(_loadSyncedLyrics(track));
                 }
                 break;
@@ -4256,12 +4366,8 @@ class _HomeScreenState extends State<HomeScreen>
         // desta música. O áudio fica pronto como fallback e o vídeo é
         // extraído em paralelo quando essa preferência está ativa na TV.
         _prefetchNext(_queue, _qIdx);
-        // Aplicar o modo escolhido apenas depois de a nova faixa tocar.
-        // Se o vídeo não existir/falhar, fica em áudio e a próxima faixa
-        // volta a tentar vídeo porque a preferência não é apagada.
-        if (_isTvDevice && _nextVideoMode) {
-          await _toggleMusicVideo();
-        }
+        // Cada faixa começa sempre em áudio. O vídeo só é extraído quando
+        // o utilizador toca explicitamente no controlo Vídeo.
         _playbackStartRetryCount = 0;
         _playbackStartRetryTimer?.cancel();
         unawaited(_savePlaybackCache());
