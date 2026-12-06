@@ -5741,10 +5741,10 @@ class _HomeScreenState extends State<HomeScreen>
                                     padding: const EdgeInsets.symmetric(
                                         horizontal: 13, vertical: 8),
                                     decoration: BoxDecoration(
-                                      color: Colors.black.withOpacity(0.27),
+                                      color: Colors.transparent,
                                       borderRadius: BorderRadius.circular(30),
                                       border: Border.all(
-                                          color: Colors.white.withOpacity(0.13)),
+                                          color: Colors.transparent),
                                     ),
                                     child: Row(
                                       mainAxisSize: MainAxisSize.min,
@@ -5774,12 +5774,12 @@ class _HomeScreenState extends State<HomeScreen>
                                                 ),
                                                 child: Text(e.value,
                                                     style: TextStyle(
-                                                        color: _tab == e.key
+                                                        color: _tab == (e.key == 0 ? 0 : e.key + 1)
                                                             ? Colors.white
                                                             : Colors.white.withOpacity(0.72),
                                                         fontSize: 12,
                                                         fontWeight:
-                                                            _tab == e.key
+                                                            _tab == (e.key == 0 ? 0 : e.key + 1)
                                                                 ? FontWeight
                                                                     .w700
                                                                 : FontWeight
@@ -5794,11 +5794,23 @@ class _HomeScreenState extends State<HomeScreen>
                               ),
                               Align(
                                 alignment: Alignment.centerRight,
-                                child: IconButton(
-                                  tooltip: 'Definições',
-                                  onPressed: _showSettingsDialog,
-                                  icon: const Icon(Icons.tune_rounded, color: Colors.white70, size: 22),
-                                ),
+                                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                  IconButton(
+                                    tooltip: 'Pesquisa',
+                                    onPressed: () {
+                                      _selectTab(1);
+                                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                                        if (mounted) FocusScope.of(context).requestFocus(_searchFocus);
+                                      });
+                                    },
+                                    icon: const Icon(Icons.search_rounded, color: Colors.white, size: 25),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Definições',
+                                    onPressed: _showSettingsDialog,
+                                    icon: const Icon(Icons.tune_rounded, color: Colors.white70, size: 22),
+                                  ),
+                                ]),
                               ),
                             ],
                           )
