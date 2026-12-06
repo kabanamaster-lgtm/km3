@@ -2979,7 +2979,9 @@ class _HomeScreenState extends State<HomeScreen>
         audioCandidates.add(Map<String, dynamic>.from(data));
       }
     } catch (_) {}
-    if (audioCandidates.isEmpty && mounted && seq == _playSeq) {
+    // Testa também o extrator independente mesmo quando o primeiro devolve
+    // uma URL que depois falha ao abrir (por exemplo, URL expirada/403).
+    if (mounted && seq == _playSeq) {
       try {
         final data = await _newPipeChannel.invokeMapMethod<String, dynamic>(
           'extractYouTubeAudio', {'videoId': videoId},
@@ -4612,6 +4614,73 @@ class _HomeScreenState extends State<HomeScreen>
         ),
       ]),
     );
+    final nextTrackOptions = Padding(
+      padding: const EdgeInsets.only(top: 7, bottom: 3),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Text('PRÓXIMA', style: TextStyle(
+            color: Colors.white54, fontSize: 9, fontWeight: FontWeight.w800,
+            letterSpacing: 1.1)),
+          const SizedBox(width: 10),
+          _CardBtn(
+            radius: 18,
+            active: _nextLyricsEnabled,
+            onTap: _toggleLyrics,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+              decoration: BoxDecoration(
+                color: _nextLyricsEnabled ? kBlueDeep.withOpacity(0.65) : Colors.white.withOpacity(0.06),
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(Icons.lyrics_rounded, color: _nextLyricsEnabled ? kBlueSoft : Colors.white70, size: 16),
+                const SizedBox(width: 5),
+                Text('Letra', style: TextStyle(color: _nextLyricsEnabled ? Colors.white : Colors.white70, fontSize: 11)),
+              ]),
+            ),
+          ),
+          const SizedBox(width: 7),
+          _CardBtn(
+            radius: 18,
+            active: _nextVideoMode,
+            onTap: _toggleMusicVideo,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+              decoration: BoxDecoration(
+                color: _nextVideoMode ? kBlueDeep.withOpacity(0.65) : Colors.white.withOpacity(0.06),
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(Icons.play_circle_outline_rounded, color: _nextVideoMode ? kBlueSoft : Colors.white70, size: 16),
+                const SizedBox(width: 5),
+                Text('Vídeo', style: TextStyle(color: _nextVideoMode ? Colors.white : Colors.white70, fontSize: 11)),
+              ]),
+            ),
+          ),
+          const SizedBox(width: 7),
+          _CardBtn(
+            radius: 18,
+            active: _queueShuffled,
+            onTap: _shuffleRelatedTracks,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+              decoration: BoxDecoration(
+                color: _queueShuffled ? kBlueDeep.withOpacity(0.65) : Colors.white.withOpacity(0.06),
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(Icons.shuffle_rounded, color: _queueShuffled ? kBlueSoft : Colors.white70, size: 16),
+                const SizedBox(width: 5),
+                Text('Misturar', style: TextStyle(color: _queueShuffled ? Colors.white : Colors.white70, fontSize: 11)),
+              ]),
+            ),
+          ),
+        ],
+      ),
+    );
+
+
     final playerCard = ClipRRect(
       borderRadius: BorderRadius.circular(18),
       child: LayoutBuilder(
@@ -4925,72 +4994,6 @@ class _HomeScreenState extends State<HomeScreen>
             ),
           ),
         ),
-      ),
-    );
-
-    final nextTrackOptions = Padding(
-      padding: const EdgeInsets.only(top: 7, bottom: 3),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          const Text('PRÓXIMA', style: TextStyle(
-            color: Colors.white54, fontSize: 9, fontWeight: FontWeight.w800,
-            letterSpacing: 1.1)),
-          const SizedBox(width: 10),
-          _CardBtn(
-            radius: 18,
-            active: _nextLyricsEnabled,
-            onTap: _toggleLyrics,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
-              decoration: BoxDecoration(
-                color: _nextLyricsEnabled ? kBlueDeep.withOpacity(0.65) : Colors.white.withOpacity(0.06),
-                borderRadius: BorderRadius.circular(18),
-              ),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Icon(Icons.lyrics_rounded, color: _nextLyricsEnabled ? kBlueSoft : Colors.white70, size: 16),
-                const SizedBox(width: 5),
-                Text('Letra', style: TextStyle(color: _nextLyricsEnabled ? Colors.white : Colors.white70, fontSize: 11)),
-              ]),
-            ),
-          ),
-          const SizedBox(width: 7),
-          _CardBtn(
-            radius: 18,
-            active: _nextVideoMode,
-            onTap: _toggleMusicVideo,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
-              decoration: BoxDecoration(
-                color: _nextVideoMode ? kBlueDeep.withOpacity(0.65) : Colors.white.withOpacity(0.06),
-                borderRadius: BorderRadius.circular(18),
-              ),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Icon(Icons.play_circle_outline_rounded, color: _nextVideoMode ? kBlueSoft : Colors.white70, size: 16),
-                const SizedBox(width: 5),
-                Text('Vídeo', style: TextStyle(color: _nextVideoMode ? Colors.white : Colors.white70, fontSize: 11)),
-              ]),
-            ),
-          ),
-          const SizedBox(width: 7),
-          _CardBtn(
-            radius: 18,
-            active: _queueShuffled,
-            onTap: _shuffleRelatedTracks,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
-              decoration: BoxDecoration(
-                color: _queueShuffled ? kBlueDeep.withOpacity(0.65) : Colors.white.withOpacity(0.06),
-                borderRadius: BorderRadius.circular(18),
-              ),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Icon(Icons.shuffle_rounded, color: _queueShuffled ? kBlueSoft : Colors.white70, size: 16),
-                const SizedBox(width: 5),
-                Text('Misturar', style: TextStyle(color: _queueShuffled ? Colors.white : Colors.white70, fontSize: 11)),
-              ]),
-            ),
-          ),
-        ],
       ),
     );
 
