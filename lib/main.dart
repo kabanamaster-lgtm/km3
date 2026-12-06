@@ -2993,9 +2993,9 @@ class _HomeScreenState extends State<HomeScreen>
         final bufferingStalled = wantsPlayback &&
             _nativeBufferingSince != null &&
             now.difference(_nativeBufferingSince!) >= const Duration(seconds: 8);
-        final playbackStalled = wantsPlayback && ready && !playing &&
+        final playbackStalled = wantsPlayback && ready && durationMs > 0 &&
             _nativeLastProgressAt != null &&
-            now.difference(_nativeLastProgressAt!) >= const Duration(seconds: 12);
+            now.difference(_nativeLastProgressAt!) >= const Duration(seconds: 15);
         final fatalError = wantsPlayback && nativeError.isNotEmpty &&
             _nativeErrorSince != null &&
             now.difference(_nativeErrorSince!) >= const Duration(seconds: 2);
