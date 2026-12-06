@@ -3084,14 +3084,15 @@ class _HomeScreenState extends State<HomeScreen>
   Future<bool> _waitForNativeReady(int seq) async {
     // Use one real deadline. The old 40 x 1.5s RPC loop could leave the UI
     // spinning for over a minute before it ever reached another source.
-    final deadline = DateTime.now().add(const Duration(seconds: 15));
+    final deadline = DateTime.now().add(const Duration(seconds: 25));
     while (DateTime.now().isBefore(deadline)) {
       if (!mounted || seq != _playSeq) return false;
       final state = await _newPipeChannel
           .invokeMapMethod<String, dynamic>('nativeState')
           .timeout(const Duration(milliseconds: 900));
-      final error = (state?['error'] ?? '').toString();
-      if (error.isNotEmpty) return false;
+      // ExoPlayer pode reportar uma falha transitória enquanto troca o
+      // item; não interromper o arranque antes de READY nem iniciar fallback
+      // em paralelo com uma transmissão que ainda está a preparar.
       if (state?['ready'] == true) {
         if (mounted && seq == _playSeq) {
           setState(() {
@@ -3239,7 +3240,7 @@ class _HomeScreenState extends State<HomeScreen>
 
         if (!mounted || seq != _playSeq) return false;
 
-        // Último recurso: YouTubeExplode, também limitado a 1080p.
+        // Último recurso de compatibilidade; NewPipe já tentou a maior resolução.
         try {
           final url = await _resolveYoutubeExplodeStreamUrl(
             videoId,
@@ -3776,7 +3777,12 @@ class _HomeScreenState extends State<HomeScreen>
             try {
               if (await _startAudioOnly(videoId, seq)) {
                 started = true;
-                if (_nextVideoMode) unawaited(_toggleMusicVideo());
+                if (_nextLyricsEnabled) {
+                  unawaited(_loadSyncedLyrics(track));
+                  await _newPipeChannel.invokeMethod('pauseNative').catchError((_) {});
+                  _lyricsWasPlaying = true;
+                  _nativePlaying = false;
+                }
                 break;
               }
               lastError = StateError('A fonte alternativa não forneceu áudio reproduzível.');
@@ -5153,8 +5159,6 @@ class _HomeScreenState extends State<HomeScreen>
                         ),
                       ),
               ),
-              if (_lyricsEnabled)
-                Positioned.fill(child: IgnorePointer(ignoring: true, child: lyricsOverlay)),
               if (ready)
                 Positioned.fill(
                   child: IgnorePointer(
@@ -5491,10 +5495,15 @@ class _HomeScreenState extends State<HomeScreen>
     final col = _activeCollection;
 
     return Padding(
-      padding: EdgeInsets.fromLTRB(tv ? 22 : 14, 0, tv ? 22 : 14, tv ? 14 : 8),
+      padding: EdgeInsets.fromLTRB(
+        _lyricsEnabled ? 0 : (tv ? 22 : 14),
+        0,
+        _lyricsEnabled ? 0 : (tv ? 22 : 14),
+        _lyricsEnabled ? 0 : (tv ? 14 : 8),
+      ),
       child: Column(
         children: [
-          Row(
+          if (!_lyricsEnabled) Row(
             children: [
               if (!tv)
                 IconButton(
@@ -5525,7 +5534,7 @@ class _HomeScreenState extends State<HomeScreen>
 
             ],
           ),
-          SizedBox(height: tv ? 5 : 2),
+          if (!_lyricsEnabled) SizedBox(height: tv ? 5 : 2),
           Expanded(
             child: FocusTraversalGroup(
               policy: ReadingOrderTraversalPolicy(),
