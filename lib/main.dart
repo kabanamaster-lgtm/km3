@@ -3005,7 +3005,8 @@ class _HomeScreenState extends State<HomeScreen>
 
         if (shouldRecover) {
           final lastRecovery = _nativeLastRecoveryAt;
-          final backoffSeconds = math.min(30, 5 * (1 << _nativeRecoveryAttempts.clamp(0, 2)));
+          final retryExponent = _nativeRecoveryAttempts.clamp(0, 2).toInt();
+          final backoffSeconds = math.min(30, 5 * (1 << retryExponent)).toInt();
           final cooldownPassed = lastRecovery == null ||
               now.difference(lastRecovery) >= Duration(seconds: backoffSeconds);
           if (cooldownPassed) {
@@ -3117,8 +3118,6 @@ class _HomeScreenState extends State<HomeScreen>
     try {
       // Os URLs assinados podem expirar durante a reprodução. Forçar nova
       // extração e retomar perto da posição anterior, sem trocar de faixa.
-      await _newPipeChannel.invokeMethod('stopNative')
-          .timeout(const Duration(seconds: 4));
       if (!mounted || seq != _playSeq) return;
 
       var recovered = false;
@@ -3143,7 +3142,7 @@ class _HomeScreenState extends State<HomeScreen>
             final height = (streams?['height'] as num?)?.toDouble() ?? 9;
             setState(() {
               _musicVideoMode = true;
-              _musicVideoAspectRatio = height > 0 ? (width / height).clamp(0.5, 2.5) : 16 / 9;
+              _musicVideoAspectRatio = height > 0 ? (width / height).clamp(0.5, 2.5).toDouble() : 16 / 9;
               _loadingPlayer = false;
             });
           }
@@ -3156,7 +3155,8 @@ class _HomeScreenState extends State<HomeScreen>
         _streamCache.remove(videoId);
         _streamCacheAt.remove(videoId);
         recovered = await _startAudioOnly(videoId, seq,
-            startPositionMs: resumeAtMs, playWhenReady: true);
+            startPositionMs: resumeAtMs, playWhenReady: true,
+            preservePlaybackOnFailure: true);
         if (recovered && mounted && seq == _playSeq) {
           setState(() {
             _musicVideoMode = false;
@@ -3176,10 +3176,10 @@ class _HomeScreenState extends State<HomeScreen>
           if (!mounted || seq != _playSeq || alternativeId == videoId) continue;
           _nativeAudioCache.remove(alternativeId);
           if (await _startAudioOnly(alternativeId, seq,
-              startPositionMs: resumeAtMs, playWhenReady: true)) {
+              startPositionMs: resumeAtMs, playWhenReady: true,
+              preservePlaybackOnFailure: true)) {
             track.youtubeVideoId = alternativeId;
             _idCache[queryKey] = alternativeId;
-            _currentAudioStream = _currentAudioStream;
             recovered = true;
             if (mounted && seq == _playSeq) {
               setState(() {
@@ -3211,6 +3211,7 @@ class _HomeScreenState extends State<HomeScreen>
     int seq, {
     int startPositionMs = 0,
     bool playWhenReady = true,
+    bool preservePlaybackOnFailure = false,
   }) async {
     final cached = _nativeAudioCache.remove(videoId);
     var audioUrl = (cached?['audioUrl'] ?? '').toString().trim();
@@ -3258,7 +3259,7 @@ class _HomeScreenState extends State<HomeScreen>
 
     // Se o URL do NewPipe foi obtido mas não iniciou, libertar o leitor nativo
     // antes de tentar a segunda fonte para a mesma música.
-    if (newPipeSource) {
+    if (newPipeSource && !preservePlaybackOnFailure) {
       try {
         await _newPipeChannel.invokeMethod('stopNative');
       } catch (_) {}
@@ -3284,9 +3285,11 @@ class _HomeScreenState extends State<HomeScreen>
           _startNativeStatePolling();
           return true;
         }
-        try {
-          await _newPipeChannel.invokeMethod('stopNative');
-        } catch (_) {}
+        if (!preservePlaybackOnFailure) {
+          try {
+            await _newPipeChannel.invokeMethod('stopNative');
+          } catch (_) {}
+        }
       }
     } catch (_) {}
 
