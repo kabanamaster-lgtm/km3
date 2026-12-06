@@ -7241,7 +7241,6 @@ Future<void> activateForTab() async {
         final current = _programme(channel);
         final selected = index == _selected;
         return Focus(
-          autofocus: tv && i == 0,
           canRequestFocus: true,
           skipTraversal: false,
           onFocusChange: (focused) {
