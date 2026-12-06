@@ -3216,6 +3216,7 @@ class _HomeScreenState extends State<HomeScreen>
         await _newPipeChannel.invokeMethod('playAudioNative', {
           'audioUrl': audio['audioUrl'],
           'audioMimeType': audio['audioMimeType'] ?? '',
+          'headers': audio['headers'] ?? {},
           'startPositionMs': resumeAt,
           'playWhenReady': wasPlaying,
         }).timeout(const Duration(seconds: 8));
