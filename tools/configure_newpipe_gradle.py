@@ -52,13 +52,13 @@ else:
 # compiler/toolchain used by its upstream Android build before compiling it.
 if settings:
     settings_text = re.sub(
-        r'(id\\(["\\']org\\.jetbrains\\.kotlin\\.android["\\']\\)\\s+version\\s+["\\'])[^"\\']+',
-        r'\\g<1>2.4.21',
+        r'(id\(["\']org\.jetbrains\.kotlin\.android["\']\)\s+version\s+["\'])[^"\']+',
+        r'\g<1>2.4.21',
         settings_text,
     )
     settings_text = re.sub(
-        r'(id\\(["\\']com\\.android\\.application["\\']\\)\\s+version\\s+["\\'])[^"\\']+',
-        r'\\g<1>9.5.3',
+        r'(id\(["\']com\.android\.application["\']\)\s+version\s+["\'])[^"\']+',
+        r'\g<1>9.5.3',
         settings_text,
     )
     settings.write_text(settings_text)
@@ -67,7 +67,7 @@ wrapper = root / "gradle" / "wrapper" / "gradle-wrapper.properties"
 if wrapper.exists():
     wrapper_text = wrapper.read_text()
     wrapper_text = re.sub(
-        r'gradle-[0-9.]+-(?:bin|all)\\.zip',
+        r'gradle-[0-9.]+-(?:bin|all)\.zip',
         'gradle-9.4.1-bin.zip',
         wrapper_text,
     )
