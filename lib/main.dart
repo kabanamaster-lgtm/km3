@@ -720,6 +720,7 @@ class _HomeScreenState extends State<HomeScreen>
   final Map<String, Map<String, dynamic>> _nativeAudioCache = {};
   Map<String, dynamic>? _currentAudioStream;
   bool _musicVideoMode = false;
+  bool _relatedExpanded = false;
   bool _musicVideoFullscreen = false;
   double _musicVideoAspectRatio = 16 / 9;
   KMTrack? _cur;
@@ -5361,21 +5362,34 @@ class _HomeScreenState extends State<HomeScreen>
 
     return Column(
       children: [
-        // No mobile, o cartão de áudio/letras também é quadrado; o vídeo
-        // conserva a proporção real do conteúdo e adapta-se ao espaço.
+        // Mobile starts with a prominent Spotify-like player. Swipe up over
+        // the artwork/player to bring the related queue forward; swipe down
+        // to restore the large artwork.
         Expanded(
-          // Portrait video still preserves its source ratio, but leaves
-          // enough vertical room for the related-track queue below.
-          flex: _musicVideoMode ? (ar < 1.0 ? 5 : 5) : 5,
-          child: Center(
-            child: AspectRatio(
-              aspectRatio: ar,
-              child: playerCard,
+          flex: _relatedExpanded ? 3 : 7,
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onVerticalDragEnd: (details) {
+              final velocity = details.primaryVelocity ?? 0;
+              if (velocity < -120 && !_relatedExpanded) {
+                setState(() => _relatedExpanded = true);
+              } else if (velocity > 120 && _relatedExpanded) {
+                setState(() => _relatedExpanded = false);
+              }
+            },
+            child: Center(
+              child: AspectRatio(
+                aspectRatio: ar,
+                child: playerCard,
+              ),
             ),
           ),
         ),
         const SizedBox(height: 8),
-        Expanded(flex: 5, child: secondaryCard),
+        Expanded(
+          flex: _relatedExpanded ? 7 : 3,
+          child: secondaryCard,
+        ),
       ],
     );
   }
