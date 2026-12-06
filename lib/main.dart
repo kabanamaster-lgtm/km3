@@ -3093,22 +3093,78 @@ class _HomeScreenState extends State<HomeScreen>
 
   Future<void> _toggleMusicVideo() async {
     if (_cur == null || !_nativeReady || _loadingPlayer) return;
+    final track = _cur!;
+    final videoId = track.youtubeVideoId;
+    if (videoId == null || videoId.isEmpty) return;
     final nextMode = !_musicVideoMode;
+    var position = _nativePositionMs.round();
+    try {
+      final state = await _newPipeChannel.invokeMapMethod<String, dynamic>('nativeState');
+      position = (state?['positionMs'] as num?)?.round() ?? position;
+    } catch (_) {}
+
     setState(() {
-      _musicVideoMode = nextMode;
+      _loadingPlayer = true;
       _musicVideoFullscreen = false;
-      _playerControlsVisible = nextMode ? false : _playerControlsVisible;
     });
+    var switched = false;
     if (nextMode) {
-      _playerControlsHideTimer?.cancel();
-      if (MediaQuery.of(context).size.width > 700) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && _musicVideoMode) _videoFocusNode.requestFocus();
+      // Switch to the actual muxed video stream, preserving the current time.
+      try {
+        final url = await _resolveStreamUrl(
+          track, forceRefresh: true, maxQuality: yt.VideoQuality.high720,
+        ).timeout(const Duration(seconds: 20));
+        if (url != null && url.startsWith('http') && mounted) {
+          await _newPipeChannel.invokeMethod('playNative', {
+            'videoUrl': url,
+            'audioUrl': '',
+            'videoMimeType': '',
+            'headers': const {
+              'Referer': 'https://www.youtube.com/',
+              'Origin': 'https://www.youtube.com',
+            },
+            'title': track.title,
+            'artist': track.artist,
+            'startPositionMs': position,
+            'playWhenReady': true,
+            'startMediaService': true,
+          }).timeout(const Duration(seconds: 12));
+          switched = await _waitForNativeReady(_playSeq);
+        }
+      } catch (_) {}
+      if (switched && mounted) {
+        setState(() {
+          _musicVideoMode = true;
+          _loadingPlayer = false;
+          _playerControlsVisible = false;
         });
       }
     } else {
-      _playerControlsHideTimer?.cancel();
-      _playerControlsHideTimer = null;
+      // Switch to a true audio-only stream, also preserving the playhead.
+      switched = await _startAudioOnly(videoId, _playSeq,
+        startPositionMs: position);
+      if (switched && mounted) {
+        setState(() {
+          _musicVideoMode = false;
+          _loadingPlayer = false;
+          _playerControlsVisible = true;
+        });
+      }
+    }
+
+    if (!switched && mounted) {
+      setState(() => _loadingPlayer = false);
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Não foi possível mudar o tipo de reprodução. Mantive a transmissão atual.'),
+        duration: Duration(seconds: 3),
+      ));
+    }
+    _playerControlsHideTimer?.cancel();
+    _playerControlsHideTimer = null;
+    if (switched && nextMode && MediaQuery.of(context).size.width > 700) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _musicVideoMode) _videoFocusNode.requestFocus();
+      });
     }
   }
 
