@@ -6611,6 +6611,7 @@ class _KMTvScreenState extends State<KMTvScreen> {
   final Map<String, String> _epgChannelAliases = {};
   final _search = TextEditingController();
   final _tvPlayFocus = FocusNode(debugLabel: 'KM TV reproduzir ou pausar');
+  final _tvPreviewFocus = FocusNode(debugLabel: 'KM TV abrir vídeo em ecrã completo');
   VideoPlayerController? _player;
   int _selected = -1;
   bool _loading = true, _starting = false, _fullScreen = false, _controls = true;
@@ -6749,9 +6750,42 @@ Future<void> activateForTab() async {
     );
   }
   @override
-  void initState() { super.initState(); _loadChannels(); _epgRefreshTimer = Timer.periodic(const Duration(minutes: 30), (_) { if (mounted) _loadChannels(); }); }
+  void initState() {
+    super.initState();
+    // O OK do comando é tratado diretamente no foco do vídeo integrado.
+    // Não dependemos apenas da ativação por toque do InkWell, que varia
+    // entre comandos/Android TV e pode não disparar a rota fullscreen.
+    _tvPreviewFocus.onKeyEvent = (_, event) {
+      if (event is KeyDownEvent && _player?.value.isInitialized == true) {
+        final key = event.logicalKey;
+        final confirm = key == LogicalKeyboardKey.select ||
+            key == LogicalKeyboardKey.enter ||
+            key == LogicalKeyboardKey.numpadEnter ||
+            key == LogicalKeyboardKey.gameButtonA ||
+            key == LogicalKeyboardKey.space;
+        if (confirm) {
+          unawaited(_openChannelFullscreen());
+          return KeyEventResult.handled;
+        }
+      }
+      return KeyEventResult.ignored;
+    };
+    _loadChannels();
+    _epgRefreshTimer = Timer.periodic(const Duration(minutes: 30), (_) {
+      if (mounted) _loadChannels();
+    });
+  }
   @override
-  void dispose() { _hideTimer?.cancel(); _epgRefreshTimer?.cancel(); _player?.dispose(); _client.close(); _search.dispose(); _tvPlayFocus.dispose(); super.dispose(); }
+  void dispose() {
+    _hideTimer?.cancel();
+    _epgRefreshTimer?.cancel();
+    _player?.dispose();
+    _client.close();
+    _search.dispose();
+    _tvPlayFocus.dispose();
+    _tvPreviewFocus.dispose();
+    super.dispose();
+  }
   String _decode(String s) => s.replaceAll('&amp;', '&').replaceAll('&quot;', '"').replaceAll('&apos;', "'").trim();
 
   // Só canais nacionais portugueses; exclui rádios, áudio e canais estrangeiros.
@@ -7154,7 +7188,10 @@ Future<void> activateForTab() async {
       _playerRouteOpen = false;
       if (mounted && _fullScreen) setState(() { _fullScreen = false; _starting = false; _controls = true; });
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-      SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp, DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+      // A Android TV mantém a orientação nativa; não pedir rotação ao sair.
+      if (!widget.isTvDevice) {
+        SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp, DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+      }
     });
   }
 
@@ -7228,8 +7265,15 @@ Future<void> activateForTab() async {
     if (_playerRouteOpen && Navigator.of(context, rootNavigator: true).canPop()) {
       Navigator.of(context, rootNavigator: true).pop();
     }
-    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-    await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp, DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+    try {
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    } catch (_) {}
+    // A orientação da Android TV não deve ser alterada ao fechar o fullscreen.
+    if (!widget.isTvDevice) {
+      try {
+        await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp, DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+      } catch (_) {}
+    }
   }
   Future<void> _closeMiniPlayer() async {
     _hideTimer?.cancel();
@@ -7499,17 +7543,28 @@ Future<void> activateForTab() async {
   }
 
   Future<void> _openChannelFullscreen() async {
-    // No telemóvel a TV permanece integrada na página; só a Android TV usa
-    // a rota de visualização dedicada.
+    // O ecrã completo dedicado é exclusivo da Android TV. No telemóvel,
+    // o vídeo continua integrado no layout habitual.
     if (!widget.isTvDevice) return;
-    if (!mounted || _fullScreen || _selected < 0 || _selected >= _channels.length) return;
-    setState(() { _fullScreen = true; _controls = widget.isTvDevice; });
-    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-    await SystemChrome.setPreferredOrientations([
-      DeviceOrientation.landscapeLeft,
-      DeviceOrientation.landscapeRight,
-    ]);
-    _openFullscreenRoute(widget.isTvDevice);
+    if (!mounted || _fullScreen || _playerRouteOpen ||
+        _selected < 0 || _selected >= _channels.length ||
+        _player?.value.isInitialized != true) return;
+
+    setState(() {
+      _fullScreen = true;
+      _controls = true;
+    });
+
+    // Android TV já trabalha em landscape. Uma chamada de orientação pode
+    // falhar ou atrasar em alguns firmwares de TV; nunca pode impedir a rota.
+    try {
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    } catch (_) {}
+
+    if (!mounted || !_fullScreen) return;
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted || !_fullScreen) return;
+    _openFullscreenRoute(true);
   }
 
   Widget _miniChannelPlayer(bool tv) {
@@ -7521,6 +7576,7 @@ Future<void> activateForTab() async {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           InkWell(
+            focusNode: tv ? _tvPreviewFocus : null,
             autofocus: tv,
             onTap: () async {
               if (!ready) return;
