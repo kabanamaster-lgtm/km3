@@ -5455,7 +5455,7 @@ class _HomeScreenState extends State<HomeScreen>
     final col = _activeCollection;
 
     return Padding(
-      padding: EdgeInsets.fromLTRB(tv ? 22 : 14, 8, tv ? 22 : 14, 14),
+      padding: EdgeInsets.fromLTRB(tv ? 22 : 14, tv ? 8 : 2, tv ? 22 : 14, tv ? 14 : 8),
       child: Column(
         children: [
           Row(
@@ -5489,7 +5489,7 @@ class _HomeScreenState extends State<HomeScreen>
 
             ],
           ),
-          const SizedBox(height: 10),
+          SizedBox(height: tv ? 10 : 4),
           Expanded(
             child: FocusTraversalGroup(
               policy: ReadingOrderTraversalPolicy(),
@@ -5678,22 +5678,25 @@ class _HomeScreenState extends State<HomeScreen>
     return WillPopScope(
       onWillPop: _handleSystemBack,
       child: Scaffold(
-      bottomNavigationBar: (tv || (_cur != null && !_minimized))
+      bottomNavigationBar: tv
           ? null
           : SafeArea(
               top: false,
               child: Container(
                 height: 54,
-                decoration: const BoxDecoration(
+                decoration: BoxDecoration(
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
                     colors: [
-                      Color(0x00101010),
-                      Color(0xD9000000),
-                      Color(0xFF000000),
+                      pal[0].withOpacity(0.20),
+                      pal[1].withOpacity(0.42),
+                      const Color(0xF5000000),
                     ],
-                    stops: [0.0, 0.38, 1.0],
+                    stops: const [0.0, 0.42, 1.0],
+                  ),
+                  border: Border(
+                    top: BorderSide(color: pal[0].withOpacity(0.16), width: 0.6),
                   ),
                 ),
                 child: Row(
@@ -6119,9 +6122,16 @@ class _KMTvScreenState extends State<KMTvScreen> {
     int _preferredChannelIndex() {
     String normalise(String value) =>
         value.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+    // CNN Portugal é o canal de entrada ao abrir a aba TV.
+    // Se a playlist não disponibilizar CNN, recuar para o canal TVI principal.
+    final cnn = _channels.indexWhere((channel) {
+      final name = normalise(channel.name);
+      return name == 'cnnportugal' || name == 'cnn';
+    });
+    if (cnn >= 0) return cnn;
     final tvi = _channels.indexWhere((channel) {
       final name = normalise(channel.name);
-      return name == 'tvi' || name.startsWith('tvi');
+      return name == 'tvi' || name == 'tvihd';
     });
     return tvi >= 0 ? tvi : 0;
   }
@@ -6138,7 +6148,11 @@ Future<void> activateForTab() async {
       }
       if (!mounted || _channels.isEmpty) return;
     }
-    if (_player != null && _selected >= 0 && _selected < _channels.length) {
+    final preferred = _preferredChannelIndex();
+    if (_player != null &&
+        _selected == preferred &&
+        _selected >= 0 &&
+        _selected < _channels.length) {
       final controller = _player!;
       if (controller.value.isInitialized) {
         if (!controller.value.isPlaying) await controller.play();
@@ -6148,7 +6162,7 @@ Future<void> activateForTab() async {
         return;
       }
     }
-    final preferred = _preferredChannelIndex();
+    // Ao voltar a entrar na aba, selecionar sempre o canal de entrada (CNN).
     await _playChannel(preferred, fullscreen: false);
   }
   Widget buildSharedMiniPlayer(bool tv) {
@@ -6202,8 +6216,13 @@ Future<void> activateForTab() async {
   // Só canais nacionais portugueses; exclui rádios, áudio e canais estrangeiros.
   bool _isPortugueseTvChannel(String name, String group, String url, String tvgId) {
     final n = name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
-    // Apenas canais da família TVI.
-    return n.startsWith('tvi') || n.startsWith('vmaistvi') || n.startsWith('vtvi');
+    // Grupo TVI + CNN Portugal.
+    return n.startsWith('tvi') ||
+        n.startsWith('vmaistvi') ||
+        n.startsWith('vtvi') ||
+        n == 'cnn' ||
+        n == 'cnnportugal' ||
+        n.startsWith('cnnportugalhd');
   }
 
 
@@ -6276,14 +6295,14 @@ Future<void> activateForTab() async {
           name = null; id = null; logo = null; group = null;
         }
       }
-      // Prioridade editorial: primeiro o grupo TVI, depois RTP.
-      // CNN Portugal só entra se a própria fonte M3U fornecer
-      // uma transmissão que passe a validação técnica abaixo.
+      // Prioridade editorial: TVI primeiro, CNN logo a seguir.
+      // A CNN só é apresentada se existir na M3U e passar a validação técnica.
       int priority(_KMTvChannel channel) {
         final n = channel.name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
         if (n == 'tvi' || n == 'tvihd') return 0;
         if (n.startsWith('tvi') || n.startsWith('vmaistvi') || n.startsWith('vtvi')) return 1;
-        return 2;
+        if (n == 'cnn' || n == 'cnnportugal' || n.startsWith('cnnportugalhd')) return 2;
+        return 3;
       }
 
       channels.sort((a, b) {
