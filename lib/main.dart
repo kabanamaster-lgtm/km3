@@ -5661,7 +5661,7 @@ class _HomeScreenState extends State<HomeScreen>
           if (horizontal) ...[
             const SizedBox(height: 7),
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              mainAxisAlignment: MainAxisAlignment.end,
               children: [
                 _CardBtn(radius: 10, active: _musicVideoMode, onTap: _toggleMusicVideo,
                   child: Padding(padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
@@ -5670,6 +5670,7 @@ class _HomeScreenState extends State<HomeScreen>
                       const SizedBox(width: 4),
                       Text(_musicVideoMode ? 'Áudio' : 'Vídeo', style: const TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.w700)),
                     ]))),
+                const SizedBox(width: 5),
                 _CardBtn(radius: 10, active: _nextLyricsEnabled, onTap: _toggleLyrics,
                   child: const Padding(padding: EdgeInsets.symmetric(horizontal: 7, vertical: 5),
                     child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -5677,6 +5678,7 @@ class _HomeScreenState extends State<HomeScreen>
                       SizedBox(width: 4),
                       Text('Letra', style: TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.w700)),
                     ]))),
+                const SizedBox(width: 5),
                 _CardBtn(radius: 10, active: _queueShuffled, onTap: _shuffleRelatedTracks,
                   child: const Padding(padding: EdgeInsets.symmetric(horizontal: 7, vertical: 5),
                     child: Row(mainAxisSize: MainAxisSize.min, children: [
