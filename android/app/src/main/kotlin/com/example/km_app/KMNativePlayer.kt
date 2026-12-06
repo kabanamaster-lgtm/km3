@@ -134,6 +134,9 @@ internal object KMNativePlayer {
 
     @Synchronized fun pause() { exoPlayer?.pause() }
     @Synchronized fun resume() { exoPlayer?.play() }
+    @Synchronized fun setVolume(volume: Float) {
+        exoPlayer?.volume = volume.coerceIn(0f, 1f)
+    }
     @Synchronized fun seek(ms: Long) { exoPlayer?.seekTo(ms.coerceAtLeast(0L)) }
     @Synchronized fun stop() { exoPlayer?.stop(); exoPlayer?.clearMediaItems(); lastError = null }
 }
