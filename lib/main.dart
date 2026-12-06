@@ -3561,6 +3561,7 @@ class _HomeScreenState extends State<HomeScreen>
           _musicVideoMode = false;
           _loadingPlayer = false;
           _playerControlsVisible = false;
+          if (_isTvDevice) _nextVideoMode = false;
         });
         _playerControlsHideTimer?.cancel();
         // Falhas de vídeo ao alternar de modo são silenciosas; o áudio
