@@ -3186,6 +3186,7 @@ class _HomeScreenState extends State<HomeScreen>
         await _newPipeChannel.invokeMethod('playAudioNative', {
           'audioUrl': audio['audioUrl'],
           'audioMimeType': audio['audioMimeType'] ?? '',
+          'headers': audio['headers'] ?? {},
           'title': track.title,
           'artist': track.artist,
           'startPositionMs': resumeAt,
@@ -4131,7 +4132,7 @@ class _HomeScreenState extends State<HomeScreen>
                               height: 46,
                               fit: BoxFit.cover,
                               errorWidget: (_, __, ___) => Container(
-                                  width: 46, height: 46, color: Colors.white12)),
+                                  width: 54, height: 54, color: Colors.white12)),
                         ),
                         const SizedBox(width: 12),
                         Expanded(
@@ -5072,12 +5073,12 @@ class _HomeScreenState extends State<HomeScreen>
                               ClipRRect(
                                 borderRadius: BorderRadius.circular(7),
                                 child: CachedNetworkImage(imageUrl: t.coverUrl,
-                                  width: 34,
-                                  height: 34,
+                                  width: 46,
+                                  height: 46,
                                   fit: BoxFit.cover,
                                   errorWidget: (_, __, ___) => const SizedBox(
-                                    width: 34,
-                                    height: 34,
+                                    width: 46,
+                                    height: 46,
                                     child: Icon(Icons.music_note_rounded,
                                         color: Colors.white70, size: 18),
                                   ),
@@ -5093,12 +5094,12 @@ class _HomeScreenState extends State<HomeScreen>
                                         overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(
                                           color: Colors.white,
-                                          fontSize: 11.5,
-                                          fontWeight: FontWeight.w700)),
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w800)),
                                     Text(t.artist, maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(
-                                          color: Colors.white60, fontSize: 10)),
+                                          color: Colors.white70, fontSize: 11)),
                                   ],
                                 ),
                               ),
@@ -5110,11 +5111,11 @@ class _HomeScreenState extends State<HomeScreen>
                                 onPressed: _qIdx > 0
                                     ? () => _playAt(_queue, _qIdx - 1) : null,
                                 icon: const Icon(Icons.skip_previous_rounded,
-                                    color: Colors.white, size: 27),
+                                    color: Colors.white, size: 32),
                               ),
                               IconButton(
                                 focusNode: _playerControlsFocusNode,
-                                constraints: const BoxConstraints.tightFor(width: 52, height: 48),
+                                constraints: const BoxConstraints.tightFor(width: 62, height: 58),
                                 padding: EdgeInsets.zero,
                                 visualDensity: VisualDensity.standard,
                                 tooltip: playing ? 'Pausa' : 'Reproduzir',
@@ -5124,7 +5125,7 @@ class _HomeScreenState extends State<HomeScreen>
                                 },
                                 icon: Icon(
                                   playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                                  color: kBlueSoft, size: 32),
+                                  color: kBlueSoft, size: 39),
                               ),
                               IconButton(
                                 constraints: const BoxConstraints.tightFor(width: 46, height: 46),
@@ -5140,7 +5141,7 @@ class _HomeScreenState extends State<HomeScreen>
                           ),
                           SliderTheme(
                             data: SliderTheme.of(context).copyWith(
-                              trackHeight: 2.5,
+                              trackHeight: 3.5,
                               thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5),
                               overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
                               activeTrackColor: kBluePrimary,
@@ -5349,25 +5350,21 @@ class _HomeScreenState extends State<HomeScreen>
     final secondaryCard = relatedCard;
 
     if (horizontal) {
+      final playerFlex = _musicVideoMode
+          ? (ar >= 1.55 ? 10 : (ar >= 1.0 ? 8 : 7))
+          : 8;
+      final playerPane = Expanded(
+        flex: playerFlex,
+        child: Center(child: AspectRatio(aspectRatio: ar, child: playerCard)),
+      );
+      final relatedPane = Expanded(flex: 5, child: secondaryCard);
+      // Put related tracks on the left in video mode so the video has the
+      // more natural right-side focus; audio mode keeps artwork on the left.
       return Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Em áudio/letras, a própria caixa do leitor passa a ser 1:1.
-          // Assim a capa não fica centrada dentro de uma área 16:9 com barras.
-          Expanded(
-            flex: _musicVideoMode
-                ? (ar >= 1.55 ? 10 : (ar >= 1.0 ? 8 : 7))
-                : 8,
-            child: Center(
-              child: AspectRatio(
-                aspectRatio: ar,
-                child: playerCard,
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(flex: 5, child: secondaryCard),
-        ],
+        children: _musicVideoMode
+            ? [relatedPane, const SizedBox(width: 8), playerPane]
+            : [playerPane, const SizedBox(width: 8), relatedPane],
       );
     }
 
