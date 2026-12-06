@@ -487,7 +487,10 @@ class _CardBtnState extends State<_CardBtn> {
       },
       canRequestFocus: true,
       skipTraversal: false,
-      onKeyEvent: (_, ev) {
+      onKeyEvent: (node, ev) {
+        // Nested controls (for example play/pause inside a mini-player card)
+        // must receive OK themselves; the card activates only when it owns focus.
+        if (!node.hasPrimaryFocus) return KeyEventResult.ignored;
         // Android TV remotes report OK differently across manufacturers.
         if (ev is KeyDownEvent &&
             (ev.logicalKey == LogicalKeyboardKey.select ||
@@ -1912,6 +1915,8 @@ class _HomeScreenState extends State<HomeScreen>
 
   void _scheduleMiniPlayerControlsHide() {
     _miniPlayerControlsHideTimer?.cancel();
+    // Keep remote-operated mini-player controls visible on Android TV.
+    if (_isTvDevice) return;
     _miniPlayerControlsHideTimer = Timer(const Duration(seconds: 5), () {
       if (!mounted || !_minimized || !_miniPlayerControlsVisible) return;
       setState(() => _miniPlayerControlsVisible = false);
@@ -3679,7 +3684,7 @@ class _HomeScreenState extends State<HomeScreen>
                          key == LogicalKeyboardKey.gameButtonA ||
                          key == LogicalKeyboardKey.space) &&
                         FocusManager.instance.primaryFocus == null) {
-                      _playerControlsFocusNode.requestFocus();
+                      _fullscreenPlayerControlsFocusNode.requestFocus();
                       return KeyEventResult.handled;
                     }
                     return KeyEventResult.ignored;
@@ -7239,6 +7244,15 @@ Future<void> activateForTab() async {
           autofocus: tv && i == 0,
           canRequestFocus: true,
           skipTraversal: false,
+          onFocusChange: (focused) {
+            if (focused) {
+              Scrollable.ensureVisible(
+                context,
+                duration: const Duration(milliseconds: 140),
+                alignment: 0.35,
+              );
+            }
+          },
           child: Builder(builder: (context) {
             final focused = Focus.of(context).hasFocus;
             return InkWell(
@@ -7445,6 +7459,15 @@ Future<void> activateForTab() async {
           autofocus: tv && i == 0,
           canRequestFocus: true,
           skipTraversal: false,
+          onFocusChange: (focused) {
+            if (focused) {
+              Scrollable.ensureVisible(
+                context,
+                duration: const Duration(milliseconds: 140),
+                alignment: 0.35,
+              );
+            }
+          },
           child: Builder(builder: (focusContext) {
             final focused = Focus.of(focusContext).hasFocus;
             return InkWell(
