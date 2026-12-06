@@ -3624,16 +3624,68 @@ class _HomeScreenState extends State<HomeScreen>
             },
             child: Scaffold(
               backgroundColor: Colors.black,
-              body: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: _revealPlayerControls,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    const AndroidView(viewType: 'km.exoplayer/player'),
-                    if (tv)
-                      _musicVideoControlsOverlay(routeContext, fullscreen: true),
-                  ],
+              body: FocusTraversalGroup(
+                policy: ReadingOrderTraversalPolicy(),
+                child: Focus(
+                  canRequestFocus: false,
+                  onKeyEvent: (_, event) {
+                    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+                    final key = event.logicalKey;
+                    if (key == LogicalKeyboardKey.escape ||
+                        key == LogicalKeyboardKey.goBack ||
+                        key == LogicalKeyboardKey.browserBack) {
+                      Navigator.of(routeContext).maybePop();
+                      return KeyEventResult.handled;
+                    }
+                    if (tv &&
+                        (key == LogicalKeyboardKey.arrowUp ||
+                         key == LogicalKeyboardKey.arrowDown ||
+                         key == LogicalKeyboardKey.arrowLeft ||
+                         key == LogicalKeyboardKey.arrowRight)) {
+                      final direction = key == LogicalKeyboardKey.arrowUp
+                          ? TraversalDirection.up
+                          : key == LogicalKeyboardKey.arrowDown
+                              ? TraversalDirection.down
+                              : key == LogicalKeyboardKey.arrowLeft
+                                  ? TraversalDirection.left
+                                  : TraversalDirection.right;
+                      final moved = FocusManager.instance.primaryFocus
+                              ?.focusInDirection(direction) ??
+                          false;
+                      if (!moved) {
+                        if (direction == TraversalDirection.right ||
+                            direction == TraversalDirection.down) {
+                          FocusScope.of(routeContext).nextFocus();
+                        } else {
+                          FocusScope.of(routeContext).previousFocus();
+                        }
+                      }
+                      return KeyEventResult.handled;
+                    }
+                    if (tv &&
+                        (key == LogicalKeyboardKey.select ||
+                         key == LogicalKeyboardKey.enter ||
+                         key == LogicalKeyboardKey.numpadEnter ||
+                         key == LogicalKeyboardKey.gameButtonA ||
+                         key == LogicalKeyboardKey.space) &&
+                        FocusManager.instance.primaryFocus == null) {
+                      _playerControlsFocusNode.requestFocus();
+                      return KeyEventResult.handled;
+                    }
+                    return KeyEventResult.ignored;
+                  },
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: _revealPlayerControls,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        const AndroidView(viewType: 'km.exoplayer/player'),
+                        if (tv)
+                          _musicVideoControlsOverlay(routeContext, fullscreen: true),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -5157,11 +5209,9 @@ class _HomeScreenState extends State<HomeScreen>
                   _revealPlayerControls(focusPlay: true);
                   return KeyEventResult.handled;
                 }
+                // Do not trap directional navigation on the video surface.
+                // Arrow keys bubble to the screen-level geometric focus handler.
                 _schedulePlayerControlsHide();
-                if (!_playerControlsFocusNode.hasFocus) {
-                  _playerControlsFocusNode.requestFocus();
-                  return KeyEventResult.handled;
-                }
               } else if (_playerControlsVisible) {
                 _schedulePlayerControlsHide();
               }
@@ -7380,11 +7430,25 @@ Future<void> activateForTab() async {
         final progress = current == null ? 0.0 :
           ((now.toUtc().difference(current.start).inSeconds /
             current.stop.difference(current.start).inSeconds).clamp(0.0, 1.0));
-        return InkWell(
+        return Focus(
+          canRequestFocus: true,
+          skipTraversal: false,
+          child: Builder(builder: (focusContext) {
+            final focused = Focus.of(focusContext).hasFocus;
+            return InkWell(
           onTap: () => _playChannel(_channels.indexOf(channel)),
           borderRadius: BorderRadius.circular(15),
-          child: Padding(
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 140),
             padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
+            decoration: BoxDecoration(
+              color: focused ? Colors.white.withOpacity(0.08) : Colors.transparent,
+              borderRadius: BorderRadius.circular(15),
+              border: Border.all(
+                color: focused ? kBlueSoft : Colors.white.withOpacity(0.06),
+                width: focused ? 1.8 : 1,
+              ),
+            ),
             child: Row(children: [
               SizedBox(width: tv ? 112 : 76, height: 48,
                 child: channel.logo.isNotEmpty
@@ -7421,6 +7485,8 @@ Future<void> activateForTab() async {
               const Icon(Icons.play_circle_outline_rounded, color: Colors.white70, size: 25),
             ]),
           ),
+        );
+          }),
         );
       },
     );
