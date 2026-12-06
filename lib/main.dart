@@ -3098,40 +3098,29 @@ class _HomeScreenState extends State<HomeScreen>
         _nativePositionMs.round();
     var wasPlaying = (currentState?['playing'] as bool?) ?? _nativePlaying;
 
-    Future<void> refreshAudioPlaybackState() async {
+    Future<void> refreshAudioState() async {
       try {
-        final latest = await _newPipeChannel.invokeMapMethod<String, dynamic>('nativeState');
-        final position = (latest?['positionMs'] as num?)?.toInt();
-        if (position != null) resumeAt = position;
-        final playing = latest?['playing'];
+        final state = await _newPipeChannel.invokeMapMethod<String, dynamic>('nativeState');
+        final p = (state?['positionMs'] as num?)?.toInt();
+        if (p != null) resumeAt = p;
+        final playing = state?['playing'];
         if (playing is bool) wasPlaying = playing;
-      } catch (_) {}
-    }
-
-    Future<void> refreshPositionOnly() async {
-      try {
-        final latest = await _newPipeChannel.invokeMapMethod<String, dynamic>('nativeState');
-        final position = (latest?['positionMs'] as num?)?.toInt();
-        if (position != null && position > 0) resumeAt = position;
       } catch (_) {}
     }
 
     if (_musicVideoMode) {
       final audio = _currentAudioStream;
       if (audio == null) return;
+      setState(() => _loadingPlayer = true);
       try {
-        setState(() => _loadingPlayer = true);
         await _newPipeChannel.invokeMethod('playAudioNative', {
           'audioUrl': audio['audioUrl'],
           'audioMimeType': audio['audioMimeType'] ?? '',
           'startPositionMs': resumeAt,
           'playWhenReady': wasPlaying,
-        }).timeout(const Duration(seconds: 8));
+        }).timeout(const Duration(seconds: 10));
         if (!mounted || seq != _playSeq) return;
-        setState(() {
-          _musicVideoMode = false;
-          _loadingPlayer = false;
-        });
+        setState(() { _musicVideoMode = false; _loadingPlayer = false; });
         await _waitForNativeReady(seq);
       } catch (_) {
         if (mounted && seq == _playSeq) setState(() => _loadingPlayer = false);
@@ -3140,54 +3129,50 @@ class _HomeScreenState extends State<HomeScreen>
     }
 
     setState(() => _loadingPlayer = true);
-    var nativePlaybackReplaced = false;
-
+    var videoReplacedAudio = false;
     Future<void> restoreAudio() async {
-      if (!nativePlaybackReplaced) return;
-      await refreshPositionOnly();
+      if (!videoReplacedAudio) return;
+      await refreshAudioState();
       final audio = _currentAudioStream;
-      if (audio == null) return;
-      try {
-        await _newPipeChannel.invokeMethod('playAudioNative', {
-          'audioUrl': audio['audioUrl'],
-          'audioMimeType': audio['audioMimeType'] ?? '',
-          'startPositionMs': resumeAt,
-          'playWhenReady': wasPlaying,
-        }).timeout(const Duration(seconds: 8));
-        await _waitForNativeReady(seq);
-      } catch (_) {}
-      nativePlaybackReplaced = false;
+      if (audio != null) {
+        try {
+          await _newPipeChannel.invokeMethod('playAudioNative', {
+            'audioUrl': audio['audioUrl'],
+            'audioMimeType': audio['audioMimeType'] ?? '',
+            'startPositionMs': resumeAt,
+            'playWhenReady': wasPlaying,
+          }).timeout(const Duration(seconds: 10));
+          await _waitForNativeReady(seq);
+        } catch (_) {}
+      }
+      videoReplacedAudio = false;
     }
 
-    Future<bool> startVideo(Map<String, dynamic> streams) async {
-      if (!mounted || seq != _playSeq) return false;
-      final videoWidth = (streams['width'] as num?)?.toDouble() ?? 0;
-      final videoHeight = (streams['height'] as num?)?.toDouble() ?? 0;
-      final detectedAspect = videoWidth > 0 && videoHeight > 0
-          ? (videoWidth / videoHeight).clamp(0.45, 3.2).toDouble()
-          : 16 / 9;
+    Future<bool> startMuxedVideo(String videoUrl, {String mimeType = ''}) async {
+      if (!videoUrl.startsWith('http') || !mounted || seq != _playSeq) return false;
+      await refreshAudioState();
       try {
+        // Preferir uma stream única com áudio e vídeo, evitando a junção de
+        // duas streams adaptativas que pode falhar no ExoPlayer.
         await _newPipeChannel.invokeMethod('playNative', {
-          'videoUrl': streams['videoUrl'],
-          'audioUrl': (streams['audioUrl'] ?? '').toString(),
-          'videoMimeType': (streams['videoMimeType'] ?? '').toString(),
-          'audioMimeType': (streams['audioMimeType'] ?? '').toString(),
+          'videoUrl': videoUrl,
+          'audioUrl': '',
+          'videoMimeType': mimeType,
+          'audioMimeType': '',
           'startPositionMs': resumeAt,
           'playWhenReady': wasPlaying,
-        }).timeout(const Duration(seconds: 8));
-        nativePlaybackReplaced = true;
+        }).timeout(const Duration(seconds: 12));
+        videoReplacedAudio = true;
         final ready = await _waitForNativeReady(seq);
-        if (!ready) return false;
-        if (mounted && seq == _playSeq) {
-          setState(() {
-            _musicVideoMode = true;
-            _musicVideoAspectRatio = detectedAspect;
-            _loadingPlayer = false;
-            _playerControlsVisible = false;
-          });
-          _playerControlsHideTimer?.cancel();
-        }
-        nativePlaybackReplaced = false;
+        if (!ready || !mounted || seq != _playSeq) return false;
+        setState(() {
+          _musicVideoMode = true;
+          _musicVideoAspectRatio = 16 / 9;
+          _loadingPlayer = false;
+          _playerControlsVisible = false;
+        });
+        _playerControlsHideTimer?.cancel();
+        videoReplacedAudio = false;
         return true;
       } catch (_) {
         return false;
@@ -3195,56 +3180,34 @@ class _HomeScreenState extends State<HomeScreen>
     }
 
     try {
-      final officialKey = _officialVideoKey(track);
-      final officialVideoId = _officialVideoIdCache[officialKey] ??
-          await _findOfficialArtistVideoId(track).timeout(
-            const Duration(seconds: 12), onTimeout: () => null);
+      final candidates = await _findMatchingVideoIds(track)
+          .timeout(const Duration(seconds: 18), onTimeout: () => <String>[]);
       if (!mounted || seq != _playSeq) return;
-      if (officialVideoId != null && officialVideoId.isNotEmpty) {
-        _officialVideoIdCache[officialKey] = officialVideoId;
-        // The official upload is always attempted first.
-        Map<String, dynamic>? officialStreams;
+      for (final videoId in candidates.toSet()) {
+        if (videoId.isEmpty) continue;
+        // NewPipe: muxed stream (or HLS) as used by the earlier working player.
         try {
-          officialStreams = await _newPipeChannel.invokeMapMethod<String, dynamic>(
-            'extractYouTubeStreams',
-            {'videoId': officialVideoId, 'maxHeight': 2160},
+          final extracted = await _newPipeChannel.invokeMapMethod<String, dynamic>(
+            'extractYouTubeStream',
+            {'videoId': videoId, 'maxHeight': 2160, 'preferHls': false},
           ).timeout(const Duration(seconds: 18));
+          final url = (extracted?['url'] ?? '').toString().trim();
+          final type = (extracted?['type'] ?? '').toString();
+          if (url.startsWith('http') &&
+              await startMuxedVideo(url,
+                  mimeType: type == 'hls' ? 'application/x-mpegURL' : '')) return;
         } catch (_) {}
-        final officialUrl = (officialStreams?['videoUrl'] ?? '').toString().trim();
-        if (officialUrl.startsWith('http')) {
-          await refreshAudioPlaybackState();
-        }
-        if (officialUrl.startsWith('http') &&
-            await startVideo(Map<String, dynamic>.from(officialStreams!))) {
-          return;
-        }
-        // If the official stream itself failed, resume audio before fallback search.
-        await restoreAudio();
-      }
-
-      // Fallback lookup and extraction happen while the original audio/lyrics play.
-      final fallbackId = await _findFallbackMusicVideoId(track).timeout(
-        const Duration(seconds: 12), onTimeout: () => null);
-      if (!mounted || seq != _playSeq) return;
-      if (fallbackId != null && fallbackId.isNotEmpty &&
-          fallbackId != officialVideoId) {
+        if (!mounted || seq != _playSeq) return;
+        // YouTubeExplode: free fallback, muxed/HLS with embedded audio.
         try {
-          final fallbackStreams = await _newPipeChannel.invokeMapMethod<String, dynamic>(
-            'extractYouTubeStreams',
-            {'videoId': fallbackId, 'maxHeight': 2160},
-          ).timeout(const Duration(seconds: 18));
-          final fallbackUrl = (fallbackStreams?['videoUrl'] ?? '').toString().trim();
-          if (fallbackUrl.startsWith('http')) {
-            await refreshAudioPlaybackState();
-          }
-          if (fallbackUrl.startsWith('http') &&
-              await startVideo(Map<String, dynamic>.from(fallbackStreams!))) {
-            return;
-          }
+          final url = await _resolveYoutubeExplodeStreamUrl(videoId,
+              maxQuality: yt.VideoQuality.high720)
+              .timeout(const Duration(seconds: 18));
+          if (url != null && url.startsWith('http') &&
+              await startMuxedVideo(url)) return;
         } catch (_) {}
       }
-      await restoreAudio();
-      throw StateError('Não foi encontrado um vídeo compatível para esta música.');
+      throw StateError('Não foi possível obter uma stream de vídeo compatível.');
     } catch (_) {
       await restoreAudio();
       if (mounted && seq == _playSeq) {
@@ -3255,7 +3218,7 @@ class _HomeScreenState extends State<HomeScreen>
         });
         _playerControlsHideTimer?.cancel();
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('O vídeo não está disponível. A música continua em áudio.'),
+          content: Text('O vídeo não está disponível. O áudio continua a tocar.'),
           duration: Duration(seconds: 3),
         ));
       }
@@ -4663,9 +4626,9 @@ class _HomeScreenState extends State<HomeScreen>
         gradient: LinearGradient(
           begin: Alignment.topLeft, end: Alignment.bottomRight,
           colors: [
-            Color.lerp(lyricPalette[0], Colors.black, 0.86)!.withOpacity(0.88),
-            Color.lerp(lyricPalette[1], Colors.black, 0.90)!.withOpacity(0.92),
-            Colors.black.withOpacity(0.985),
+            Color.lerp(lyricPalette[0], Colors.black, 0.78)!.withOpacity(0.68),
+            Color.lerp(lyricPalette[1], Colors.black, 0.84)!.withOpacity(0.76),
+            Colors.black.withOpacity(0.84),
           ],
         ),
       ),
@@ -4879,12 +4842,7 @@ class _HomeScreenState extends State<HomeScreen>
                 switchOutCurve: Curves.easeInCubic,
                 transitionBuilder: (child, animation) =>
                     FadeTransition(opacity: animation, child: child),
-                child: _lyricsEnabled
-                    ? Container(
-                        key: const ValueKey<String>('km-lyrics-media-hidden'),
-                        color: Colors.black,
-                      )
-                    : _nativeReady
+                child: _nativeReady
                         ? Focus(
                             key: ValueKey<String>('km-native-video-${t.youtubeVideoId ?? t.favKey}'),
                             focusNode: _videoFocusNode,
