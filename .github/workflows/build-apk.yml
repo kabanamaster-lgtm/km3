@@ -9,6 +9,10 @@ on:
       - km-audio-tv-layout-fix-20261206
       - km-tidal-innertubex-20261206
 
+concurrency:
+  group: km3-android-apk-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
@@ -24,6 +28,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+
+      - name: Set up Gradle dependency cache
+        uses: gradle/actions/setup-gradle@v4
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
