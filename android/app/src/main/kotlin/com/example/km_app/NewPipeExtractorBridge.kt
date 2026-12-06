@@ -117,7 +117,7 @@ internal object NewPipeExtractorBridge {
                     "videoUrl" to videoOnly!!.getContent(), "audioUrl" to audio!!.getContent(),
                     "videoMimeType" to (videoOnly!!.getFormat()?.getMimeType() ?: ""),
                     "audioMimeType" to (audio!!.getFormat()?.getMimeType() ?: ""),
-                    "width" to videoOnly!!.getWidth(), "height" to videoOnly.getHeight(), "mode" to "separate"
+                    "width" to videoOnly!!.getWidth(), "height" to videoOnly!!.getHeight(), "mode" to "separate"
                 ) else if (muxed != null) mapOf(
                     "videoUrl" to muxed.getContent(), "audioUrl" to "",
                     "videoMimeType" to (muxed.getFormat()?.getMimeType() ?: ""),
