@@ -3399,6 +3399,11 @@ class _HomeScreenState extends State<HomeScreen>
   Future<void> _toggleMusicVideo() async {
     final track = _cur;
     if (track == null) return;
+    // Na Android TV, a escolha Vídeo/Áudio fica como preferência para
+    // as músicas seguintes. O comportamento mobile mantém-se inalterado.
+    if (_isTvDevice) {
+      setState(() => _nextVideoMode = !_musicVideoMode);
+    }
     final seq = _playSeq;
     Map<String, dynamic>? currentState;
     try {
@@ -4147,6 +4152,11 @@ class _HomeScreenState extends State<HomeScreen>
               _loadingPlayer = false;
               _playerControlsVisible = true;
             });
+            // No modo TV, iniciar automaticamente o vídeo quando essa foi
+            // a última opção escolhida. Áudio continua a ser a base segura.
+            if (_isTvDevice && _nextVideoMode) {
+              unawaited(_toggleMusicVideo());
+            }
             _prefetchMusicVideo(track);
             if (_nextLyricsEnabled) {
               unawaited(_loadSyncedLyrics(track));
