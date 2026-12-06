@@ -2967,15 +2967,16 @@ class _HomeScreenState extends State<HomeScreen>
   Future<bool> _startAudioOnly(String videoId, int seq,
       {int startPositionMs = 0, bool playWhenReady = true}) async {
     final cached = _nativeAudioCache.remove(videoId);
+    final cachedResolver = (cached?['resolver'] ?? '').toString();
     var audioUrl = (cached?['audioUrl'] ?? '').toString().trim();
     var audioMimeType = (cached?['audioMimeType'] ?? '').toString();
     var audioHeaders = cached?['headers'] is Map
-        ? Map<String, String>.from((cached!['headers'] as Map).map((k, v) => MapEntry(k.toString(), v.toString())))
+        ? Map<String, String>.from((cached!['headers'] as Map)
+            .map((k, v) => MapEntry(k.toString(), v.toString())))
         : <String, String>{};
-    var usedCachedUrl = cached?['resolver'] == 'InnerTubeX' && audioUrl.startsWith('http');
-    var newPipeSource = false;
 
-    Future<bool> tryAudioUrl(String url, String mimeType, [Map<String, String> headers = const {}]) async {
+    Future<bool> tryAudioUrl(String url, String mimeType,
+        [Map<String, String> headers = const {}]) async {
       if (!url.startsWith('http') || !mounted || seq != _playSeq) return false;
       try {
         await _newPipeChannel.invokeMethod('playAudioNative', {
@@ -2994,107 +2995,53 @@ class _HomeScreenState extends State<HomeScreen>
       }
     }
 
-    // A pre-fetched URL may have expired. If it fails, stop that source and
-    // resolve a fresh URL for the same video before switching providers.
-    if (usedCachedUrl && await tryAudioUrl(audioUrl, audioMimeType, audioHeaders)) {
-      _currentAudioStream = {'audioUrl': audioUrl, 'audioMimeType': audioMimeType, 'headers': audioHeaders};
-      _musicVideoMode = false;
-      _startNativeStatePolling();
-      return true;
-    }
-    if (usedCachedUrl) {
-      try { await _newPipeChannel.invokeMethod('stopNative'); } catch (_) {}
-      audioUrl = '';
-      audioMimeType = '';
-    }
-
-    // InnerTubeX (the resolver used by MetroList) gets first priority.
-    // NewPipe and youtube_explode remain as fallbacks if it cannot prepare audio.
-    try {
-      final stream = await _newPipeChannel.invokeMapMethod<String, dynamic>(
-        'extractInnerTubeAudio', {'videoId': videoId},
-      ).timeout(const Duration(seconds: 18));
-      final url = (stream?['audioUrl'] ?? '').toString().trim();
-      final mime = (stream?['audioMimeType'] ?? '').toString();
-      final headers = stream?['headers'] is Map
-          ? Map<String, String>.from((stream!['headers'] as Map).map((k, v) => MapEntry(k.toString(), v.toString())))
-          : <String, String>{};
-      if (url.startsWith('http') && await tryAudioUrl(url, mime, headers)) {
-        _currentAudioStream = {'audioUrl': url, 'audioMimeType': mime, 'headers': headers,
-          'bitrate': stream?['bitrate'], 'resolver': 'InnerTubeX'};
+    // Reuse a still-valid NewPipe/youtube_explode URL, but do not put the
+    // InnerTubeX resolver ahead of the previously working extraction route.
+    if (cachedResolver != 'InnerTubeX' && audioUrl.startsWith('http')) {
+      if (await tryAudioUrl(audioUrl, audioMimeType, audioHeaders)) {
+        _currentAudioStream = {
+          'audioUrl': audioUrl, 'audioMimeType': audioMimeType,
+          'headers': audioHeaders, 'resolver': cachedResolver,
+        };
         _musicVideoMode = false;
         _startNativeStatePolling();
         return true;
       }
       try { await _newPipeChannel.invokeMethod('stopNative'); } catch (_) {}
-    } catch (_) {
-      // A failed InnerTubeX request must not block the existing fallback path.
     }
 
-    final newPipeCandidatesFuture = () async {
-      try {
-        final streams = await _newPipeChannel.invokeMapMethod<String, dynamic>(
-          'extractYouTubeAudio', {'videoId': videoId},
-        ).timeout(const Duration(seconds: 9));
-        final raw = streams?['audioCandidates'];
-        final candidates = raw is List
-            ? raw.whereType<Map>()
-                .map((item) => Map<String, dynamic>.from(item)).toList()
-            : <Map<String, dynamic>>[];
-        if (candidates.isEmpty) {
-          final url = (streams?['audioUrl'] ?? '').toString().trim();
-          if (url.startsWith('http')) {
-            candidates.add({
-              'audioUrl': url,
-              'audioMimeType': (streams?['audioMimeType'] ?? '').toString(),
-            });
-          }
+    // Restore the previously working order: NewPipe first, then
+    // youtube_explode_dart. Try several extracted formats before changing provider.
+    try {
+      final streams = await _newPipeChannel.invokeMapMethod<String, dynamic>(
+        'extractYouTubeAudio', {'videoId': videoId},
+      ).timeout(const Duration(seconds: 14));
+      final raw = streams?['audioCandidates'];
+      final candidates = raw is List
+          ? raw.whereType<Map>()
+              .map((item) => Map<String, dynamic>.from(item)).toList()
+          : <Map<String, dynamic>>[];
+      if (candidates.isEmpty) {
+        final url = (streams?['audioUrl'] ?? '').toString().trim();
+        if (url.startsWith('http')) {
+          candidates.add({
+            'audioUrl': url,
+            'audioMimeType': (streams?['audioMimeType'] ?? '').toString(),
+          });
         }
-        return candidates;
-      } catch (_) {
-        return <Map<String, dynamic>>[];
       }
-    }();
-
-    final youtubeExplodeCandidatesFuture = () async {
-      try {
-        final manifest = await _yt.videos.streamsClient
-            .getManifest(videoId)
-            .timeout(const Duration(seconds: 10));
-        final sorted = manifest.audioOnly.toList()
-          ..sort((a, b) => b.bitrate.bitsPerSecond.compareTo(a.bitrate.bitsPerSecond));
-        final preferred = sorted.where((stream) =>
-            stream.bitrate.bitsPerSecond >= 128000 &&
-            stream.bitrate.bitsPerSecond <= 192000).toList();
-        final selected = (preferred.isNotEmpty ? preferred : sorted).take(3);
-        return selected.map((stream) => <String, dynamic>{
-          'audioUrl': stream.url.toString(),
-          'audioMimeType': '',
-        }).toList();
-      } catch (_) {
-        return <Map<String, dynamic>>[];
-      }
-    }();
-
-    final firstProvider = await Future.any<(String, List<Map<String, dynamic>>)>([
-      newPipeCandidatesFuture.then((items) => ('newpipe', items)),
-      youtubeExplodeCandidatesFuture.then((items) => ('youtube_explode', items)),
-    ]);
-    final firstCandidates = firstProvider.$2;
-
-    Future<bool> tryCandidates(List<Map<String, dynamic>> candidates) async {
-      for (final candidate in candidates.take(3)) {
+      for (final candidate in candidates.take(5)) {
         if (!mounted || seq != _playSeq) return false;
-        final candidateUrl = (candidate['audioUrl'] ?? '').toString().trim();
-        final candidateMime = (candidate['audioMimeType'] ?? '').toString();
-        final candidateHeaders = candidate['headers'] is Map
-            ? Map<String, String>.from((candidate['headers'] as Map).map((k, v) => MapEntry(k.toString(), v.toString())))
+        final url = (candidate['audioUrl'] ?? '').toString().trim();
+        final mime = (candidate['audioMimeType'] ?? '').toString();
+        final headers = candidate['headers'] is Map
+            ? Map<String, String>.from((candidate['headers'] as Map)
+                .map((k, v) => MapEntry(k.toString(), v.toString())))
             : <String, String>{};
-        if (await tryAudioUrl(candidateUrl, candidateMime, candidateHeaders)) {
+        if (await tryAudioUrl(url, mime, headers)) {
           _currentAudioStream = {
-            'audioUrl': candidateUrl,
-            'audioMimeType': candidateMime,
-            'headers': candidateHeaders,
+            'audioUrl': url, 'audioMimeType': mime, 'headers': headers,
+            'bitrate': candidate['bitrate'], 'resolver': 'NewPipe',
           };
           _musicVideoMode = false;
           _startNativeStatePolling();
@@ -3102,16 +3049,37 @@ class _HomeScreenState extends State<HomeScreen>
         }
         try { await _newPipeChannel.invokeMethod('stopNative'); } catch (_) {}
       }
-      return false;
+    } catch (_) {
+      // Continue with the historical youtube_explode fallback.
     }
 
-    if (await tryCandidates(firstCandidates)) return true;
-    if (!mounted || seq != _playSeq) return false;
-    // Only wait for the slower provider if the first provider could not play.
-    final secondCandidates = firstProvider.$1 == 'newpipe'
-        ? await youtubeExplodeCandidatesFuture
-        : await newPipeCandidatesFuture;
-    if (await tryCandidates(secondCandidates)) return true;
+    try {
+      final manifest = await _yt.videos.streamsClient
+          .getManifest(videoId)
+          .timeout(const Duration(seconds: 14));
+      final streams = manifest.audioOnly.toList()
+        ..sort((a, b) => b.bitrate.bitsPerSecond.compareTo(
+            a.bitrate.bitsPerSecond));
+      final preferred = streams.where((stream) =>
+          stream.bitrate.bitsPerSecond >= 128000 &&
+          stream.bitrate.bitsPerSecond <= 192000).toList();
+      final candidates = (preferred.isNotEmpty ? preferred : streams).take(5);
+      for (final stream in candidates) {
+        if (!mounted || seq != _playSeq) return false;
+        final url = stream.url.toString();
+        if (await tryAudioUrl(url, '')) {
+          _currentAudioStream = {
+            'audioUrl': url, 'audioMimeType': '',
+            'resolver': 'youtube_explode',
+            'bitrate': stream.bitrate.bitsPerSecond,
+          };
+          _musicVideoMode = false;
+          _startNativeStatePolling();
+          return true;
+        }
+        try { await _newPipeChannel.invokeMethod('stopNative'); } catch (_) {}
+      }
+    } catch (_) {}
 
     return false;
   }
@@ -3236,6 +3204,7 @@ class _HomeScreenState extends State<HomeScreen>
         await _newPipeChannel.invokeMethod('playNative', {
           'videoUrl': streams['videoUrl'],
           'audioUrl': (streams['audioUrl'] ?? '').toString(),
+          'headers': streams['headers'] ?? {},
           'videoMimeType': (streams['videoMimeType'] ?? '').toString(),
           'audioMimeType': (streams['audioMimeType'] ?? '').toString(),
           'title': track.title,
@@ -3633,6 +3602,7 @@ class _HomeScreenState extends State<HomeScreen>
               await _newPipeChannel.invokeMethod('playNative', {
                 'videoUrl': videoUrl,
                 'audioUrl': audioUrl,
+                'headers': streams?['headers'] ?? {},
                 'videoMimeType': videoMime,
                 'audioMimeType': audioMime,
                 'title': track.title,
@@ -5046,7 +5016,7 @@ class _HomeScreenState extends State<HomeScreen>
                   ),
                 ),
         
-      if (_playerControlsVisible && ready)
+      if (ready && (!_musicVideoMode || _playerControlsVisible))
                 Positioned(
                   left: 8,
                   right: 8,
@@ -5232,6 +5202,28 @@ class _HomeScreenState extends State<HomeScreen>
                     child: const Tooltip(
                       message: 'Letras',
                       child: Icon(Icons.lyrics_rounded, color: kBlueSoft, size: 17),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 7),
+                _CardBtn(
+                  radius: 18,
+                  active: _musicVideoMode,
+                  onTap: _toggleMusicVideo,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: _musicVideoMode
+                          ? kBlueDeep.withOpacity(0.55)
+                          : Colors.white.withOpacity(0.045),
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    child: Tooltip(
+                      message: _musicVideoMode ? 'Voltar ao áudio' : 'Ver vídeo',
+                      child: Icon(
+                        _musicVideoMode ? Icons.album_rounded : Icons.play_circle_outline_rounded,
+                        color: kBlueSoft, size: 17,
+                      ),
                     ),
                   ),
                 ),
@@ -5435,29 +5427,6 @@ class _HomeScreenState extends State<HomeScreen>
                         fontSize: 13.5,
                         fontWeight: FontWeight.w700)),
               ),
-              if (_cur != null) ...[
-                _CardBtn(
-                  radius: 18,
-                  active: _musicVideoMode,
-                  onTap: _toggleMusicVideo,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                    decoration: BoxDecoration(
-                      color: _musicVideoMode ? kBlueDeep.withOpacity(0.55) : kCardDark,
-                      borderRadius: BorderRadius.circular(18),
-                    ),
-                    child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      Icon(_musicVideoMode ? Icons.album_rounded : Icons.play_circle_outline_rounded,
-                        color: kBlueSoft, size: 16),
-                      const SizedBox(width: 5),
-                      Text(_musicVideoMode ? 'Áudio' : 'Vídeo',
-                        style: const TextStyle(color: Colors.white, fontSize: 11,
-                          fontWeight: FontWeight.w700)),
-                    ]),
-                  ),
-                ),
-                const SizedBox(width: 8),
-              ],
               if (col != null && col.type == KMCollectionType.album) ...[
                 _heart(_isFavAlbum(col), () => _toggleFavAlbum(col), size: 18),
                 const SizedBox(width: 8),
@@ -5703,12 +5672,12 @@ class _HomeScreenState extends State<HomeScreen>
                                       sigmaX: 14, sigmaY: 14),
                                   child: Container(
                                     padding: const EdgeInsets.symmetric(
-                                        horizontal: 10, vertical: 6),
+                                        horizontal: 13, vertical: 8),
                                     decoration: BoxDecoration(
-                                      color: Colors.black.withOpacity(0.48),
+                                      color: Colors.black.withOpacity(0.27),
                                       borderRadius: BorderRadius.circular(30),
                                       border: Border.all(
-                                          color: Colors.white.withOpacity(0.08)),
+                                          color: Colors.white.withOpacity(0.13)),
                                     ),
                                     child: Row(
                                       mainAxisSize: MainAxisSize.min,
@@ -6931,94 +6900,39 @@ Future<void> activateForTab() async {
   Future<void> _playChannel(int index, {bool fullscreen = true, bool fallback = false}) async {
     if (index < 0 || index >= _channels.length) return;
     final channel = _channels[index];
-    // Stop the previous embedded site player before changing channel so its
-    // audio cannot continue behind the next stream.
-    if (_webChannelMode && _webChannelController != null) {
-      await _webVideoCommand('pause');
-      try { await _webChannelController!.loadRequest(Uri.parse('about:blank')); } catch (_) {}
-    }
     final isTvDevice = MediaQuery.of(context).size.width > 700;
     final useFullscreen = fullscreen && isTvDevice;
+
     setState(() {
       _miniPlayerCollapsed = false;
       _webChannelMode = false;
       _webChannelController = null;
-      _selected = index; _fullScreen = useFullscreen; _starting = true;
-      _controls = true; _message = null; _tvNativeReady = false;
-      _tvNativePlaying = false; _tvNativeBuffering = true;
+      _selected = index;
+      _fullScreen = useFullscreen;
+      _starting = true;
+      _controls = true;
+      _message = null;
+      _tvNativeReady = false;
+      _tvNativePlaying = false;
+      _tvNativeBuffering = true;
     });
     widget.onStateChanged?.call();
+
     if (useFullscreen) {
       _openFullscreenRoute(true);
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-      await SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+      await SystemChrome.setPreferredOrientations([
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
     } else {
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     }
+
     try {
-      final officialUrl = _officialServiceUrl(channel);
-      final isTviChannel = const {'tvi', 'vmais', 'tvificcao', 'tvireality'}
-          .contains(_normaliseTvName(channel.name));
-      if (officialUrl != null && !isTviChannel) {
-        await _tvNativeChannel.invokeMethod('stopNative').catchError((_) {});
-        final controller = await _createTvWebController(officialUrl)
-            .timeout(const Duration(seconds: 20));
-        if (!mounted || _selected != index) return;
-        _webChannelController = controller;
-        _webChannelMode = true;
-        await Future<void>.delayed(const Duration(milliseconds: 700));
-        await _webVideoCommand('open', target: controller);
-        // Official players often initialise their media element only after
-        // their scripts and consent/player shell finish loading. Retry briefly
-        // before deciding whether native stream extraction is possible.
-        Map<String, dynamic> webState = <String, dynamic>{};
-        for (var attempt = 0; attempt < 12; attempt++) {
-          if (!mounted || _selected != index) return;
-          await Future<void>.delayed(const Duration(milliseconds: 450));
-          final playResult = await _webVideoCommand('play', target: controller);
-          webState = playResult['found'] == true
-              ? await _webVideoCommand('state', target: controller)
-              : playResult;
-          final mediaSource =
-              (webState['currentSrc'] ?? webState['src'] ?? '').toString();
-          if (webState['playing'] == true || mediaSource.startsWith('http')) {
-            break;
-          }
-        }
-        if (!mounted || _selected != index) return;
-        final extractedSource = (webState['streamUrl'] ?? webState['currentSrc'] ?? webState['src'] ?? '').toString();
-        if (extractedSource.isNotEmpty &&
-            await _tryPlayExtractedWebStream(
-              extractedSource,
-              officialUrl,
-              index,
-              mimeHint: (webState['sourceType'] ?? '').toString(),
-            )) {
-          return;
-        }
-        if (!mounted || _selected != index) return;
-        // Do not leave the broadcaster's webpage visible inside KM when its
-        // media URL cannot be extracted. The app must show only streams that
-        // can be handed to the native KM player; DRM/blocked sources are
-        // reported as unavailable instead of exposing the whole site page.
-        final webWasPlaying = webState['playing'] == true;
-        try { await controller.loadRequest(Uri.parse('about:blank')); } catch (_) {}
-        if (!mounted || _selected != index) return;
-        setState(() {
-          _webChannelMode = false;
-          _webChannelController = null;
-          _tvNativeReady = false;
-          _tvNativePlaying = false;
-          _tvNativeBuffering = false;
-          _starting = false;
-          _controls = true;
-          _message = webWasPlaying
-              ? 'A emissão foi detetada, mas o site não disponibilizou um stream compatível com o leitor KM.'
-              : 'Não foi possível extrair um stream compatível do player oficial. Esta emissão pode exigir DRM ou bloquear a incorporação.';
-        });
-        widget.onStateChanged?.call();
-        return;
-      }
+      // Always use the existing M3U channel entry and its original headers.
+      // No broadcaster pages, WebViews, external links or alternative catalogues.
+      await _tvNativeChannel.invokeMethod('stopNative').catchError((_) {});
       final lower = channel.url.toLowerCase();
       final mime = lower.contains('.mpd') ? 'application/dash+xml'
           : lower.contains('.m3u8') ? 'application/x-mpegURL'
@@ -7043,21 +6957,35 @@ Future<void> activateForTab() async {
         'playWhenReady': true,
         'startMediaService': false,
       }).timeout(const Duration(seconds: 12));
+
       _startTvNativePolling();
       var ready = false;
+      String? playbackError;
       for (var attempt = 0; attempt < 70 && mounted && _selected == index; attempt++) {
-        await Future.delayed(const Duration(milliseconds: 400));
+        await Future<void>.delayed(const Duration(milliseconds: 400));
         final state = await _tvNativeChannel.invokeMapMethod<String, dynamic>('nativeState');
-        if (state?['ready'] == true) { ready = true; break; }
+        if (state?['ready'] == true) {
+          ready = true;
+          break;
+        }
         final error = (state?['error'] ?? '').toString();
-        if (error.isNotEmpty) throw StateError(error);
+        if (error.isNotEmpty) {
+          playbackError = error;
+          break;
+        }
       }
-      if (!ready) throw TimeoutException('A transmissão não ficou pronta a tempo.');
+      if (!ready) {
+        throw StateError(playbackError ?? 'A transmissão não ficou pronta a tempo.');
+      }
       if (!mounted || _selected != index) return;
       await _setTvVolume();
       setState(() {
-        _tvNativeReady = true; _tvNativePlaying = true;
-        _tvNativeBuffering = false; _starting = false; _controls = false;
+        _tvNativeReady = true;
+        _tvNativePlaying = true;
+        _tvNativeBuffering = false;
+        _starting = false;
+        _controls = false;
+        _message = null;
       });
       widget.onStateChanged?.call();
       _scheduleHide();
@@ -7065,114 +6993,14 @@ Future<void> activateForTab() async {
       if (!mounted || _selected != index) return;
       await _tvNativeChannel.invokeMethod('stopNative').catchError((_) {});
       setState(() {
-        _tvNativeReady = false; _tvNativePlaying = false;
-        _tvNativeBuffering = false; _starting = false;
+        _tvNativeReady = false;
+        _tvNativePlaying = false;
+        _tvNativeBuffering = false;
+        _starting = false;
+        _controls = true;
+        _message = 'Não foi possível reproduzir ${channel.name}: $error';
       });
-      final officialUrl = _officialServiceUrl(channel);
-      final isTviChannel = const {'tvi', 'vmais', 'tvificcao', 'tvireality'}
-          .contains(_normaliseTvName(channel.name));
-      if (isTviChannel && officialUrl != null) {
-        try {
-          final controller = await _createTvWebController(officialUrl)
-              .timeout(const Duration(seconds: 20));
-          if (!mounted || _selected != index) return;
-          _webChannelController = controller;
-          _webChannelMode = true;
-          await Future<void>.delayed(const Duration(milliseconds: 700));
-          await _webVideoCommand('open', target: controller);
-          await _webVideoCommand('play', target: controller);
-          if (!mounted || _selected != index) return;
-          setState(() {
-            _tvNativeReady = true;
-            _tvNativePlaying = true;
-            _tvNativeBuffering = false;
-            _starting = false;
-            _controls = true;
-            _message = 'A usar o Web Player oficial da TVI.';
-          });
-          widget.onStateChanged?.call();
-          return;
-        } catch (_) {
-          if (!mounted || _selected != index) return;
-        }
-      }
-      if (fallback && index + 1 < _channels.length) {
-        await _playChannel(index + 1, fullscreen: fullscreen, fallback: true);
-      } else {
-        setState(() => _message = 'Não foi possível reproduzir ${channel.name}. ${error.toString()}');
-      }
       widget.onStateChanged?.call();
-    }
-  }
-
-
-  String? _officialServiceUrl(_KMTvChannel channel) {
-    // Keep CNN Portugal on its existing M3U/TVI Player-derived stream.
-    // Do not replace this known-working entry with the CNN website page.
-    final name = _normaliseTvName(channel.name);
-    if (name == 'rtp1') return 'https://www.rtp.pt/play/direto/rtp1';
-    if (name == 'rtp2') return 'https://www.rtp.pt/play/direto/rtp2';
-    if (name == 'rtpnoticias' || name == 'rtp3') return 'https://www.rtp.pt/play/direto/rtp3';
-    if (name.startsWith('rtp')) return 'https://www.rtp.pt/play/';
-    if (name == 'sic' || name == 'sicnoticias') return 'https://sic.pt/direto/';
-    if (name == 'tvi' || name == 'vmais' || name == 'tvificcao' ||
-        name == 'tvireality' || name == 'tviinternacional') return 'https://tviplayer.iol.pt/direto';
-    if (name == 'now') return 'https://www.nowcanal.pt/';
-    // CMTV já tem HLS direto na configuração do canal; não abrir a página HTML.
-    if (name == 'traceurban') return 'https://oca-multimedia-tvemdireto.blogspot.com/p/trace-urban.html';
-    if (name.startsWith('sporttv')) return 'https://www.sporttv.pt/';
-    if (name.startsWith('dazn')) return 'https://www.dazn.com/pt-PT/home';
-    if (name.startsWith('eurosport')) return 'https://www.eurosport.pt/';
-    if (name == 'canal11') return 'https://www.canal11.pt/';
-    if (name == 'abolatv') return 'https://www.abola.pt/tv';
-    if (name == 'portocanal') return 'https://portocanal.sapo.pt/';
-    if (name == 'artv') return 'https://www.parlamento.pt/TV/';
-    return null;
-  }
-
-  Future<WebViewController> _createTvWebController(String url) async {
-    final controller = WebViewController();
-    final pageLoaded = Completer<void>();
-    await controller.setJavaScriptMode(JavaScriptMode.unrestricted);
-    await controller.setBackgroundColor(const Color(0xFF000000));
-    await controller.setNavigationDelegate(NavigationDelegate(
-      onPageFinished: (_) {
-        if (!pageLoaded.isCompleted) pageLoaded.complete();
-      },
-      onWebResourceError: (error) {
-        if (error.isForMainFrame == true && !pageLoaded.isCompleted) {
-          pageLoaded.complete();
-        }
-        if (!mounted || error.isForMainFrame != true) return;
-        setState(() => _message =
-          'O serviço web não conseguiu carregar (${error.description}). Confirma a ligação ou tenta novamente.');
-      },
-    ));
-    if (controller.platform is AndroidWebViewController) {
-      await (controller.platform as AndroidWebViewController)
-          .setMediaPlaybackRequiresUserGesture(false);
-    }
-    await controller.loadRequest(Uri.parse(url));
-    try {
-      await pageLoaded.future.timeout(const Duration(seconds: 15));
-    } catch (_) {
-      // Alguns serviços mantêm pedidos de página abertos; o WebView continua
-      // visível e a verificação do leitor é feita depois da navegação.
-    }
-    return controller;
-  }
-
-  Future<void> _openOfficialService() async {
-    if (_selected < 0 || _selected >= _channels.length) return;
-    final url = _officialServiceUrl(_channels[_selected]);
-    if (url == null) return;
-    try {
-      final opened = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
-      if (!opened && mounted) {
-        setState(() => _message = 'Não foi possível abrir a transmissão. Verifica a ligação à internet e tenta novamente.');
-      }
-    } catch (_) {
-      if (mounted) setState(() => _message = 'Não foi possível abrir o serviço oficial. Verifica a ligação à internet e tenta novamente.');
     }
   }
 
