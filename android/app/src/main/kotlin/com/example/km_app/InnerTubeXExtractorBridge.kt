@@ -44,7 +44,7 @@ internal object InnerTubeXExtractorBridge {
                             videoId = videoId,
                             hints = ContentHints(wantVideo = false).withStreamCapabilities(
                                 allowHls = true, allowSabr = false, allowBoundedRange = false,
-                                allowProgressive = true, allowWebmVideo = false
+                                allowProgressive = true
                             ),
                             audioQuality = AudioQuality.HIGH
                         ) ?: throw IllegalStateException("InnerTubeX did not return a playable audio stream.")
