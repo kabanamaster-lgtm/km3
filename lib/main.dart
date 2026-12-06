@@ -721,6 +721,9 @@ class _HomeScreenState extends State<HomeScreen>
   double _nativePositionMs = 0, _nativeDurationMs = 0;
   final Map<String, Map<String, dynamic>> _nativeStreamCache = {};
   final Map<String, Map<String, dynamic>> _nativeAudioCache = {};
+  final Map<String, Map<String, dynamic>> _musicVideoStreamCache = {};
+  final Map<String, DateTime> _musicVideoStreamCacheAt = {};
+  final Map<String, Future<Map<String, dynamic>?>> _musicVideoStreamJobs = {};
   Map<String, dynamic>? _currentAudioStream;
   bool _musicVideoMode = false;
   bool _relatedExpanded = false;
@@ -3147,6 +3150,46 @@ class _HomeScreenState extends State<HomeScreen>
     setState(() => _nextVideoMode = !_nextVideoMode);
   }
 
+  Future<Map<String, dynamic>?> _resolveMusicVideoStreams(String videoId) async {
+    if (videoId.length != 11) return null;
+    final cached = _musicVideoStreamCache[videoId];
+    final cachedAt = _musicVideoStreamCacheAt[videoId];
+    if (cached != null && cachedAt != null &&
+        DateTime.now().difference(cachedAt) < const Duration(minutes: 12)) {
+      return cached;
+    }
+    final pending = _musicVideoStreamJobs[videoId];
+    if (pending != null) return pending;
+    final job = () async {
+      try {
+        final streams = await _newPipeChannel.invokeMapMethod<String, dynamic>(
+          'extractYouTubeStreams',
+          {'videoId': videoId, 'maxHeight': 1080},
+        ).timeout(const Duration(seconds: 22));
+        final videoUrl = (streams?['videoUrl'] ?? '').toString().trim();
+        if (!videoUrl.startsWith('http')) return null;
+        final result = Map<String, dynamic>.from(streams!);
+        _musicVideoStreamCache[videoId] = result;
+        _musicVideoStreamCacheAt[videoId] = DateTime.now();
+        return result;
+      } catch (_) {
+        return null;
+      } finally {
+        _musicVideoStreamJobs.remove(videoId);
+      }
+    }();
+    _musicVideoStreamJobs[videoId] = job;
+    return job;
+  }
+
+  void _prefetchMusicVideo(KMTrack track) {
+    final id = (track.youtubeVideoId ?? '').trim();
+    if (id.length != 11) return;
+    // A stream é resolvida em segundo plano enquanto o áudio continua,
+    // para que o botão Vídeo não tenha de esperar pela extração.
+    unawaited(_resolveMusicVideoStreams(id));
+  }
+
   Future<void> _toggleMusicVideo() async {
     final track = _cur;
     if (track == null) return;
@@ -3253,10 +3296,7 @@ class _HomeScreenState extends State<HomeScreen>
         // muxed quando existe ou vídeo+áudio separados, preferindo 1080p/720p.
         // Evita pedir duas vezes StreamInfo para o mesmo vídeo.
         try {
-          final streams = await _newPipeChannel.invokeMapMethod<String, dynamic>(
-            'extractYouTubeStreams',
-            {'videoId': videoId, 'maxHeight': 1080},
-          ).timeout(const Duration(seconds: 22));
+          final streams = await _resolveMusicVideoStreams(videoId);
           final videoUrl = (streams?['videoUrl'] ?? '').toString().trim();
           final audioUrl = (streams?['audioUrl'] ?? '').toString().trim();
           if (videoUrl.startsWith('http') &&
@@ -3782,6 +3822,7 @@ class _HomeScreenState extends State<HomeScreen>
               _loadingPlayer = false;
               _playerControlsVisible = true;
             });
+            _prefetchMusicVideo(track);
             if (_nextLyricsEnabled) {
               unawaited(_loadSyncedLyrics(track));
             }
@@ -3806,6 +3847,7 @@ class _HomeScreenState extends State<HomeScreen>
             try {
               if (await _startAudioOnly(videoId, seq)) {
                 started = true;
+                _prefetchMusicVideo(track);
                 if (_nextLyricsEnabled) {
                   unawaited(_loadSyncedLyrics(track));
                 }
