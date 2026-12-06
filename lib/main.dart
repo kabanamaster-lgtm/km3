@@ -5817,6 +5817,41 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
+  KeyEventResult _handleTvRemoteNavigation(FocusNode node, KeyEvent event) {
+    if (!_isTvDevice || event is! KeyDownEvent) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    final direction = key == LogicalKeyboardKey.arrowUp
+        ? TraversalDirection.up
+        : key == LogicalKeyboardKey.arrowDown
+            ? TraversalDirection.down
+            : key == LogicalKeyboardKey.arrowLeft
+                ? TraversalDirection.left
+                : key == LogicalKeyboardKey.arrowRight
+                    ? TraversalDirection.right
+                    : null;
+    if (direction == null) return KeyEventResult.ignored;
+
+    // First use Flutter's geometric focus search so arrows follow the actual
+    // positions of controls in rows, columns, cards and split panels.
+    final moved = FocusManager.instance.primaryFocus
+            ?.focusInDirection(direction) ??
+        false;
+    if (!moved) {
+      // At the edge of a panel, continue through the screen's reading order
+      // rather than leaving the remote with nowhere to go.
+      final scope = FocusScope.of(context);
+      if (direction == TraversalDirection.right ||
+          direction == TraversalDirection.down) {
+        scope.nextFocus();
+      } else {
+        scope.previousFocus();
+      }
+    }
+    return KeyEventResult.handled;
+  }
+
   Widget _mobileNavItem(IconData icon, String label, int index) {
     final selected = _tab == index;
     return Expanded(
@@ -5867,7 +5902,10 @@ class _HomeScreenState extends State<HomeScreen>
 
     return WillPopScope(
       onWillPop: _handleSystemBack,
-      child: Scaffold(
+      child: Focus(
+        canRequestFocus: false,
+        onKeyEvent: _handleTvRemoteNavigation,
+        child: Scaffold(
       bottomNavigationBar: tv
           ? null
           : SafeArea(
@@ -6247,6 +6285,7 @@ class _HomeScreenState extends State<HomeScreen>
         ),
       ),
       ),
+      ),
     );
   }
 }
@@ -6262,7 +6301,8 @@ class _TvPill extends StatelessWidget {
   const _TvPill({required this.label, required this.icon, required this.active, required this.onTap});
   @override
   Widget build(BuildContext context) => Focus(
-    canRequestFocus: false,
+    canRequestFocus: true,
+    skipTraversal: false,
     child: Builder(builder: (context) {
       final focused = Focus.of(context).hasFocus;
       return InkWell(
@@ -6956,7 +6996,14 @@ Future<void> activateForTab() async {
   Future<bool> _onBack() async { if (_fullScreen) { await _returnToChannels(); return false; } return true; }
   void _scheduleHide() {
     _hideTimer?.cancel();
-    _hideTimer = Timer(const Duration(seconds: 5), () { if (mounted && _fullScreen && _player?.value.isPlaying == true) setState(() => _controls = false); });
+    // Android TV controls remain visible and focusable while using a remote.
+    // The five-second auto-hide is retained for touch-first fullscreen use.
+    if (widget.isTvDevice) return;
+    _hideTimer = Timer(const Duration(seconds: 5), () {
+      if (mounted && _fullScreen && _player?.value.isPlaying == true) {
+        setState(() => _controls = false);
+      }
+    });
   }
   void _revealControls({bool focusPlay = false}) {
     if (!_controls) setState(() => _controls = true);
@@ -6974,8 +7021,11 @@ Future<void> activateForTab() async {
       onWillPop: _fullScreen ? _onBack : (widget.embedded ? () async => true : _onBack),
       child: Scaffold(
         backgroundColor: Colors.transparent,
-        body: SafeArea(
-          child: (_fullScreen && !widget.embedded) ? _playerView(tv) : _channelMenu(tv),
+        body: FocusTraversalGroup(
+          policy: ReadingOrderTraversalPolicy(),
+          child: SafeArea(
+            child: (_fullScreen && !widget.embedded) ? _playerView(tv) : _channelMenu(tv),
+          ),
         ),
       ),
     );
@@ -7199,7 +7249,7 @@ Future<void> activateForTab() async {
     // a rota de visualização dedicada.
     if (!widget.isTvDevice) return;
     if (!mounted || _fullScreen || _selected < 0 || _selected >= _channels.length) return;
-    setState(() { _fullScreen = true; _controls = false; });
+    setState(() { _fullScreen = true; _controls = widget.isTvDevice; });
     await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     await SystemChrome.setPreferredOrientations([
       DeviceOrientation.landscapeLeft,
@@ -7214,7 +7264,9 @@ Future<void> activateForTab() async {
     final ready = controller?.value.isInitialized == true;
     final current = _programme(channel);
     return Focus(
-      autofocus: tv,
+      autofocus: false,
+      canRequestFocus: true,
+      skipTraversal: false,
       onKeyEvent: (_, event) {
         if (tv && event is KeyDownEvent &&
             (event.logicalKey == LogicalKeyboardKey.select ||
@@ -7374,21 +7426,68 @@ Future<void> activateForTab() async {
     final channel = _channels[_selected]; final c = _player;
     final ready = c?.value.isInitialized == true; final playing = ready && c!.value.isPlaying;
     final current = _programme(channel); final upcoming = _programme(channel, next: true);
-    return Focus(autofocus: true, onKeyEvent: (_, event) {
+    return Focus(autofocus: !tv, onKeyEvent: (_, event) {
       if (event is KeyDownEvent) {
         final key = event.logicalKey;
-        if (key == LogicalKeyboardKey.arrowRight) {
-          _changeChannel(1); return KeyEventResult.handled;
-        }
-        if (key == LogicalKeyboardKey.arrowLeft) {
-          _changeChannel(-1); return KeyEventResult.handled;
-        }
-        if (key == LogicalKeyboardKey.select || key == LogicalKeyboardKey.enter ||
-            key == LogicalKeyboardKey.numpadEnter || key == LogicalKeyboardKey.gameButtonA ||
-            key == LogicalKeyboardKey.space) {
+        final confirm = key == LogicalKeyboardKey.select ||
+            key == LogicalKeyboardKey.enter ||
+            key == LogicalKeyboardKey.numpadEnter ||
+            key == LogicalKeyboardKey.gameButtonA ||
+            key == LogicalKeyboardKey.space;
+        if (confirm && !_controls) {
+          _revealControls(focusPlay: true);
           return KeyEventResult.handled;
         }
-        if (key == LogicalKeyboardKey.escape || key == LogicalKeyboardKey.goBack || key == LogicalKeyboardKey.browserBack) { _returnToChannels(); return KeyEventResult.handled; }
+        if (confirm && _controls) {
+          // Let the focused IconButton or menu receive OK/Enter.
+          return KeyEventResult.ignored;
+        }
+        if (key == LogicalKeyboardKey.arrowRight ||
+            key == LogicalKeyboardKey.arrowLeft) {
+          if (!tv) {
+            _changeChannel(key == LogicalKeyboardKey.arrowRight ? 1 : -1);
+            return KeyEventResult.handled;
+          }
+          final direction = key == LogicalKeyboardKey.arrowRight
+              ? TraversalDirection.right
+              : TraversalDirection.left;
+          final moved = FocusManager.instance.primaryFocus
+                  ?.focusInDirection(direction) ??
+              false;
+          if (!moved) {
+            if (direction == TraversalDirection.right) {
+              FocusScope.of(context).nextFocus();
+            } else {
+              FocusScope.of(context).previousFocus();
+            }
+          }
+          return KeyEventResult.handled;
+        }
+        if (key == LogicalKeyboardKey.arrowUp ||
+            key == LogicalKeyboardKey.arrowDown) {
+          if (tv) {
+            final direction = key == LogicalKeyboardKey.arrowUp
+                ? TraversalDirection.up
+                : TraversalDirection.down;
+            final moved = FocusManager.instance.primaryFocus
+                    ?.focusInDirection(direction) ??
+                false;
+            if (!moved) {
+              if (direction == TraversalDirection.down) {
+                FocusScope.of(context).nextFocus();
+              } else {
+                FocusScope.of(context).previousFocus();
+              }
+            }
+            return KeyEventResult.handled;
+          }
+        }
+        if (key == LogicalKeyboardKey.escape ||
+            key == LogicalKeyboardKey.goBack ||
+            key == LogicalKeyboardKey.browserBack) {
+          _returnToChannels();
+          return KeyEventResult.handled;
+        }
       }
       return KeyEventResult.ignored;
     }, child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: _revealControls, child: Stack(fit: StackFit.expand, children: [
@@ -7405,7 +7504,7 @@ Future<void> activateForTab() async {
         ),
       ) else const Center(child: CircularProgressIndicator(color: kBluePrimary)),
       if (_starting) const Center(child: CircularProgressIndicator(color: kBluePrimary)),
-      if (_controls && !tv) Container(
+      if (_controls) Container(
         decoration: BoxDecoration(
           gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
             colors: [Colors.black.withOpacity(0.62), Colors.transparent, Colors.black.withOpacity(0.70)],
