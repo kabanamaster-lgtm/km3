@@ -4341,6 +4341,7 @@ class _HomeScreenState extends State<HomeScreen>
             try {
               if (await _startAudioOnly(videoId, seq)) {
                 started = true;
+                _audioIdCache[queryKey] = <String>[videoId];
                 if (_nextLyricsEnabled) {
                   unawaited(_loadSyncedLyrics(track));
                 }
