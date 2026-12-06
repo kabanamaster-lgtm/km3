@@ -8,6 +8,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:youtube_explode_dart/youtube_explode_dart.dart' as yt;
+import 'package:video_player/video_player.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -2746,6 +2747,8 @@ class _HomeScreenState extends State<HomeScreen>
     final queryKey =
         '${t.title.toLowerCase().trim()}__${t.artist.toLowerCase().trim()}';
     if (forceRefresh && t.youtubeVideoId != null) {
+      // Renova apenas o URL/manifesto: o ID do vídeo continua válido,
+      // por isso não é necessário repetir a pesquisa no YouTube.
       _streamCache.remove(t.youtubeVideoId);
       _streamCacheAt.remove(t.youtubeVideoId);
     }
@@ -2765,31 +2768,17 @@ class _HomeScreenState extends State<HomeScreen>
     final cachedUrl = forceRefresh ? null : _streamCache[vid];
     final cachedAt = _streamCacheAt[vid];
     if (cachedUrl != null && cachedUrl.isNotEmpty && cachedAt != null &&
-        DateTime.now().difference(cachedAt) < const Duration(minutes: 20)) {
+        DateTime.now().difference(cachedAt) < const Duration(minutes: 30)) {
       return cachedUrl;
     }
     _streamCache.remove(vid);
     _streamCacheAt.remove(vid);
 
-    // PRIMARY: restore the route used in the original main branch:
-    // YouTubeExplode manifest -> one muxed URL containing audio + video.
+    // NewPipe Extractor é a primeira opção para obter uma stream reproduzível.
+    // Para música/VOD preferimos um stream muxed direto (áudio + vídeo),
+    // evitando manifests HLS de live que podem não servir para videoclipes.
     try {
-      final url = await _resolveYoutubeExplodeStreamUrl(
-        vid, maxQuality: maxQuality,
-      );
-      if (url != null && url.startsWith('http')) {
-        _streamCache[vid] = url;
-        _streamCacheAt[vid] = DateTime.now();
-        return url;
-      }
-    } catch (_) {
-      // If YouTubeExplode cannot resolve this video, try NewPipe below.
-    }
-
-    // FALLBACK: NewPipe single-stream extraction, explicitly avoiding
-    // separate audio/video URLs and preferring a progressive VOD stream.
-    try {
-      final maxHeight = maxQuality == yt.VideoQuality.medium480 ? 480 : 720;
+      final maxHeight = maxQuality == yt.VideoQuality.medium480 ? 480 : 1080;
       final extracted = await _newPipeChannel.invokeMapMethod<String, dynamic>(
         'extractYouTubeStream',
         {
@@ -2797,19 +2786,35 @@ class _HomeScreenState extends State<HomeScreen>
           'maxHeight': maxHeight,
           'preferHls': false,
         },
-      ).timeout(const Duration(seconds: 14));
-      final url = (extracted?['url'] ?? '').toString().trim();
-      if (url.startsWith('http')) {
-        _streamCache[vid] = url;
+      ).timeout(const Duration(seconds: 12));
+      final newPipeUrl = (extracted?['url'] ?? '').toString().trim();
+      if (newPipeUrl.isNotEmpty &&
+          (newPipeUrl.startsWith('https://') || newPipeUrl.startsWith('http://'))) {
+        _streamCache[vid] = newPipeUrl;
         _streamCacheAt[vid] = DateTime.now();
-        return url;
+        return newPipeUrl;
       }
-    } catch (_) {}
+    } catch (_) {
+      // Se o extractor não responder ou não conseguir extrair, manter o
+      // youtube_explode_dart atual como fallback de compatibilidade.
+    }
 
-    _streamCache.remove(vid);
-    _streamCacheAt.remove(vid);
-    return null;
+    try {
+      final url = await _resolveYoutubeExplodeStreamUrl(
+        vid,
+        maxQuality: maxQuality,
+      );
+      if (url == null || url.isEmpty) return null;
+      _streamCache[vid] = url;
+      _streamCacheAt[vid] = DateTime.now();
+      return url;
+    } catch (_) {
+      _streamCache.remove(vid);
+      _streamCacheAt.remove(vid);
+      return null;
+    }
   }
+
 
   void _startNativeStatePolling() {
     _nativeStateTimer?.cancel();
@@ -2959,105 +2964,86 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
-  Future<bool> _startAudioOnly(String videoId, int seq, {
-    int startPositionMs = 0,
-    bool playWhenReady = true,
-  }) async {
-    if (videoId.trim().isEmpty || !mounted || seq != _playSeq) return false;
-    final track = _cur;
-    if (track == null) return false;
-    track.youtubeVideoId = videoId;
+  Future<bool> _startAudioOnly(String videoId, int seq) async {
+    final cached = _nativeAudioCache.remove(videoId);
+    var audioUrl = (cached?['audioUrl'] ?? '').toString().trim();
+    var audioMimeType = (cached?['audioMimeType'] ?? '').toString();
+    var newPipeSource = audioUrl.startsWith('http');
 
-    // First request a genuine audio-only URL from InnerTubeX. If that client
-    // cannot resolve this video, try NewPipe's independent audio extractor.
-    final audioCandidates = <Map<String, dynamic>>[];
-    try {
-      final data = await _newPipeChannel.invokeMapMethod<String, dynamic>(
-        'extractInnerTubeAudio', {'videoId': videoId},
-      ).timeout(const Duration(seconds: 38));
-      if (data != null && (data['audioUrl'] ?? '').toString().startsWith('http')) {
-        audioCandidates.add(Map<String, dynamic>.from(data));
-      }
-    } catch (_) {}
-    // Testa também o extrator independente mesmo quando o primeiro devolve
-    // uma URL que depois falha ao abrir (por exemplo, URL expirada/403).
-    if (mounted && seq == _playSeq) {
+    if (!audioUrl.startsWith('http')) {
       try {
-        final data = await _newPipeChannel.invokeMapMethod<String, dynamic>(
+        final streams = await _newPipeChannel.invokeMapMethod<String, dynamic>(
           'extractYouTubeAudio', {'videoId': videoId},
-        ).timeout(const Duration(seconds: 35));
-        if (data != null) {
-          final alternatives = data['audioCandidates'];
-          if (alternatives is List) {
-            for (final item in alternatives) {
-              if (item is Map && (item['audioUrl'] ?? '').toString().startsWith('http')) {
-                audioCandidates.add(Map<String, dynamic>.from(item));
-              }
-            }
-          }
-          if (audioCandidates.isEmpty && (data['audioUrl'] ?? '').toString().startsWith('http')) {
-            audioCandidates.add(Map<String, dynamic>.from(data));
-          }
-        }
+        ).timeout(const Duration(seconds: 14));
+        audioUrl = (streams?['audioUrl'] ?? '').toString().trim();
+        audioMimeType = (streams?['audioMimeType'] ?? '').toString();
+        newPipeSource = audioUrl.startsWith('http');
+      } catch (_) {
+        audioUrl = '';
+      }
+    }
+
+    Future<bool> tryAudioUrl(String url, String mimeType) async {
+      if (!url.startsWith('http') || !mounted || seq != _playSeq) return false;
+      try {
+        await _newPipeChannel.invokeMethod('playAudioNative', {
+          'audioUrl': url,
+          'audioMimeType': mimeType,
+          'startPositionMs': 0,
+          'playWhenReady': true,
+        }).timeout(const Duration(seconds: 8));
+        if (!mounted || seq != _playSeq) return false;
+        return await _waitForNativeReady(seq);
+      } catch (_) {
+        return false;
+      }
+    }
+
+    if (await tryAudioUrl(audioUrl, audioMimeType)) {
+      _currentAudioStream = {
+        'audioUrl': audioUrl,
+        'audioMimeType': audioMimeType,
+      };
+      _musicVideoMode = false;
+      _startNativeStatePolling();
+      return true;
+    }
+
+    // Se o URL do NewPipe foi obtido mas não iniciou, libertar o leitor nativo
+    // antes de tentar a segunda fonte para a mesma música.
+    if (newPipeSource) {
+      try {
+        await _newPipeChannel.invokeMethod('stopNative');
       } catch (_) {}
     }
 
-    for (final candidate in audioCandidates.take(5)) {
-      if (!mounted || seq != _playSeq) return false;
-      try {
-        await _newPipeChannel.invokeMethod('playAudioNative', {
-          'audioUrl': candidate['audioUrl'],
-          'audioMimeType': candidate['audioMimeType'] ?? '',
-          'headers': candidate['headers'] ?? const {
-            'Referer': 'https://www.youtube.com/',
-            'Origin': 'https://www.youtube.com',
-          },
-          'title': track.title,
-          'artist': track.artist,
-          'startPositionMs': startPositionMs,
-          'playWhenReady': playWhenReady,
-        }).timeout(const Duration(seconds: 12));
-        if (await _waitForNativeReady(seq) && mounted && seq == _playSeq) {
-          _currentAudioStream = Map<String, dynamic>.from(candidate);
+    // Fallback: procurar streams exclusivamente de áudio com youtube_explode_dart.
+    // Tenta até três qualidades, começando pela mais alta, caso uma falhe.
+    try {
+      final manifest = await _yt.videos.streamsClient
+          .getManifest(videoId)
+          .timeout(const Duration(seconds: 12));
+      final audioStreams = manifest.audioOnly.toList()
+        ..sort((a, b) => a.bitrate.bitsPerSecond.compareTo(b.bitrate.bitsPerSecond));
+      for (final stream in audioStreams.reversed.take(3)) {
+        if (!mounted || seq != _playSeq) return false;
+        final fallbackUrl = stream.url.toString();
+        if (await tryAudioUrl(fallbackUrl, '')) {
+          _currentAudioStream = {
+            'audioUrl': fallbackUrl,
+            'audioMimeType': '',
+          };
           _musicVideoMode = false;
           _startNativeStatePolling();
           return true;
         }
-      } catch (_) {}
-      try { await _newPipeChannel.invokeMethod('stopNative'); } catch (_) {}
-    }
+        try {
+          await _newPipeChannel.invokeMethod('stopNative');
+        } catch (_) {}
+      }
+    } catch (_) {}
 
-    // Audio extraction failed: do not leave a fake audio screen running.
-    // Open the known-good muxed video stream visibly so sound can still be
-    // heard through normal video playback, and report this as video fallback.
-    try {
-      final url = await _resolveStreamUrl(
-        track, forceRefresh: true, maxQuality: yt.VideoQuality.high720,
-      ).timeout(const Duration(seconds: 20));
-      if (url == null || !url.startsWith('http') || !mounted || seq != _playSeq) return false;
-      await _newPipeChannel.invokeMethod('playNative', {
-        'videoUrl': url,
-        'audioUrl': '',
-        'videoMimeType': '',
-        'headers': const {
-          'Referer': 'https://www.youtube.com/',
-          'Origin': 'https://www.youtube.com',
-        },
-        'title': track.title,
-        'artist': track.artist,
-        'startPositionMs': startPositionMs,
-        'playWhenReady': playWhenReady,
-        'startMediaService': true,
-      }).timeout(const Duration(seconds: 12));
-      if (!await _waitForNativeReady(seq) || !mounted || seq != _playSeq) return false;
-      _currentAudioStream = null;
-      _musicVideoMode = true;
-      _startNativeStatePolling();
-      return true;
-    } catch (_) {
-      try { await _newPipeChannel.invokeMethod('stopNative'); } catch (_) {}
-      return false;
-    }
+    return false;
   }
 
   Future<bool> _waitForNativeReady(int seq) async {
@@ -3089,9 +3075,185 @@ class _HomeScreenState extends State<HomeScreen>
     return false;
   }
 
-  Future<void> _toggleMusicVideo() async {
-    // O modo vídeo fica preparado para a próxima música.
+  void _toggleNextVideoMode() {
     setState(() => _nextVideoMode = !_nextVideoMode);
+  }
+
+  Future<void> _toggleMusicVideo() async {
+    final track = _cur;
+    if (track == null) return;
+    final seq = _playSeq;
+    Map<String, dynamic>? currentState;
+    try {
+      currentState = await _newPipeChannel.invokeMapMethod<String, dynamic>('nativeState');
+    } catch (_) {}
+    if (!mounted || seq != _playSeq) return;
+    var resumeAt = (currentState?['positionMs'] as num?)?.toInt() ??
+        _nativePositionMs.round();
+    var wasPlaying = (currentState?['playing'] as bool?) ?? _nativePlaying;
+
+    Future<void> refreshAudioPlaybackState() async {
+      try {
+        final latest = await _newPipeChannel.invokeMapMethod<String, dynamic>('nativeState');
+        final position = (latest?['positionMs'] as num?)?.toInt();
+        if (position != null) resumeAt = position;
+        final playing = latest?['playing'];
+        if (playing is bool) wasPlaying = playing;
+      } catch (_) {}
+    }
+
+    Future<void> refreshPositionOnly() async {
+      try {
+        final latest = await _newPipeChannel.invokeMapMethod<String, dynamic>('nativeState');
+        final position = (latest?['positionMs'] as num?)?.toInt();
+        if (position != null && position > 0) resumeAt = position;
+      } catch (_) {}
+    }
+
+    if (_musicVideoMode) {
+      final audio = _currentAudioStream;
+      if (audio == null) return;
+      try {
+        setState(() => _loadingPlayer = true);
+        await _newPipeChannel.invokeMethod('playAudioNative', {
+          'audioUrl': audio['audioUrl'],
+          'audioMimeType': audio['audioMimeType'] ?? '',
+          'startPositionMs': resumeAt,
+          'playWhenReady': wasPlaying,
+        }).timeout(const Duration(seconds: 8));
+        if (!mounted || seq != _playSeq) return;
+        setState(() {
+          _musicVideoMode = false;
+          _loadingPlayer = false;
+        });
+        await _waitForNativeReady(seq);
+      } catch (_) {
+        if (mounted && seq == _playSeq) setState(() => _loadingPlayer = false);
+      }
+      return;
+    }
+
+    setState(() => _loadingPlayer = true);
+    var nativePlaybackReplaced = false;
+
+    Future<void> restoreAudio() async {
+      if (!nativePlaybackReplaced) return;
+      await refreshPositionOnly();
+      final audio = _currentAudioStream;
+      if (audio == null) return;
+      try {
+        await _newPipeChannel.invokeMethod('playAudioNative', {
+          'audioUrl': audio['audioUrl'],
+          'audioMimeType': audio['audioMimeType'] ?? '',
+          'startPositionMs': resumeAt,
+          'playWhenReady': wasPlaying,
+        }).timeout(const Duration(seconds: 8));
+        await _waitForNativeReady(seq);
+      } catch (_) {}
+      nativePlaybackReplaced = false;
+    }
+
+    Future<bool> startVideo(Map<String, dynamic> streams) async {
+      if (!mounted || seq != _playSeq) return false;
+      final videoWidth = (streams['width'] as num?)?.toDouble() ?? 0;
+      final videoHeight = (streams['height'] as num?)?.toDouble() ?? 0;
+      final detectedAspect = videoWidth > 0 && videoHeight > 0
+          ? (videoWidth / videoHeight).clamp(0.45, 3.2).toDouble()
+          : 16 / 9;
+      try {
+        await _newPipeChannel.invokeMethod('playNative', {
+          'videoUrl': streams['videoUrl'],
+          'audioUrl': (streams['audioUrl'] ?? '').toString(),
+          'videoMimeType': (streams['videoMimeType'] ?? '').toString(),
+          'audioMimeType': (streams['audioMimeType'] ?? '').toString(),
+          'startPositionMs': resumeAt,
+          'playWhenReady': wasPlaying,
+        }).timeout(const Duration(seconds: 8));
+        nativePlaybackReplaced = true;
+        final ready = await _waitForNativeReady(seq);
+        if (!ready) return false;
+        if (mounted && seq == _playSeq) {
+          setState(() {
+            _musicVideoMode = true;
+            _musicVideoAspectRatio = detectedAspect;
+            _loadingPlayer = false;
+            _playerControlsVisible = false;
+          });
+          _playerControlsHideTimer?.cancel();
+        }
+        nativePlaybackReplaced = false;
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    try {
+      final officialKey = _officialVideoKey(track);
+      final officialVideoId = _officialVideoIdCache[officialKey] ??
+          await _findOfficialArtistVideoId(track).timeout(
+            const Duration(seconds: 12), onTimeout: () => null);
+      if (!mounted || seq != _playSeq) return;
+      if (officialVideoId != null && officialVideoId.isNotEmpty) {
+        _officialVideoIdCache[officialKey] = officialVideoId;
+        // The official upload is always attempted first.
+        Map<String, dynamic>? officialStreams;
+        try {
+          officialStreams = await _newPipeChannel.invokeMapMethod<String, dynamic>(
+            'extractYouTubeStreams',
+            {'videoId': officialVideoId, 'maxHeight': 2160},
+          ).timeout(const Duration(seconds: 18));
+        } catch (_) {}
+        final officialUrl = (officialStreams?['videoUrl'] ?? '').toString().trim();
+        if (officialUrl.startsWith('http')) {
+          await refreshAudioPlaybackState();
+        }
+        if (officialUrl.startsWith('http') &&
+            await startVideo(Map<String, dynamic>.from(officialStreams!))) {
+          return;
+        }
+        // If the official stream itself failed, resume audio before fallback search.
+        await restoreAudio();
+      }
+
+      // Fallback lookup and extraction happen while the original audio/lyrics play.
+      final fallbackId = await _findFallbackMusicVideoId(track).timeout(
+        const Duration(seconds: 12), onTimeout: () => null);
+      if (!mounted || seq != _playSeq) return;
+      if (fallbackId != null && fallbackId.isNotEmpty &&
+          fallbackId != officialVideoId) {
+        try {
+          final fallbackStreams = await _newPipeChannel.invokeMapMethod<String, dynamic>(
+            'extractYouTubeStreams',
+            {'videoId': fallbackId, 'maxHeight': 2160},
+          ).timeout(const Duration(seconds: 18));
+          final fallbackUrl = (fallbackStreams?['videoUrl'] ?? '').toString().trim();
+          if (fallbackUrl.startsWith('http')) {
+            await refreshAudioPlaybackState();
+          }
+          if (fallbackUrl.startsWith('http') &&
+              await startVideo(Map<String, dynamic>.from(fallbackStreams!))) {
+            return;
+          }
+        } catch (_) {}
+      }
+      await restoreAudio();
+      throw StateError('Não foi encontrado um vídeo compatível para esta música.');
+    } catch (_) {
+      await restoreAudio();
+      if (mounted && seq == _playSeq) {
+        setState(() {
+          _musicVideoMode = false;
+          _loadingPlayer = false;
+          _playerControlsVisible = false;
+        });
+        _playerControlsHideTimer?.cancel();
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('O vídeo não está disponível. A música continua em áudio.'),
+          duration: Duration(seconds: 3),
+        ));
+      }
+    }
   }
 
   void _handleMusicMediaTap() {
@@ -3328,7 +3490,7 @@ class _HomeScreenState extends State<HomeScreen>
       _playerControlsVisible = true;
       _dragMs = 0;
       _lyricsEnabled = _nextLyricsEnabled;
-      _musicVideoMode = _nextVideoMode;
+      _musicVideoMode = false;
       _musicVideoFullscreen = false;
       _musicVideoAspectRatio = 16 / 9;
       _currentAudioStream = null;
@@ -3380,9 +3542,7 @@ class _HomeScreenState extends State<HomeScreen>
           track.youtubeVideoId = videoId;
           _idCache[queryKey] = videoId;
           try {
-            final ok = _nextVideoMode
-                ? await _startVideoPlayback(track, seq)
-                : await _startAudioOnly(videoId, seq);
+            final ok = await _startAudioOnly(videoId, seq);
             if (!ok) {
               throw StateError('Falharam os extratores de áudio e a reprodução de vídeo.');
             }
@@ -3396,6 +3556,7 @@ class _HomeScreenState extends State<HomeScreen>
               unawaited(_loadSyncedLyrics(track));
             }
             started = true;
+            if (_nextVideoMode) unawaited(_toggleMusicVideo());
             break;
           } catch (error) {
             lastError = error;
@@ -4644,7 +4805,7 @@ class _HomeScreenState extends State<HomeScreen>
           _CardBtn(
             radius: 18,
             active: _nextVideoMode,
-            onTap: _toggleMusicVideo,
+            onTap: _toggleNextVideoMode,
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
               decoration: BoxDecoration(
@@ -5932,9 +6093,10 @@ class _KMTvProgramme {
 }
 class KMTvScreen extends StatefulWidget {
   final bool embedded;
+  final VoidCallback? onPlaybackStarted;
   final VoidCallback? onStateChanged;
   final VoidCallback? onOpenTvTab;
-  const KMTvScreen({super.key, this.embedded = false, this.onStateChanged, this.onOpenTvTab});
+  const KMTvScreen({super.key, this.embedded = false, this.onPlaybackStarted, this.onStateChanged, this.onOpenTvTab});
   @override
   State<KMTvScreen> createState() => _KMTvScreenState();
 }
@@ -5947,23 +6109,17 @@ class _KMTvScreenState extends State<KMTvScreen> {
   final Map<String, String> _epgChannelAliases = {};
   final _search = TextEditingController();
   final _tvPlayFocus = FocusNode(debugLabel: 'KM TV reproduzir ou pausar');
-  static const MethodChannel _tvNativeChannel = MethodChannel('km.newpipe/extractor');
+  VideoPlayerController? _player;
   int _selected = -1;
-  bool _tvNativeReady = false, _tvNativePlaying = false, _tvNativeBuffering = false;
-  Timer? _tvNativePollTimer;
   bool _loading = true, _starting = false, _fullScreen = false, _controls = true;
   bool _playerRouteOpen = false;
-  bool _muted = false;
-  bool _miniPlayerCollapsed = false;
-  bool _webChannelMode = false;
-  WebViewController? _webChannelController;
-  int _tvCategory = 0; // 0 = generalistas, 1 = desporto
+  bool _showGuide = false, _muted = false;
+  int _tvSection = 0;
   String? _message;
   String _filter = '';
   Timer? _hideTimer;
   Timer? _epgRefreshTimer;
-  bool get hasPlayer => _selected >= 0 && _selected < _channels.length &&
-      (_tvNativeReady || _starting);
+  bool get hasPlayer => _player != null && _selected >= 0 && _selected < _channels.length;
   Future<void> stopPlayback() async {
     if (_fullScreen) await _returnToChannels();
     await _closeMiniPlayer();
@@ -5974,14 +6130,14 @@ class _KMTvScreenState extends State<KMTvScreen> {
   }
 
     int _preferredChannelIndex() {
-      if (_channels.isEmpty) return -1;
-      final cnnIndex = _channels.indexWhere(
-        (channel) => _normaliseTvName(channel.name) == 'cnnportugal',
-      );
-      // A CNN Portugal continua a abrir por defeito; a lista visível mantém
-      // a ordenação de prioridade definida para os restantes canais.
-      return cnnIndex >= 0 ? cnnIndex : 0;
-    }
+    String normalise(String value) =>
+        value.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+    final tvi = _channels.indexWhere((channel) {
+      final name = normalise(channel.name);
+      return name == 'tvi' || name.startsWith('tvi');
+    });
+    return tvi >= 0 ? tvi : 0;
+  }
 
 Future<void> activateForTab() async {
     if (_channels.isEmpty) {
@@ -5995,30 +6151,23 @@ Future<void> activateForTab() async {
       }
       if (!mounted || _channels.isEmpty) return;
     }
-    if (_selected >= 0 && _selected < _channels.length && _tvNativeReady) {
-      var playing = true;
-      if (_webChannelMode) {
-        final state = await _webVideoCommand('state');
-        playing = state['playing'] == true;
-      } else {
-        await _tvNativeChannel.invokeMethod('resumeNative');
+    if (_player != null && _selected >= 0 && _selected < _channels.length) {
+      final controller = _player!;
+      if (controller.value.isInitialized) {
+        if (!controller.value.isPlaying) await controller.play();
+        if (mounted) setState(() { _fullScreen = false; _controls = false; });
+        await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+        widget.onStateChanged?.call();
+        return;
       }
-      if (mounted) setState(() {
-        _tvNativePlaying = playing;
-        _fullScreen = false;
-        _controls = false;
-      });
-      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-      widget.onStateChanged?.call();
-      return;
     }
     final preferred = _preferredChannelIndex();
-    await _playChannel(preferred, fullscreen: false, fallback: false);
+    await _playChannel(preferred, fullscreen: false);
   }
   Widget buildSharedMiniPlayer(bool tv) {
-    if (_selected < 0 || _selected >= _channels.length) return const SizedBox.shrink();
     final channel = _channels[_selected];
-    final ready = _tvNativeReady;
+    final controller = _player;
+    final ready = controller?.value.isInitialized == true;
     return Padding(
       padding: EdgeInsets.fromLTRB(tv ? 24 : 10, 2, tv ? 24 : 10, tv ? 5 : 3),
       child: ClipRRect(
@@ -6038,11 +6187,9 @@ Future<void> activateForTab() async {
               child: Row(children: [
                 ClipRRect(borderRadius: BorderRadius.circular(7), child: SizedBox(
                   width: tv ? 88 : 58, height: tv ? 60 : 40,
-                  child: _webChannelMode && _webChannelController != null && !_fullScreen
-                    ? Offstage(offstage: true, child: SizedBox.expand(child: WebViewWidget(controller: _webChannelController!)))
-                    : ready && !_fullScreen
-                      ? const AndroidView(viewType: 'km.exoplayer/player')
-                      : const ColoredBox(color: Colors.black, child: Icon(Icons.live_tv_rounded, color: kBlueSoft)),
+                  child: ready ? FittedBox(fit: BoxFit.cover, child: SizedBox(
+                    width: controller!.value.aspectRatio * 56, height: 56, child: VideoPlayer(controller)))
+                    : const ColoredBox(color: Colors.black, child: Icon(Icons.live_tv_rounded, color: kBlueSoft)),
                 )),
                 const SizedBox(width: 10),
                 Expanded(child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -6050,8 +6197,8 @@ Future<void> activateForTab() async {
                   const SizedBox(height: 2),
                   const Text('EM DIRETO · KM TV', style: TextStyle(color: kBlueSoft, fontSize: 9, fontWeight: FontWeight.w800, letterSpacing: .6)),
                 ])),
-                IconButton(tooltip: _tvNativePlaying ? 'Pausar' : 'Reproduzir', onPressed: !ready ? null : _toggleTvPlayback, icon: Icon(_tvNativePlaying ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.white, size: 25)),
-                IconButton(tooltip: 'Fechar leitor e parar transmissão', onPressed: _closeMiniPlayer, icon: const Icon(Icons.close_rounded, color: Colors.white70, size: 19)),
+                IconButton(tooltip: 'Pausar/Reproduzir', onPressed: !ready ? null : () { controller!.value.isPlaying ? controller.pause() : controller.play(); }, icon: Icon(ready && controller!.value.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.white, size: 25)),
+                if (!tv) IconButton(tooltip: 'Fechar leitor', onPressed: stopPlayback, icon: const Icon(Icons.close_rounded, color: Colors.white60, size: 20)),
               ]),
             ),
           ),
@@ -6062,283 +6209,58 @@ Future<void> activateForTab() async {
   @override
   void initState() { super.initState(); _loadChannels(); _epgRefreshTimer = Timer.periodic(const Duration(minutes: 30), (_) { if (mounted) _loadChannels(); }); }
   @override
-  void dispose() {
-    _hideTimer?.cancel(); _epgRefreshTimer?.cancel(); _tvNativePollTimer?.cancel();
-    final webController = _webChannelController;
-    if (webController != null) {
-      unawaited(webController.loadRequest(Uri.parse('about:blank')).catchError((_) {}));
-    }
-    unawaited(_tvNativeChannel.invokeMethod('stopNative').catchError((_) {}));
-    _client.close(); _search.dispose(); _tvPlayFocus.dispose(); super.dispose();
-  }
+  void dispose() { _hideTimer?.cancel(); _epgRefreshTimer?.cancel(); _player?.dispose(); _client.close(); _search.dispose(); _tvPlayFocus.dispose(); super.dispose(); }
   String _decode(String s) => s.replaceAll('&amp;', '&').replaceAll('&quot;', '"').replaceAll('&apos;', "'").trim();
 
-  static const List<String> _tvChannelPriority = [
-    'RTP 1', 'RTP 2', 'SIC', 'TVI', 'RTP Notícias', 'SIC Notícias',
-    'CNN Portugal', 'CMTV', 'NOW', 'V+ TVI', 'TVI Ficção', 'TVI Reality',
-    'Porto Canal', 'RTP Memória', 'RTP Açores', 'RTP Madeira',
-    'RTP África', 'RTP Internacional', 'TVI Internacional', 'ARTV', 'Trace Urban',
-    'Sport TV 1', 'Sport TV 2', 'Sport TV 3', 'Sport TV 4', 'Sport TV 5',
-    'DAZN 1', 'DAZN 2', 'DAZN 3', 'DAZN 4', 'DAZN 5',
-    'Eurosport 1', 'Eurosport 2', 'Canal 11', 'A Bola TV',
-  ];
-
-  String _normaliseTvName(String value) => value.toLowerCase()
-      .replaceAll('ç', 'c').replaceAll('á', 'a').replaceAll('à', 'a')
-      .replaceAll('ã', 'a').replaceAll('é', 'e').replaceAll('ê', 'e')
-      .replaceAll('í', 'i').replaceAll('ó', 'o').replaceAll('ô', 'o')
-      .replaceAll('õ', 'o').replaceAll('ú', 'u')
-      .replaceAll(RegExp(r'[^a-z0-9]'), '');
-
-  String? _canonicalTvChannel(String name, String tvgId) {
-    const aliases = <String, String>{
-      'rtp1':'RTP 1', 'rtp1hd':'RTP 1', 'rtp1pt':'RTP 1',
-      'rtp2':'RTP 2', 'rtp2hd':'RTP 2', 'rtp2pt':'RTP 2',
-      'sic':'SIC', 'sichd':'SIC', 'sicpt':'SIC',
-      'tvi':'TVI', 'tvihd':'TVI', 'tviportugal':'TVI',
-      'rtp3':'RTP Notícias', 'rtp3hd':'RTP Notícias',
-      'rtpnoticias':'RTP Notícias', 'rtpnoticiashd':'RTP Notícias',
-      'rtpnoticiasrtp3':'RTP Notícias', 'rtp3rtpnoticias':'RTP Notícias',
-      'sicnoticias':'SIC Notícias', 'sicnoticiashd':'SIC Notícias',
-      'cnnportugal':'CNN Portugal', 'cnnportugalhd':'CNN Portugal', 'cnnpt':'CNN Portugal',
-      'cmtv':'CMTV', 'cmtvhd':'CMTV',
-      'traceurban':'Trace Urban', 'traceurbanhd':'Trace Urban', 'traceurbanpt':'Trace Urban',
-      'sporttv1':'Sport TV 1', 'sporttv1hd':'Sport TV 1',
-      'sporttv2':'Sport TV 2', 'sporttv2hd':'Sport TV 2',
-      'sporttv3':'Sport TV 3', 'sporttv3hd':'Sport TV 3',
-      'sporttv4':'Sport TV 4', 'sporttv4hd':'Sport TV 4',
-      'sporttv5':'Sport TV 5', 'sporttv5hd':'Sport TV 5',
-      'dazn1':'DAZN 1', 'dazn1hd':'DAZN 1',
-      'dazn2':'DAZN 2', 'dazn2hd':'DAZN 2',
-      'dazn3':'DAZN 3', 'dazn3hd':'DAZN 3',
-      'dazn4':'DAZN 4', 'dazn4hd':'DAZN 4',
-      'dazn5':'DAZN 5', 'dazn5hd':'DAZN 5',
-      'eurosport1':'Eurosport 1', 'eurosport1hd':'Eurosport 1',
-      'eurosport2':'Eurosport 2', 'eurosport2hd':'Eurosport 2',
-      'canal11':'Canal 11', 'canal11hd':'Canal 11',
-      'abolatv':'A Bola TV', 'abolatvhd':'A Bola TV',
-      'now':'NOW', 'nowhd':'NOW', 'nowcanal':'NOW',
-      'vmais':'V+ TVI', 'vtvi':'V+ TVI', 'maistvi':'V+ TVI',
-      'tvificcao':'TVI Ficção', 'tvificcaohd':'TVI Ficção',
-      'tvireality':'TVI Reality', 'tvirealityhd':'TVI Reality',
-      'portocanal':'Porto Canal', 'portocanalhd':'Porto Canal',
-      'rtpmemoria':'RTP Memória', 'rtpmemoriahd':'RTP Memória',
-      'rtpacores':'RTP Açores', 'rtpacoreshd':'RTP Açores',
-      'rtpmadeira':'RTP Madeira', 'rtpmadeirahd':'RTP Madeira',
-      'rtpafrica':'RTP África', 'rtpafricahd':'RTP África',
-      'rtpinternacional':'RTP Internacional', 'rtpinternacionalhd':'RTP Internacional',
-      'tviinternacional':'TVI Internacional', 'tviinternacionalhd':'TVI Internacional',
-      'artv':'ARTV', 'artvhd':'ARTV',
-    };
-    for (final raw in [name, tvgId]) {
-      final key = _normaliseTvName(raw);
-      final direct = aliases[key];
-      if (direct != null) return direct;
-      var withoutQuality = key;
-      for (final suffix in ['portugal', 'pt']) {
-        if (withoutQuality.endsWith(suffix) && withoutQuality.length > suffix.length) {
-          withoutQuality = withoutQuality.substring(0, withoutQuality.length - suffix.length);
-          break;
-        }
-      }
-      for (final suffix in ['fullhd', 'fhd', 'uhd', '4k', 'hd', 'sd']) {
-        if (withoutQuality.endsWith(suffix) && withoutQuality.length > suffix.length) {
-          withoutQuality = withoutQuality.substring(0, withoutQuality.length - suffix.length);
-          break;
-        }
-      }
-      final qualityMatch = aliases[withoutQuality];
-      if (qualityMatch != null) return qualityMatch;
-    }
-    return null;
-  }
-
-  bool _isSportsChannel(String name) {
-    final n = _normaliseTvName(name);
-    return n.startsWith('sporttv') || n.startsWith('dazn') ||
-        n.startsWith('eurosport') || n == 'canal11' || n == 'abolatv';
-  }
-
+  // Só canais nacionais portugueses; exclui rádios, áudio e canais estrangeiros.
   bool _isPortugueseTvChannel(String name, String group, String url, String tvgId) {
-    final n = _normaliseTvName(name);
-    final g = _normaliseTvName(group);
-    if (RegExp(r'radio|beach|cam|webcam|test|teste|adult|xxx').hasMatch('$n$g')) return false;
-    return _canonicalTvChannel(name, tvgId) != null;
+    final n = name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+    // Apenas TVI, CNN Portugal e restantes canais da família TVI.
+    return n.startsWith('tvi') || n.startsWith('vmaistvi') || n.startsWith('vtvi');
   }
 
-  Future<Map<String, dynamic>> _webVideoCommand(
-    String action, {WebViewController? target}
-  ) async {
-    final controller = target ?? _webChannelController;
-    if (controller == null) return <String, dynamic>{};
-    final volume = _muted ? 0.0 : 1.0;
-    final muted = _muted ? 'true' : 'false';
-    final script = '''
-      (() => {
-        const roots = [document];
-        const seen = new Set();
-        const mediaElements = [];
-        const actions = [];
-        const networkCandidates = [];
-        while (roots.length) {
-          const root = roots.shift();
-          if (!root || seen.has(root)) continue;
-          seen.add(root);
-          try {
-            root.querySelectorAll('video,audio').forEach(media => mediaElements.push(media));
-            root.querySelectorAll('a,button,[role="button"]').forEach(el => actions.push(el));
-            root.querySelectorAll('iframe').forEach(frame => {
-              try { if (frame.contentDocument) roots.push(frame.contentDocument); } catch (_) {}
-            });
-            // Alguns players HLS/DASH usam MediaSource e expõem apenas um
-            // URL blob: no video.currentSrc. Procuramos o manifesto pedido
-            // pelo próprio player, sem descodificar nem contornar DRM.
-            const win = root.defaultView || window;
-            try {
-              win.performance.getEntriesByType('resource').forEach(entry => {
-                const url = entry && entry.name ? String(entry.name) : '';
-                if (/^https?:\\/\\//i.test(url) &&
-                    /\\.(m3u8|mpd)(?:\$|[?#])|\\.(mp4|webm)(?:\$|[?#])/i.test(url)) {
-                  networkCandidates.push(url);
-                }
-              });
-            } catch (_) {}
-          } catch (_) {}
-        }
-        mediaElements.sort((a, b) =>
-          (b.getBoundingClientRect().width * b.getBoundingClientRect().height) -
-          (a.getBoundingClientRect().width * a.getBoundingClientRect().height));
-        const video = mediaElements.find(v => v.readyState >= 2) || mediaElements[0];
-        const command = ${jsonEncode(action)};
-        if (!video) {
-          if (command === 'open') {
-            const candidate = actions.find(el => {
-              const label = ((el.innerText || el.getAttribute('aria-label') ||
-                el.getAttribute('title') || '').trim()).toLowerCase();
-              const rect = el.getBoundingClientRect();
-              return label.length > 0 && label.length < 80 &&
-                rect.width > 0 && rect.height > 0 &&
-                /ver em direto|ver canal|assistir em direto|watch live|live tv|watch now|reproduzir|play/.test(label);
-            });
-            if (candidate) {
-              candidate.click();
-              return {found:false, playing:false, clicked:true};
-            }
-          }
-          return {found:false, playing:false, clicked:false};
-        }
-        try {
-          Array.from(video.textTracks || []).forEach(track => { track.mode = 'disabled'; });
-        } catch (_) {}
-        if (command === 'toggle') {
-          if (video.paused || video.ended) {
-            video.muted = ${muted};
-            video.volume = ${volume};
-            video.play().catch(() => {});
-          } else {
-            video.pause();
-          }
-        } else if (command === 'play') {
-          video.muted = ${muted};
-          video.volume = ${volume};
-          video.play().catch(() => {});
-        } else if (command === 'pause') {
-          video.pause();
-        } else if (command === 'volume') {
-          video.muted = ${muted};
-          video.volume = ${volume};
-        } else if (command === 'state') {
-          // Read the real HTML5 playback state after asynchronous play().
-        }
-        const source = video.querySelector('source');
-        const mediaCandidates = [video.currentSrc, video.src, source ? source.src : ''];
-        const directUrl = mediaCandidates.find(url =>
-          typeof url === 'string' && /^https?:\\/\\//i.test(url) &&
-          !url.startsWith('blob:')) || '';
-        const manifestCandidates = [...new Set(networkCandidates)];
-        manifestCandidates.sort((a, b) => {
-          const score = url => /\\.m3u8(?:\$|[?#])/i.test(url) ? 3 :
-            /\\.mpd(?:\$|[?#])/i.test(url) ? 2 : 1;
-          return score(b) - score(a);
-        });
-        const streamUrl = directUrl || manifestCandidates[0] || '';
-        return {found:true, playing:!video.paused && !video.ended,
-          muted:video.muted, volume:video.volume,
-          src:video.src || '', currentSrc:video.currentSrc || '',
-          streamUrl:streamUrl, networkCandidates:manifestCandidates.slice(0, 12),
-          sourceType:source ? (source.type || '') : '',
-          videoWidth:video.videoWidth || 0, videoHeight:video.videoHeight || 0};
-      })()
-    ''';
+
+  Future<bool> _isPlayableStream(_KMTvChannel channel) async {
     try {
-      final raw = await controller.runJavaScriptReturningResult(script);
-      if (raw is Map) return Map<String, dynamic>.from(raw);
-      if (raw is String) {
-        final decoded = jsonDecode(raw);
-        if (decoded is Map) return Map<String, dynamic>.from(decoded);
-      }
-    } catch (_) {}
-    return <String, dynamic>{};
-  }
-
-  Future<void> _toggleTvPlayback() async {
-    if (_webChannelMode && _webChannelController != null) {
-      // Liga os controlos KM ao vídeo HTML5 do serviço sempre que o site o
-      // disponibiliza no documento ou num iframe da mesma origem.
-      final result = await _webVideoCommand('toggle');
-      await Future<void>.delayed(const Duration(milliseconds: 350));
-      final state = result['found'] == true
-          ? await _webVideoCommand('state')
-          : result;
-      if (mounted && state['found'] == true) {
-        setState(() => _tvNativePlaying = state['playing'] == true);
-      } else if (mounted) {
-        setState(() {
-          _tvNativePlaying = false;
-          _message = 'O leitor deste serviço está protegido ou isolado num iframe externo. Usa os controlos oficiais apresentados na página.';
+      final request = http.Request('GET', Uri.parse(channel.url))
+        ..headers.addAll({
+          'Range': 'bytes=0-2047',
+          'Accept': '*/*',
+          'User-Agent': 'KM-TV/1.0',
         });
+      final response = await _client.send(request).timeout(const Duration(seconds: 7));
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        await response.stream.listen((_) {}).cancel();
+        return false;
       }
-      _revealControls();
-      return;
+      final contentType = (response.headers['content-type'] ?? '').toLowerCase();
+      if (contentType.contains('text/html') ||
+          contentType.contains('application/json')) {
+        await response.stream.listen((_) {}).cancel();
+        return false;
+      }
+      final bytes = <int>[];
+      await for (final chunk in response.stream) {
+        bytes.addAll(chunk);
+        if (bytes.length >= 512) break;
+      }
+      if (bytes.isEmpty) return false;
+      final sample = latin1.decode(bytes.take(512).toList(), allowInvalid: true)
+        .trimLeft()
+        .toLowerCase();
+      if (sample.startsWith('<!doctype html') ||
+          sample.startsWith('<html') ||
+          sample.startsWith('<head')) return false;
+      final isHls = sample.startsWith('#extm3u') ||
+          contentType.contains('mpegurl') ||
+          contentType.contains('vnd.apple');
+      final isVideo = contentType.startsWith('video/') ||
+          contentType.contains('octet-stream') ||
+          contentType.contains('mp2t');
+      return isHls || isVideo;
+    } catch (_) {
+      return false;
     }
-    if (_tvNativePlaying) {
-      await _tvNativeChannel.invokeMethod('pauseNative');
-    } else {
-      await _tvNativeChannel.invokeMethod('resumeNative');
-    }
-    if (mounted) setState(() => _tvNativePlaying = !_tvNativePlaying);
-    _revealControls();
-  }
-
-  Future<void> _setTvVolume() async {
-    if (_webChannelMode && _webChannelController != null) {
-      await _webVideoCommand('volume');
-      return;
-    }
-    await _tvNativeChannel.invokeMethod('setVolumeNative', {'volume': _muted ? 0.0 : 1.0});
-  }
-
-  void _startTvNativePolling() {
-    _tvNativePollTimer?.cancel();
-    _tvNativePollTimer = Timer.periodic(const Duration(milliseconds: 600), (_) async {
-      if (!mounted || _selected < 0 || _selected >= _channels.length) return;
-      try {
-        final state = await _tvNativeChannel.invokeMapMethod<String, dynamic>('nativeState');
-        if (!mounted || state == null) return;
-        final ready = state['ready'] == true;
-        final playing = state['playing'] == true;
-        final buffering = state['buffering'] == true;
-        if (_tvNativeReady != ready || _tvNativePlaying != playing ||
-            _tvNativeBuffering != buffering) {
-          setState(() {
-            _tvNativeReady = ready; _tvNativePlaying = playing;
-            _tvNativeBuffering = buffering;
-            if (ready) _starting = false;
-          });
-          widget.onStateChanged?.call();
-        }
-      } catch (_) {}
-    });
   }
 
   Future<void> _loadChannels() async {
@@ -6350,8 +6272,7 @@ Future<void> activateForTab() async {
       final playlistResponse = await _client.get(Uri.parse(_m3uUrl)).timeout(const Duration(seconds: 30));
       if (playlistResponse.statusCode < 200 || playlistResponse.statusCode >= 300) throw Exception('M3U HTTP error');
       final channels = <_KMTvChannel>[];
-      String? name, id, logo, group, drmScheme, drmLicenseUrl;
-      final streamHeaders = <String, String>{};
+      String? name, id, logo, group;
       final playlist = utf8.decode(playlistResponse.bodyBytes, allowMalformed: true);
       for (final raw in const LineSplitter().convert(playlist)) {
         final line = raw.trim();
@@ -6359,98 +6280,49 @@ Future<void> activateForTab() async {
           String attr(String key) => RegExp('$key="([^"]*)"').firstMatch(line)?.group(1) ?? '';
           id = attr('tvg-id'); logo = attr('tvg-logo'); group = attr('group-title');
           name = line.contains(',') ? _decode(line.substring(line.lastIndexOf(',') + 1)) : 'Canal';
-          streamHeaders.clear(); drmScheme = null; drmLicenseUrl = null;
-        } else if (line.startsWith('#EXTVLCOPT:')) {
-          final option = line.substring('#EXTVLCOPT:'.length);
-          final split = option.indexOf('=');
-          if (split > 0) {
-            final key = option.substring(0, split).trim().toLowerCase();
-            final value = option.substring(split + 1).trim();
-            if (key == 'http-user-agent') streamHeaders['User-Agent'] = value;
-            if (key == 'http-referrer' || key == 'http-referer') streamHeaders['Referer'] = value;
-          }
-        } else if (line.startsWith('#EXTHTTP:')) {
-          try {
-            final rawHeaders = jsonDecode(line.substring('#EXTHTTP:'.length));
-            if (rawHeaders is Map) {
-              for (final entry in rawHeaders.entries) {
-                streamHeaders[entry.key.toString()] = entry.value.toString();
-              }
-            }
-          } catch (_) {}
-        } else if (line.startsWith('#KODIPROP:')) {
-          final prop = line.substring('#KODIPROP:'.length);
-          final split = prop.indexOf('=');
-          if (split > 0) {
-            final key = prop.substring(0, split).trim().toLowerCase();
-            final value = prop.substring(split + 1).trim();
-            if (key.endsWith('license_type')) {
-              if (value.toLowerCase().contains('widevine')) drmScheme = 'widevine';
-              if (value.toLowerCase().contains('clearkey')) drmScheme = 'clearkey';
-            } else if (key.endsWith('license_key')) {
-              final candidate = value.split('|').first.trim();
-              if (candidate.startsWith('https://')) drmLicenseUrl = candidate;
-            }
-          }
         } else if (line.isNotEmpty && !line.startsWith('#') && name != null) {
           final uri = Uri.tryParse(line);
-          final canonical = _canonicalTvChannel(name!, id ?? '');
           if (uri != null && (uri.scheme == 'http' || uri.scheme == 'https') &&
-              canonical != null &&
               _isPortugueseTvChannel(name!, group ?? '', line, id ?? '')) {
-            channels.add(_KMTvChannel(
-              name: canonical, url: line, id: id ?? '', logo: logo ?? '',
-              group: group ?? 'Portugal', headers: Map.unmodifiable(streamHeaders),
-              drmScheme: drmScheme ?? '', drmLicenseUrl: drmLicenseUrl ?? '',
-            ));
+            channels.add(_KMTvChannel(name: name!, url: line, id: id ?? '', logo: logo ?? '', group: group ?? 'Portugal'));
           }
           name = null; id = null; logo = null; group = null;
-          streamHeaders.clear(); drmScheme = null; drmLicenseUrl = null;
         }
       }
-      // Garantir CMTV e Trace Urban mesmo quando a lista M3U não os inclui.
-      // A prioridade da grelha coloca CMTV imediatamente depois da CNN.
-      if (!channels.any((c) => _normaliseTvName(c.name) == 'cmtv')) {
-        channels.add(const _KMTvChannel(
-          name: 'CMTV',
-          url: 'https://live.cmjornal.pt/live/cmtv/playlist.m3u8',
-          id: 'cmtv',
-          logo: '',
-          group: 'Generalistas',
-          headers: const {
-            'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
-            'Referer': 'https://www.cmjornal.pt/',
-            'Origin': 'https://www.cmjornal.pt',
-          },
-        ));
+      // Prioridade editorial: primeiro o grupo TVI, depois RTP.
+      // CNN Portugal só entra se a própria fonte M3U fornecer
+      // uma transmissão que passe a validação técnica abaixo.
+      int priority(_KMTvChannel channel) {
+        final n = channel.name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+        if (n == 'tvi' || n == 'tvihd') return 0;
+        if (n.startsWith('tvi') || n.startsWith('vmaistvi') || n.startsWith('vtvi')) return 1;
+        return 2;
       }
-      if (!channels.any((c) => _normaliseTvName(c.name) == 'traceurban')) {
-        channels.add(const _KMTvChannel(
-          name: 'Trace Urban',
-          url: 'https://oca-multimedia-tvemdireto.blogspot.com/p/trace-urban.html',
-          id: 'traceurban',
-          logo: '',
-          group: 'Generalistas',
-        ));
-      }
-      // HLS/DASH podem rejeitar pedidos Range ou usar content-types genéricos.
-      final rank = {for (var i = 0; i < _tvChannelPriority.length; i++)
-        _normaliseTvName(_tvChannelPriority[i]): i};
+
       channels.sort((a, b) {
-        final ar = rank[_normaliseTvName(a.name)] ?? 999;
-        final br = rank[_normaliseTvName(b.name)] ?? 999;
-        return ar.compareTo(br);
+        final p = priority(a).compareTo(priority(b));
+        return p != 0 ? p : a.name.toLowerCase().compareTo(b.name.toLowerCase());
       });
-      final deduplicated = <String, _KMTvChannel>{};
-      for (final channel in channels) {
-        deduplicated.putIfAbsent(_normaliseTvName(channel.name), () => channel);
+
+      // Não mostrar entradas que sejam páginas web, streams mortos ou respostas
+      // HTML de portais. Testar um pequeno intervalo do stream antes de o listar.
+      final candidates = channels.take(80).toList();
+      final playableChannels = <_KMTvChannel>[];
+      // Validar em lotes até obter o máximo de 35 canais apresentados.
+      // Evita testar dezenas de streams desnecessários e acelera o arranque.
+      for (var start = 0;
+          start < candidates.length && playableChannels.length < 35;
+          start += 10) {
+        final batch = candidates.skip(start).take(10).toList();
+        final checks = await Future.wait(batch.map(_isPlayableStream));
+        for (var i = 0; i < batch.length; i++) {
+          if (checks[i]) playableChannels.add(batch[i]);
+        }
       }
-      // Restore the complete recognised channel list. The five-channel
-      // restriction was only for a temporary playback test and hid the rest
-      // of the existing M3U/EPG catalogue.
       channels
         ..clear()
-        ..addAll(deduplicated.values);
+        ..addAll(playableChannels);
+      if (channels.length > 35) channels.removeRange(35, channels.length);
       if (!mounted) return;
       setState(() {
         _channels..clear()..addAll(channels);
@@ -6737,186 +6609,73 @@ Future<void> activateForTab() async {
     });
   }
 
-  Future<bool> _tryPlayExtractedWebStream(
-    String sourceUrl, String pageUrl, int channelIndex, {
-    String mimeHint = '',
-  }) async {
-    final uri = Uri.tryParse(sourceUrl);
-    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) return false;
-    final path = uri.path.toLowerCase();
-    final hint = mimeHint.toLowerCase();
-    final mime = path.endsWith('.m3u8') ? 'application/x-mpegURL'
-        : path.endsWith('.mpd') ? 'application/dash+xml'
-        : path.endsWith('.mp4') ? 'video/mp4'
-        : path.endsWith('.webm') ? 'video/webm'
-        : path.endsWith('.ts') ? 'video/mp2t'
-        : hint.contains('mpegurl') || hint.contains('m3u8')
-            ? 'application/x-mpegURL'
-        : hint.contains('dash') || hint.contains('mpd')
-            ? 'application/dash+xml'
-        : hint.startsWith('video/') ? hint
-        : '';
-    if (mime.isEmpty) return false;
-
-    final page = Uri.tryParse(pageUrl);
-    final headers = <String, String>{
-      'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
-      'Accept': '*/*',
-      'Referer': pageUrl,
-      if (page != null) 'Origin': page.origin,
-    };
-    try {
-      await _tvNativeChannel.invokeMethod('playNative', {
-        'videoUrl': sourceUrl,
-        'videoMimeType': mime,
-        'headers': headers,
-        'playWhenReady': true,
-        'startMediaService': false,
-      }).timeout(const Duration(seconds: 12));
-      _startTvNativePolling();
-      var ready = false;
-      for (var attempt = 0; attempt < 35 && mounted && _selected == channelIndex; attempt++) {
-        await Future<void>.delayed(const Duration(milliseconds: 350));
-        final state = await _tvNativeChannel.invokeMapMethod<String, dynamic>('nativeState');
-        if (state?['ready'] == true) { ready = true; break; }
-        final error = (state?['error'] ?? '').toString();
-        if (error.isNotEmpty) throw StateError(error);
-      }
-      if (!ready || !mounted || _selected != channelIndex) {
-        throw TimeoutException('O stream extraído não ficou pronto.');
-      }
-      await _tvNativeChannel.invokeMethod('setVolumeNative', {
-        'volume': _muted ? 0.0 : 1.0,
-      });
-      final web = _webChannelController;
-      if (web != null) {
-        await _webVideoCommand('pause', target: web);
-        try { await web.loadRequest(Uri.parse('about:blank')); } catch (_) {}
-      }
-      if (!mounted || _selected != channelIndex) return false;
-      setState(() {
-        _webChannelController = null;
-        _webChannelMode = false;
-        _tvNativeReady = true;
-        _tvNativePlaying = true;
-        _tvNativeBuffering = false;
-        _starting = false;
-        _controls = true;
-        _message = null;
-      });
-      widget.onStateChanged?.call();
-      _revealControls(focusPlay: true);
-      return true;
-    } catch (_) {
-      await _tvNativeChannel.invokeMethod('stopNative').catchError((_) {});
-      return false;
-    }
-  }
-
-  Future<void> _playChannel(int index, {bool fullscreen = true, bool fallback = false}) async {
+  Future<void> _playChannel(int index, {bool fullscreen = true}) async {
     if (index < 0 || index >= _channels.length) return;
-    final channel = _channels[index];
+    final failedChannel = _channels[index];
+    widget.onPlaybackStarted?.call();
+    final previous = _player;
     final isTvDevice = MediaQuery.of(context).size.width > 700;
     final useFullscreen = fullscreen && isTvDevice;
-
-    setState(() {
-      _miniPlayerCollapsed = false;
-      _webChannelMode = false;
-      _webChannelController = null;
-      _selected = index;
-      _fullScreen = useFullscreen;
-      _starting = true;
-      _controls = true;
-      _message = null;
-      _tvNativeReady = false;
-      _tvNativePlaying = false;
-      _tvNativeBuffering = true;
-    });
+    setState(() { _selected = index; _fullScreen = useFullscreen; _starting = true; _controls = true; _message = null; });
     widget.onStateChanged?.call();
-
     if (useFullscreen) {
       _openFullscreenRoute(true);
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-      await SystemChrome.setPreferredOrientations([
-        DeviceOrientation.landscapeLeft,
-        DeviceOrientation.landscapeRight,
-      ]);
+      await SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
     } else {
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     }
-
+    _player = null; await previous?.dispose();
+    final controller = VideoPlayerController.networkUrl(Uri.parse(_channels[index].url), videoPlayerOptions: VideoPlayerOptions(allowBackgroundPlayback: false));
+    _player = controller;
     try {
-      // Always use the existing M3U channel entry and its original headers.
-      // No broadcaster pages, WebViews, external links or alternative catalogues.
-      await _tvNativeChannel.invokeMethod('stopNative').catchError((_) {});
-      final lower = channel.url.toLowerCase();
-      final mime = lower.contains('.mpd') ? 'application/dash+xml'
-          : lower.contains('.m3u8') ? 'application/x-mpegURL'
-          : lower.contains('.ts') ? 'video/mp2t'
-          : lower.contains('.mp4') ? 'video/mp4'
-          : lower.contains('.webm') ? 'video/webm'
-          : 'application/x-mpegURL';
-      final headers = <String, String>{
-        'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
-        'Accept': '*/*',
-        ...channel.headers,
-      };
-      await _tvNativeChannel.invokeMethod('playNative', {
-        'videoUrl': channel.url,
-        'videoMimeType': mime,
-        'headers': headers,
-        if (channel.drmScheme.isNotEmpty && channel.drmLicenseUrl.isNotEmpty) ...{
-          'drmScheme': channel.drmScheme,
-          'drmLicenseUrl': channel.drmLicenseUrl,
-          'drmHeaders': headers,
-        },
-        'playWhenReady': true,
-        'startMediaService': false,
-      }).timeout(const Duration(seconds: 12));
+      await controller.initialize().timeout(const Duration(seconds: 35));
+      if (!mounted || _player != controller) { await controller.dispose(); return; }
+      await controller.setVolume(_muted ? 0 : 1);
+      await controller.play();
+      if (!mounted) return;
+      setState(() => _starting = false); widget.onStateChanged?.call();
+      _controls = false;
+    } catch (_) {
+      if (_player == controller) _player = null;
+      await controller.dispose();
+      if (mounted) {
+        setState(() {
+          _channels.removeWhere((channel) => identical(channel, failedChannel));
+          _selected = -1;
+          _starting = false;
+          _message = 'A transmissão deixou de estar disponível e o canal foi ocultado.';
+        });
+        widget.onStateChanged?.call();
+      }
+    }
+  }
 
-      _startTvNativePolling();
-      var ready = false;
-      String? playbackError;
-      for (var attempt = 0; attempt < 70 && mounted && _selected == index; attempt++) {
-        await Future<void>.delayed(const Duration(milliseconds: 400));
-        final state = await _tvNativeChannel.invokeMapMethod<String, dynamic>('nativeState');
-        if (state?['ready'] == true) {
-          ready = true;
-          break;
-        }
-        final error = (state?['error'] ?? '').toString();
-        if (error.isNotEmpty) {
-          playbackError = error;
-          break;
-        }
+
+  String _officialServiceUrl(_KMTvChannel channel) {
+    final name = channel.name.toLowerCase().trim();
+    if (name.contains('sic')) return 'https://opto.sic.pt/';
+    if (name.contains('tvi')) return 'https://tviplayer.iol.pt/';
+    if (name.contains('cmtv') || name.contains('cm tv')) return 'https://www.cm-tv.pt/';
+    if (name == 'now' || name.contains('now canal')) return 'https://www.nowcanal.pt/';
+    if (name.contains('rtp')) {
+      if (RegExp(r'rtp\\s*2').hasMatch(name)) return 'https://www.rtp.pt/play/direto/rtp2';
+      if (RegExp(r'rtp\\s*3').hasMatch(name)) return 'https://www.rtp.pt/play/direto/rtp3';
+      return 'https://www.rtp.pt/play/direto/rtp1';
+    }
+    return 'https://www.rtp.pt/play/';
+  }
+
+  Future<void> _openOfficialService() async {
+    if (_selected < 0 || _selected >= _channels.length) return;
+    final url = _officialServiceUrl(_channels[_selected]);
+    try {
+      final opened = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+      if (!opened && mounted) {
+        setState(() => _message = 'Não foi possível abrir a transmissão. Verifica a ligação à internet e tenta novamente.');
       }
-      if (!ready) {
-        throw StateError(playbackError ?? 'A transmissão não ficou pronta a tempo.');
-      }
-      if (!mounted || _selected != index) return;
-      await _setTvVolume();
-      setState(() {
-        _tvNativeReady = true;
-        _tvNativePlaying = true;
-        _tvNativeBuffering = false;
-        _starting = false;
-        _controls = false;
-        _message = null;
-      });
-      widget.onStateChanged?.call();
-      _scheduleHide();
-    } catch (error) {
-      if (!mounted || _selected != index) return;
-      await _tvNativeChannel.invokeMethod('stopNative').catchError((_) {});
-      setState(() {
-        _tvNativeReady = false;
-        _tvNativePlaying = false;
-        _tvNativeBuffering = false;
-        _starting = false;
-        _controls = true;
-        _message = 'Não foi possível reproduzir ${channel.name}: $error';
-      });
-      widget.onStateChanged?.call();
+    } catch (_) {
+      if (mounted) setState(() => _message = 'Não foi possível abrir o serviço oficial. Verifica a ligação à internet e tenta novamente.');
     }
   }
 
@@ -6930,29 +6689,16 @@ Future<void> activateForTab() async {
     await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp, DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
   }
   Future<void> _closeMiniPlayer() async {
-    _hideTimer?.cancel(); _tvNativePollTimer?.cancel();
-    if (_webChannelMode && _webChannelController != null) {
-      await _webVideoCommand('pause');
-      try { await _webChannelController!.loadRequest(Uri.parse('about:blank')); } catch (_) {}
-    }
-    _webChannelController = null;
-    _webChannelMode = false;
-    if (mounted) setState(() {
-      _miniPlayerCollapsed = false;
-      _selected = -1; _starting = false; _message = null;
-      _tvNativeReady = false; _tvNativePlaying = false; _tvNativeBuffering = false;
-    });
+    _hideTimer?.cancel();
+    final old = _player; _player = null;
+    if (mounted) setState(() { _selected = -1; _starting = false; _message = null; });
     widget.onStateChanged?.call();
-    await _tvNativeChannel.invokeMethod('stopNative');
+    await old?.dispose();
   }
   Future<bool> _onBack() async { if (_fullScreen) { await _returnToChannels(); return false; } return true; }
   void _scheduleHide() {
     _hideTimer?.cancel();
-    _hideTimer = Timer(const Duration(seconds: 5), () {
-      if (mounted && _fullScreen && (_tvNativePlaying || _webChannelMode)) {
-        setState(() => _controls = false);
-      }
-    });
+    _hideTimer = Timer(const Duration(seconds: 5), () { if (mounted && _fullScreen && _player?.value.isPlaying == true) setState(() => _controls = false); });
   }
   void _revealControls({bool focusPlay = false}) {
     if (!_controls) setState(() => _controls = true);
@@ -6978,16 +6724,16 @@ Future<void> activateForTab() async {
   }
 
   Widget _channelMenu(bool tv) {
-    final searchMatching = _channels.where((c) =>
+    final allMatching = _channels.where((c) =>
       '${c.name} ${c.group}'.toLowerCase().contains(_filter.toLowerCase())).toList();
-    final allMatching = searchMatching.where((c) =>
-      _tvCategory == 1 ? _isSportsChannel(c.name) : !_isSportsChannel(c.name)).toList();
     final shown = allMatching;
+    final now = DateTime.now();
     Widget tab(String label, IconData icon, bool active, VoidCallback onTap) =>
       _TvPill(label: label, icon: icon, active: active, onTap: onTap);
 
-    final hasPlayer = this.hasPlayer;
+    final hasPlayer = _player != null && _selected >= 0 && _selected < _channels.length;
     final playlist = _channelPlaylist(shown, tv);
+    final guide = _tvSection == 1 ? _guideView(allMatching, tv, now) : null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -6997,11 +6743,20 @@ Future<void> activateForTab() async {
           child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(children: [
-              tab('Generalistas', Icons.tv_rounded, _tvCategory == 0,
-                () => setState(() => _tvCategory = 0)),
+              tab('Em direto', Icons.live_tv_rounded, _tvSection == 0,
+                () => setState(() { _tvSection = 0; _showGuide = false; })),
               const SizedBox(width: 7),
-              tab('Desporto', Icons.sports_soccer_rounded, _tvCategory == 1,
-                () => setState(() => _tvCategory = 1)),
+              tab('Programação', Icons.calendar_month_rounded, _tvSection == 1,
+                () => setState(() { _tvSection = 1; _showGuide = true; })),
+
+              if (!_loading && _programmes.isNotEmpty) ...[
+                const SizedBox(width: 12),
+                const Row(children: [
+                  Icon(Icons.circle, color: Color(0xFFE50935), size: 7),
+                  SizedBox(width: 5),
+                  Text('EPG disponível', style: TextStyle(color: Colors.white54, fontSize: 10)),
+                ]),
+              ],
             ]),
           ),
         ),
@@ -7043,7 +6798,9 @@ Future<void> activateForTab() async {
                       icon: const Icon(Icons.refresh_rounded), label: const Text('Tentar novamente')),
                   ]),
                 ))
-              : tv
+              : guide != null
+                  ? guide
+                  : tv
                     ? Padding(
                       padding: const EdgeInsets.fromLTRB(30, 2, 30, 22),
                       child: Row(
@@ -7088,25 +6845,6 @@ Future<void> activateForTab() async {
                     ),
         ),
       ],
-    );
-  }
-
-  Widget _channelLogoFallback(String name) {
-    final key = _normaliseTvName(name);
-    final label = key == 'traceurban' ? 'TRACE' : name.toUpperCase();
-    return Center(
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Text(label,
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: key == 'traceurban' ? 11 : 13,
-            fontWeight: FontWeight.w900,
-            letterSpacing: key == 'traceurban' ? 1.0 : 0.3,
-          ),
-        ),
-      ),
     );
   }
 
@@ -7155,8 +6893,8 @@ Future<void> activateForTab() async {
                       borderRadius: BorderRadius.circular(10)),
                     child: channel.logo.isNotEmpty
                       ? CachedNetworkImage(imageUrl: channel.logo, fit: BoxFit.contain,
-                          errorWidget: (_, __, ___) => _channelLogoFallback(channel.name))
-                      : _channelLogoFallback(channel.name),
+                          errorWidget: (_, __, ___) => const Icon(Icons.live_tv_rounded, color: Colors.white60))
+                      : const Icon(Icons.live_tv_rounded, color: Colors.white60),
                   ),
                   const SizedBox(width: 10),
                   Expanded(child: Column(
@@ -7209,40 +6947,12 @@ Future<void> activateForTab() async {
 
   Widget _miniChannelPlayer(bool tv) {
     final channel = _channels[_selected];
-    final ready = _tvNativeReady;
-    if (_miniPlayerCollapsed) {
-      return Container(
-        height: tv ? 76 : 58,
-        padding: EdgeInsets.symmetric(horizontal: tv ? 14 : 9, vertical: 5),
-        decoration: BoxDecoration(color: const Color(0xFF090D14), borderRadius: BorderRadius.circular(13), border: Border.all(color: Colors.white.withOpacity(0.10))),
-        child: Row(children: [
-          SizedBox(
-            width: tv ? 68 : 48,
-            height: tv ? 48 : 38,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(7),
-              child: _webChannelMode && _webChannelController != null
-                  ? Offstage(offstage: true, child: SizedBox.expand(child: WebViewWidget(controller: _webChannelController!)))
-                  : const ColoredBox(color: Colors.black,
-                      child: Icon(Icons.live_tv_rounded, color: kBlueSoft, size: 24)),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(channel.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12)),
-            const SizedBox(height: 2),
-            Text(_tvNativeBuffering ? 'A ligar…' : (_tvNativePlaying ? 'EM DIRETO' : 'EM PAUSA'), style: const TextStyle(color: kBlueSoft, fontSize: 9, fontWeight: FontWeight.w800, letterSpacing: .6)),
-          ])),
-          IconButton(tooltip: _tvNativePlaying ? 'Pausar' : 'Reproduzir', onPressed: !ready ? null : _toggleTvPlayback, icon: Icon(_tvNativePlaying ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.white, size: 25)),
-          IconButton(tooltip: 'Fechar leitor e parar transmissão', onPressed: _closeMiniPlayer, icon: const Icon(Icons.close_rounded, color: Colors.white70, size: 19)),
-        ]),
-      );
-    }
+    final controller = _player;
+    final ready = controller?.value.isInitialized == true;
     final current = _programme(channel);
     return Focus(
       autofocus: tv,
       onKeyEvent: (_, event) {
-        if (tv && _webChannelMode) return KeyEventResult.ignored;
         if (tv && event is KeyDownEvent &&
             (event.logicalKey == LogicalKeyboardKey.select ||
              event.logicalKey == LogicalKeyboardKey.enter ||
@@ -7259,7 +6969,16 @@ Future<void> activateForTab() async {
         children: [
           InkWell(
             onTap: () async {
-              await _openChannelFullscreen();
+              if (tv) {
+                await _openChannelFullscreen();
+              } else if (ready) {
+                if (controller!.value.isPlaying) {
+                  await controller.pause();
+                } else {
+                  await controller.play();
+                }
+                if (mounted) setState(() {});
+              }
             },
             borderRadius: BorderRadius.circular(16),
             child: AspectRatio(
@@ -7272,22 +6991,24 @@ Future<void> activateForTab() async {
                   border: Border.all(color: kBluePrimary.withOpacity(0.42), width: 1.2),
                 ),
                 child: Stack(fit: StackFit.expand, children: [
-                  if (_webChannelMode && _webChannelController != null && !_fullScreen)
-                    SizedBox.expand(child: WebViewWidget(controller: _webChannelController!))
-                  else if (ready && !_fullScreen)
-                    const AndroidView(viewType: 'km.exoplayer/player')
+                  if (ready)
+                    FittedBox(
+                      fit: BoxFit.contain,
+                      child: SizedBox(
+                        width: controller!.value.size.width,
+                        height: controller.value.size.height,
+                        child: VideoPlayer(controller),
+                      ),
+                    )
                   else
                     const Center(child: Icon(Icons.live_tv_rounded, color: Colors.white54, size: 42)),
                   if (!tv) Positioned(
-                    right: 7, top: 7,
+                    right: 12, top: 10,
                     child: IconButton(
-                      tooltip: 'Recolher para mini player',
-                      onPressed: () { if (mounted) setState(() => _miniPlayerCollapsed = true); widget.onStateChanged?.call(); },
-                      visualDensity: VisualDensity.compact,
-                      constraints: const BoxConstraints.tightFor(width: 30, height: 30),
-                      padding: EdgeInsets.zero,
+                      tooltip: 'Fechar reprodução',
+                      onPressed: _closeMiniPlayer,
                       style: IconButton.styleFrom(backgroundColor: Colors.black54),
-                      icon: const Icon(Icons.close_rounded, color: Colors.white, size: 17),
+                      icon: const Icon(Icons.close_rounded, color: Colors.white),
                     ),
                   ),
                 ]),
@@ -7309,72 +7030,107 @@ Future<void> activateForTab() async {
     );
   }
 
+  Widget _guideView(List<_KMTvChannel> shown, bool tv, DateTime now) {
+    if (_programmes.isEmpty) {
+      return Center(child: Text(
+        'A programação EPG não está disponível neste momento.\nPodes continuar a ver os canais.',
+        textAlign: TextAlign.center,
+        style: const TextStyle(color: Colors.white60, height: 1.5),
+      ));
+    }
+    return ListView.separated(
+      padding: EdgeInsets.fromLTRB(tv ? 30 : 4, 4, tv ? 30 : 4, 24),
+      itemCount: shown.length,
+      separatorBuilder: (_, __) => Divider(color: Colors.white.withOpacity(0.07), height: 1),
+      itemBuilder: (context, i) {
+        final channel = shown[i];
+        final current = _programme(channel);
+        final next = _programme(channel, next: true);
+        final progress = current == null ? 0.0 :
+          ((now.toUtc().difference(current.start).inSeconds /
+            current.stop.difference(current.start).inSeconds).clamp(0.0, 1.0));
+        return InkWell(
+          onTap: () => _playChannel(_channels.indexOf(channel), fullscreen: false),
+          borderRadius: BorderRadius.circular(15),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
+            child: Row(children: [
+              SizedBox(width: tv ? 112 : 76, height: 48,
+                child: channel.logo.isNotEmpty
+                  ? CachedNetworkImage(imageUrl: channel.logo, fit: BoxFit.contain,
+                      errorWidget: (_, __, ___) => const Icon(Icons.live_tv_rounded, color: Colors.white54))
+                  : const Icon(Icons.live_tv_rounded, color: Colors.white54)),
+              const SizedBox(width: 12),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(channel.name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 5),
+                if (current != null) ...[
+                  Row(children: [
+                    const Text('AGORA', style: TextStyle(color: kBluePrimary, fontSize: 9, fontWeight: FontWeight.w900)),
+                    const SizedBox(width: 7),
+                    Expanded(child: Text(current.title, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white, fontSize: 12))),
+                    Text('${TimeOfDay.fromDateTime(current.start.toLocal()).format(context)}',
+                      style: const TextStyle(color: Colors.white38, fontSize: 10)),
+                  ]),
+                  const SizedBox(height: 6),
+                  ClipRRect(borderRadius: BorderRadius.circular(5),
+                    child: LinearProgressIndicator(value: progress, minHeight: 3,
+                      backgroundColor: Colors.white12, valueColor: const AlwaysStoppedAnimation(kBluePrimary))),
+                ] else
+                  const Text('Sem informação do programa atual', style: TextStyle(color: Colors.white38, fontSize: 10)),
+                if (next != null) Padding(
+                  padding: const EdgeInsets.only(top: 5),
+                  child: Text('A seguir · ${TimeOfDay.fromDateTime(next.start.toLocal()).format(context)}  ${next.title}',
+                    maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white54, fontSize: 10)),
+                ),
+              ])),
+              const SizedBox(width: 8),
+              const Icon(Icons.play_circle_outline_rounded, color: Colors.white70, size: 25),
+            ]),
+          ),
+        );
+      },
+    );
+  }
+
   Widget _playerView(bool tv) {
-    final channel = _channels[_selected];
-    final ready = _tvNativeReady; final playing = _tvNativePlaying;
+    final channel = _channels[_selected]; final c = _player;
+    final ready = c?.value.isInitialized == true; final playing = ready && c!.value.isPlaying;
     final current = _programme(channel); final upcoming = _programme(channel, next: true);
     return Focus(autofocus: true, onKeyEvent: (_, event) {
       if (event is KeyDownEvent) {
         final key = event.logicalKey;
-        if (_webChannelMode) {
-          if (key == LogicalKeyboardKey.escape || key == LogicalKeyboardKey.goBack ||
-              key == LogicalKeyboardKey.browserBack) {
-            _returnToChannels();
-            return KeyEventResult.handled;
-          }
-          if (key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.arrowDown ||
-              key == LogicalKeyboardKey.arrowLeft || key == LogicalKeyboardKey.arrowRight) {
-            if (!_controls) {
-              _revealControls(focusPlay: true);
-              return KeyEventResult.handled;
-            }
-            return KeyEventResult.ignored;
-          }
-          if (key == LogicalKeyboardKey.select || key == LogicalKeyboardKey.enter ||
-              key == LogicalKeyboardKey.numpadEnter || key == LogicalKeyboardKey.gameButtonA ||
-              key == LogicalKeyboardKey.space) {
-            if (!_controls) {
-              _revealControls(focusPlay: true);
-            } else {
-              unawaited(_toggleTvPlayback());
-            }
-            return KeyEventResult.handled;
-          }
-          return KeyEventResult.ignored;
+        if (key == LogicalKeyboardKey.arrowRight) {
+          _changeChannel(1); return KeyEventResult.handled;
         }
-        if (key == LogicalKeyboardKey.arrowRight || key == LogicalKeyboardKey.arrowLeft) {
-          if (_controls) return KeyEventResult.ignored;
-          _changeChannel(key == LogicalKeyboardKey.arrowRight ? 1 : -1);
-          return KeyEventResult.handled;
-        }
-        if (key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.arrowDown) {
-          if (!_controls) {
-            _revealControls(focusPlay: true);
-            return KeyEventResult.handled;
-          }
-          return KeyEventResult.ignored;
+        if (key == LogicalKeyboardKey.arrowLeft) {
+          _changeChannel(-1); return KeyEventResult.handled;
         }
         if (key == LogicalKeyboardKey.select || key == LogicalKeyboardKey.enter ||
             key == LogicalKeyboardKey.numpadEnter || key == LogicalKeyboardKey.gameButtonA ||
             key == LogicalKeyboardKey.space) {
-          if (!_controls) {
-            _revealControls(focusPlay: true);
-          } else {
-            unawaited(_toggleTvPlayback());
-          }
           return KeyEventResult.handled;
         }
         if (key == LogicalKeyboardKey.escape || key == LogicalKeyboardKey.goBack || key == LogicalKeyboardKey.browserBack) { _returnToChannels(); return KeyEventResult.handled; }
       }
       return KeyEventResult.ignored;
-    }, child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: _revealControls, child: Stack(fit: StackFit.expand, children: [
-      if (_webChannelMode && _webChannelController != null)
-        Positioned.fill(child: WebViewWidget(controller: _webChannelController!))
-      else if (ready)
-        const Positioned.fill(child: AndroidView(viewType: 'km.exoplayer/player'))
-      else const Center(child: CircularProgressIndicator(color: kBluePrimary)),
+    }, child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () {}, child: Stack(fit: StackFit.expand, children: [
+      if (ready) Positioned.fill(
+        child: ClipRect(
+          child: FittedBox(
+            fit: BoxFit.contain,
+            child: SizedBox(
+              width: c!.value.size.width,
+              height: c.value.size.height,
+              child: VideoPlayer(c),
+            ),
+          ),
+        ),
+      ) else const Center(child: CircularProgressIndicator(color: kBluePrimary)),
       if (_starting) const Center(child: CircularProgressIndicator(color: kBluePrimary)),
-      if (_controls) Container(
+      if (_controls && !tv) Container(
         decoration: BoxDecoration(
           gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
             colors: [Colors.black.withOpacity(0.62), Colors.transparent, Colors.black.withOpacity(0.70)],
@@ -7393,7 +7149,7 @@ Future<void> activateForTab() async {
             tooltip: _muted ? 'Ativar som' : 'Silenciar',
             onPressed: () async {
               _muted = !_muted;
-              await _setTvVolume();
+              await c?.setVolume(_muted ? 0 : 1);
               if (mounted) setState(() {});
               _revealControls();
             },
@@ -7421,7 +7177,7 @@ Future<void> activateForTab() async {
             focusNode: _tvPlayFocus,
             autofocus: true,
             iconSize: tv ? 58 : 48,
-            onPressed: () { if (ready) unawaited(_toggleTvPlayback()); _revealControls(); },
+            onPressed: () { if (ready) { playing ? c!.pause() : c!.play(); } _revealControls(); },
             icon: Icon(playing ? Icons.pause_circle_filled : Icons.play_circle_fill, color: Colors.white)), 
           IconButton(iconSize: tv ? 46 : 38, onPressed: () => _changeChannel(1), icon: const Icon(Icons.chevron_right, color: Colors.white)),
         ]),
