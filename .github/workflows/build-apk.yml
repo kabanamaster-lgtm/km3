@@ -1,4 +1,5 @@
 name: KM Android APK
+# Build the latest restored Deezer/NewPipe lookup and mobile player layout.
 
 on:
   workflow_dispatch:
