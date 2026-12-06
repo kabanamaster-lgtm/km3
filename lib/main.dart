@@ -2725,24 +2725,22 @@ class _HomeScreenState extends State<HomeScreen>
     final manifest = await _yt.videos.streamsClient.getManifest(videoId)
         .timeout(const Duration(seconds: 12));
 
-    // Match the old main branch: use a single muxed YouTube stream first.
-    // It contains both audio and video and does not depend on synchronising
-    // two independently extracted URLs.
-    final muxed = manifest.muxed
-        .where((stream) =>
-            stream.videoQuality.index <= maxQuality.index)
-        .toList()
-      ..sortByVideoQuality();
-    if (muxed.isNotEmpty) return muxed.first.url.toString();
-
-    // HLS is only a fallback when no progressive muxed stream is offered.
+    // Restore the exact main-branch preference: adaptive HLS first,
+    // then one progressive muxed stream carrying audio and video together.
     final hlsStreams = manifest.streams
         .whereType<yt.HlsMuxedStreamInfo>()
         .where((stream) =>
             stream.videoQuality.index <= yt.VideoQuality.high720.index)
         .toList()
       ..sortByVideoQuality();
-    return hlsStreams.isNotEmpty ? hlsStreams.first.url.toString() : null;
+    if (hlsStreams.isNotEmpty) return hlsStreams.first.url.toString();
+
+    final muxed = manifest.muxed
+        .where((stream) =>
+            stream.videoQuality.index <= maxQuality.index)
+        .toList()
+      ..sortByVideoQuality();
+    return muxed.isNotEmpty ? muxed.first.url.toString() : null;
   }
 
   Future<String?> _resolveStreamUrlInternal(KMTrack t,
@@ -3171,7 +3169,9 @@ class _HomeScreenState extends State<HomeScreen>
         unawaited(_savePlaybackCache());
         // Pre-resolve the same muxed URL used by the original main branch.
         // This keeps the next track ready without a second audio extractor.
-        unawaited(_resolveStreamUrl(next).catchError((_) => null));
+        unawaited(() async {
+          await _resolveStreamUrl(next);
+        }());
       }
     }());
   }
