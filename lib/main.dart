@@ -736,7 +736,11 @@ class _HomeScreenState extends State<HomeScreen>
       if (call.method == 'interaction' && mounted && _cur != null) {
         final interaction = call.arguments?.toString() ?? '';
         if (interaction == 'tap' && _musicVideoMode && !_musicVideoFullscreen) {
-          unawaited(_openMusicVideoFullscreen());
+          if (!_playerControlsVisible) {
+            _revealPlayerControls();
+          } else {
+            unawaited(_openMusicVideoFullscreen());
+          }
         } else {
           _revealPlayerControls(focusPlay: interaction == 'key');
         }
@@ -3274,7 +3278,11 @@ class _HomeScreenState extends State<HomeScreen>
 
   void _handleMusicMediaTap() {
     if (_musicVideoMode && !_musicVideoFullscreen) {
-      unawaited(_openMusicVideoFullscreen());
+      if (!_playerControlsVisible) {
+        _revealPlayerControls();
+      } else {
+        unawaited(_openMusicVideoFullscreen());
+      }
       return;
     }
     _revealPlayerControls(focusPlay: true);
@@ -3288,9 +3296,11 @@ class _HomeScreenState extends State<HomeScreen>
     final position = (_dragging ? _dragMs : _nativePositionMs)
         .clamp(0.0, duration);
     final compact = !fullscreen;
-    return IgnorePointer(
-      ignoring: !_playerControlsVisible,
-      child: AnimatedOpacity(
+    return ExcludeFocus(
+      excluding: !_playerControlsVisible,
+      child: IgnorePointer(
+        ignoring: !_playerControlsVisible,
+        child: AnimatedOpacity(
         opacity: _playerControlsVisible ? 1 : 0,
         duration: const Duration(milliseconds: 180),
         child: Stack(
@@ -3376,6 +3386,7 @@ class _HomeScreenState extends State<HomeScreen>
                           color: Colors.white, size: fullscreen ? 34 : 24),
                       ),
                       IconButton(
+                        focusNode: _playerControlsFocusNode,
                         tooltip: _nativePlaying ? 'Pausa' : 'Reproduzir',
                         visualDensity: VisualDensity.compact,
                         constraints: BoxConstraints.tightFor(
@@ -3474,6 +3485,7 @@ class _HomeScreenState extends State<HomeScreen>
               ),
             ),
           ],
+        ),
         ),
       ),
     );
