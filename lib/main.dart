@@ -6560,11 +6560,12 @@ Future<void> activateForTab() async {
       for (final channel in channels) {
         deduplicated.putIfAbsent(_normaliseTvName(channel.name), () => channel);
       }
-      const testChannels = {'cnnportugal', 'tvi', 'vmais', 'tvificcao', 'tvireality'};
+      // Restore the complete recognised channel list. The five-channel
+      // restriction was only for a temporary playback test and hid the rest
+      // of the existing M3U/EPG catalogue.
       channels
         ..clear()
-        ..addAll(deduplicated.values.where((channel) =>
-          testChannels.contains(_normaliseTvName(channel.name))));
+        ..addAll(deduplicated.values);
       if (!mounted) return;
       setState(() {
         _channels..clear()..addAll(channels);

@@ -1,5 +1,6 @@
 package com.example.km_app
 import android.content.Context
+import android.net.Uri
 import android.graphics.Color
 import android.view.View
 import android.widget.FrameLayout
@@ -85,12 +86,22 @@ internal object KMNativePlayer {
 
     private fun mediaFactory(
         ctx: Context,
-        requestHeaders: Map<*, *>? = null
+        requestHeaders: Map<*, *>? = null,
+        mediaUrl: String? = null
     ): DefaultMediaSourceFactory {
         val headers = linkedMapOf(
             "User-Agent" to "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
             "Accept" to "*/*"
         )
+        // YouTube/googlevideo stream URLs require the same origin context
+        // used by the previous working audio-first player. Keep resolver-
+        // supplied headers authoritative, but restore safe YouTube defaults.
+        val host = runCatching { Uri.parse(mediaUrl.orEmpty()).host?.lowercase().orEmpty() }.getOrDefault("")
+        if (host.endsWith("youtube.com") || host.endsWith("googlevideo.com") ||
+            host.endsWith("youtube-nocookie.com")) {
+            headers["Referer"] = "https://www.youtube.com/"
+            headers["Origin"] = "https://www.youtube.com"
+        }
         requestHeaders?.forEach { (key, value) ->
             if (key != null && value != null) headers[key.toString()] = value.toString()
         }
@@ -110,7 +121,7 @@ internal object KMNativePlayer {
         val builder = MediaItem.Builder().setUri(audioUrl)
         args["audioMimeType"]?.toString()?.takeIf { it.isNotBlank() }?.let { builder.setMimeType(it) }
         val headers = args["headers"] as? Map<*, *>
-        val source = mediaFactory(ctx, headers).createMediaSource(builder.build())
+        val source = mediaFactory(ctx, headers, audioUrl).createMediaSource(builder.build())
         lastError = null
         p.setMediaSource(source)
         p.prepare()
@@ -133,7 +144,7 @@ internal object KMNativePlayer {
         val audioUrl = args["audioUrl"]?.toString().orEmpty()
         require(videoUrl.startsWith("http")) { "URL de vídeo inválido." }
         val p = getOrCreate(ctx)
-        val factory = mediaFactory(ctx, args["headers"] as? Map<*, *>)
+        val factory = mediaFactory(ctx, args["headers"] as? Map<*, *>, videoUrl)
         val videoBuilder = MediaItem.Builder().setUri(videoUrl)
         args["videoMimeType"]?.toString()?.takeIf { it.isNotBlank() }?.let { videoBuilder.setMimeType(it) }
         val drmScheme = args["drmScheme"]?.toString()?.lowercase()
