@@ -101,12 +101,18 @@ internal object NewPipeExtractorBridge {
                 val videoCandidates = info.getVideoOnlyStreams().filter {
                     it.getContent().startsWith("http") && it.getHeight() > 0 && it.getHeight() <= maxHeight
                 }
-                val videoOnly = videoCandidates.maxByOrNull { it.getHeight() }
+                // Prefer 720p or better; only use a lower resolution when
+                // YouTube does not provide any stream at or above 720p.
+                val preferredVideo = videoCandidates.filter { it.getHeight() >= 720 }
+                val videoOnly = (if (preferredVideo.isNotEmpty()) preferredVideo else videoCandidates)
+                    .maxByOrNull { it.getHeight() }
                 val muxedCandidates = info.getVideoStreams().filter {
                     !it.isVideoOnly() && it.getContent().startsWith("http") &&
                         it.getHeight() > 0 && it.getHeight() <= maxHeight
                 }
-                val muxed = muxedCandidates.maxByOrNull { it.getHeight() }
+                val preferredMuxed = muxedCandidates.filter { it.getHeight() >= 720 }
+                val muxed = (if (preferredMuxed.isNotEmpty()) preferredMuxed else muxedCandidates)
+                    .maxByOrNull { it.getHeight() }
                 val audio = audios.maxByOrNull { it.getAverageBitrate() }
                 // Escolher a maior resolução disponível. Usar muxed quando tem
                 // qualidade igual/superior; caso contrário juntar vídeo+áudio
