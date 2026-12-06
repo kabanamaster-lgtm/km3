@@ -2977,6 +2977,7 @@ class _HomeScreenState extends State<HomeScreen>
       final nextQueue = <KMTrack>[track, ...ordered];
       setState(() {
         _queue = nextQueue;
+        _qIdx = 0;
         _relatedQueuePrepared = true;
       });
       _prefetchNext(nextQueue, 0);
