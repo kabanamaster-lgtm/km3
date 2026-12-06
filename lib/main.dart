@@ -6403,7 +6403,7 @@ class _HomeScreenState extends State<HomeScreen>
                                                               CircularProgressIndicator(
                                                                   color:
                                                                       kBluePrimary)),
-                                                    )
+                                                    ),
 
                                                     if (_searchCtrl.text.trim().isEmpty && _personalSearchSuggestions().isNotEmpty) ...[
                                                       const SizedBox(height: 22),
