@@ -2066,8 +2066,10 @@ class _HomeScreenState extends State<HomeScreen>
   Future<void> _pauseMusicForTv() async {
     _miniPlayerControlsHideTimer?.cancel();
     if (mounted) setState(() {
-      _minimized = _cur != null;
-      _miniPlayerControlsVisible = true;
+      // Na aba TV não existe miniplayer de música: a emissão ocupa o ecrã.
+      _minimized = false;
+      _miniPlayerControlsVisible = false;
+      _lastMiniPlayer = 'none';
     });
     // The TV and music players share one native ExoPlayer. Save the exact
     // music position before TV replaces its media item.
@@ -2098,9 +2100,9 @@ class _HomeScreenState extends State<HomeScreen>
 
   Future<void> _syncPlaybackForTab(int idx, int previousTab) async {
     if (idx == 3) {
-      // A navegação não troca a fonte de áudio. Se a música estiver ativa,
-      // mantém-na a tocar; a TV só assume quando se escolhe um canal.
-      if (_cur != null && _nativeReady && _nativePlaying) return;
+      // Entrar na TV interrompe imediatamente qualquer música e remove
+      // o miniplayer antes de iniciar/retomar o canal selecionado.
+      await _pauseMusicForTv();
       await _tvScreenKey.currentState?.activateForTab();
       return;
     }
@@ -2119,14 +2121,17 @@ class _HomeScreenState extends State<HomeScreen>
     if (idx < 0 || idx > 3) return;
     final previousTab = _tab;
     setState(() {
-      // O separador não altera qual leitor está ativo.
       _tab = idx;
-      if (_cur != null && _nativeReady) {
+      if (idx == 3) {
+        _minimized = false;
+        _miniPlayerControlsVisible = false;
+        _lastMiniPlayer = 'none';
+      } else if (_cur != null && _nativeReady) {
         _minimized = true;
         _miniPlayerControlsVisible = true;
       }
     });
-    if (_cur != null && _nativeReady) _scheduleMiniPlayerControlsHide();
+    if (idx != 3 && _cur != null && _nativeReady) _scheduleMiniPlayerControlsHide();
     unawaited(_syncPlaybackForTab(idx, previousTab));
     if (idx == 1 && _isTvDevice) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -4836,8 +4841,12 @@ class _HomeScreenState extends State<HomeScreen>
           LayoutBuilder(
             builder: (context, constraints) {
               // Destaques panorâmicos para ecrãs largos, legíveis à distância.
-              final cardWidth = (constraints.maxWidth * 0.22).clamp(240.0, 320.0);
-              final cardHeight = cardWidth * 0.68;
+              // Na Android TV, Destaques usa capas verticais de single (2:3).
+              // O telefone mantém o cartão panorâmico original.
+              final cardWidth = tv
+                  ? (constraints.maxWidth * 0.15).clamp(180.0, 230.0)
+                  : (constraints.maxWidth * 0.22).clamp(240.0, 320.0);
+              final cardHeight = tv ? cardWidth * 1.5 : cardWidth * 0.68;
               return SizedBox(
                 height: cardHeight,
                 child: ListView.separated(
@@ -7452,27 +7461,11 @@ Future<void> activateForTab() async {
     final controller = _player;
     final ready = controller?.value.isInitialized == true;
     final current = _programme(channel);
-    return Focus(
-      autofocus: false,
-      canRequestFocus: true,
-      skipTraversal: false,
-      onKeyEvent: (node, event) {
-        if (node.hasPrimaryFocus &&
-            tv && event is KeyDownEvent &&
-            (event.logicalKey == LogicalKeyboardKey.select ||
-             event.logicalKey == LogicalKeyboardKey.enter ||
-             event.logicalKey == LogicalKeyboardKey.numpadEnter ||
-             event.logicalKey == LogicalKeyboardKey.gameButtonA ||
-             event.logicalKey == LogicalKeyboardKey.space)) {
-          unawaited(_openChannelFullscreen());
-          return KeyEventResult.handled;
-        }
-        return KeyEventResult.ignored;
-      },
-      child: Column(
+    return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           InkWell(
+            autofocus: tv,
             onTap: () async {
               if (!ready) return;
               // Na Android TV, OK no vídeo abre a emissão em ecrã inteiro.
@@ -7519,24 +7512,6 @@ Future<void> activateForTab() async {
                     )
                   else
                     const Center(child: Icon(Icons.live_tv_rounded, color: Colors.white54, size: 42)),
-                  if (widget.isTvDevice)
-                    Positioned(
-                      top: 8,
-                      right: 8,
-                      child: Material(
-                        color: Colors.black.withOpacity(0.72),
-                        shape: const CircleBorder(),
-                        child: IconButton(
-                          tooltip: 'Ecrã inteiro',
-                          onPressed: _openChannelFullscreen,
-                          icon: const Icon(
-                            Icons.fullscreen_rounded,
-                            color: Colors.white,
-                            size: 26,
-                          ),
-                        ),
-                      ),
-                    ),
                 ]),
               ),
               );
@@ -7553,8 +7528,7 @@ Future<void> activateForTab() async {
             ])),
           ]),
         ],
-      ),
-    );
+      );
   }
 
   Widget _guideView(List<_KMTvChannel> shown, bool tv, DateTime now) {
