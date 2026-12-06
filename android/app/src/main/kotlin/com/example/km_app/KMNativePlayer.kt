@@ -157,7 +157,7 @@ internal class KMExoPlayerPlatformView(
         useController = false
         // The Flutter frame is sized to the source ratio (16:9, 4:3, etc.).
         // FIT preserves the original image instead of cropping its edges.
-        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
         setShutterBackgroundColor(Color.BLACK)
     }
     private val root = FrameLayout(context).apply {
