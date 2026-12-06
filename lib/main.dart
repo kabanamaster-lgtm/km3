@@ -5397,63 +5397,7 @@ class _HomeScreenState extends State<HomeScreen>
                     ),
                   ),
                 ),
-              if (horizontal && !_lyricsEnabled)
-                Positioned(
-                  left: 12,
-                  right: 12,
-                  bottom: 14,
-                  child: Center(
-                    child: Wrap(
-                      alignment: WrapAlignment.center,
-                      spacing: 10,
-                      runSpacing: 8,
-                      children: [
-                        _CardBtn(
-                          radius: 16,
-                          active: _musicVideoMode,
-                          onTap: _toggleMusicVideo,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
-                            child: Row(mainAxisSize: MainAxisSize.min, children: [
-                              Icon(_musicVideoMode ? Icons.music_note_rounded : Icons.play_circle_outline_rounded,
-                                color: Colors.white, size: 17),
-                              const SizedBox(width: 6),
-                              Text(_musicVideoMode ? 'Áudio' : 'Vídeo',
-                                style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
-                            ]),
-                          ),
-                        ),
-                        _CardBtn(
-                          radius: 16,
-                          active: _nextLyricsEnabled,
-                          onTap: _toggleLyrics,
-                          child: const Padding(
-                            padding: EdgeInsets.symmetric(horizontal: 13, vertical: 8),
-                            child: Row(mainAxisSize: MainAxisSize.min, children: [
-                              Icon(Icons.lyrics_rounded, color: Colors.white, size: 17),
-                              SizedBox(width: 6),
-                              Text('Letra', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
-                            ]),
-                          ),
-                        ),
-                        _CardBtn(
-                          radius: 16,
-                          active: _queueShuffled,
-                          onTap: _shuffleRelatedTracks,
-                          child: const Padding(
-                            padding: EdgeInsets.symmetric(horizontal: 13, vertical: 8),
-                            child: Row(mainAxisSize: MainAxisSize.min, children: [
-                              Icon(Icons.shuffle_rounded, color: Colors.white, size: 17),
-                              SizedBox(width: 6),
-                              Text('Misturar', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
-                            ]),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-        
+
 
             ],
           ),
@@ -5805,6 +5749,72 @@ class _HomeScreenState extends State<HomeScreen>
       ),
     );
 
+    // Ações da Android TV ficam numa faixa própria entre a imagem e o leitor.
+    // Assim não tapam a capa/vídeo nem ficam coladas aos controlos de reprodução.
+    final wideMediaActions = Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          _CardBtn(
+            radius: 18,
+            active: _musicVideoMode,
+            onTap: _toggleMusicVideo,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
+              decoration: BoxDecoration(
+                color: _musicVideoMode ? kBlueDeep.withOpacity(0.65) : Colors.white.withOpacity(0.06),
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(_musicVideoMode ? Icons.music_note_rounded : Icons.play_circle_outline_rounded,
+                    color: Colors.white, size: 20),
+                const SizedBox(width: 8),
+                Text(_musicVideoMode ? 'Áudio' : 'Vídeo',
+                    style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700)),
+              ]),
+            ),
+          ),
+          const SizedBox(width: 20),
+          _CardBtn(
+            radius: 18,
+            active: _nextLyricsEnabled,
+            onTap: _toggleLyrics,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
+              decoration: BoxDecoration(
+                color: _nextLyricsEnabled ? kBlueDeep.withOpacity(0.65) : Colors.white.withOpacity(0.06),
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(Icons.lyrics_rounded, color: Colors.white, size: 20),
+                SizedBox(width: 8),
+                Text('Letra', style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700)),
+              ]),
+            ),
+          ),
+          const SizedBox(width: 20),
+          _CardBtn(
+            radius: 18,
+            active: _queueShuffled,
+            onTap: _shuffleRelatedTracks,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
+              decoration: BoxDecoration(
+                color: _queueShuffled ? kBlueDeep.withOpacity(0.65) : Colors.white.withOpacity(0.06),
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(Icons.shuffle_rounded, color: Colors.white, size: 20),
+                SizedBox(width: 8),
+                Text('Misturar', style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700)),
+              ]),
+            ),
+          ),
+        ],
+      ),
+    );
+
     final secondaryCard = relatedCard;
 
     if (horizontal) {
@@ -5825,6 +5835,7 @@ class _HomeScreenState extends State<HomeScreen>
                 ),
               ),
             ),
+            if (!_lyricsEnabled) wideMediaActions,
             wideTransportPanel,
           ],
         ),
