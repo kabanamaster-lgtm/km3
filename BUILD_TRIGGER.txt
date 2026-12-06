@@ -1,0 +1,1 @@
+Temporary trigger for the user-approved KM Android APK build on 2026-12-06. This file has no application effect and will be removed after the workflow is queued.
