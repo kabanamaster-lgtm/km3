@@ -73,32 +73,14 @@ internal object NewPipeExtractorBridge {
             try {
                 ensureInitialized()
                 val info = StreamInfo.getInfo("https://www.youtube.com/watch?v=$videoId")
-                val audioStreams = info.getAudioStreams()
+                val selected = info.getAudioStreams()
                     .filter { it.getContent().startsWith("http") }
-                // Rank the common 128–192 kbps range first, then MP4/AAC,
-                // then bitrate. Keep several alternatives for decoder/CDN
-                // failures instead of trusting one extracted URL.
-                val rankedStreams = audioStreams
-                    .sortedByDescending { it.getAverageBitrate() }
-                    .sortedByDescending {
-                        (it.getFormat()?.getMimeType() ?: "")
-                            .contains("mp4", ignoreCase = true)
-                    }
-                    .sortedByDescending { it.getAverageBitrate() in 128_000..192_000 }
-                val selected = rankedStreams.firstOrNull()
+                    .maxByOrNull { it.getAverageBitrate() }
                     ?: throw IllegalStateException("NewPipe não encontrou uma stream de áudio.")
-                val candidates = rankedStreams.take(5).map { stream ->
-                    mapOf(
-                        "audioUrl" to stream.getContent(),
-                        "audioMimeType" to (stream.getFormat()?.getMimeType() ?: ""),
-                        "bitrate" to stream.getAverageBitrate()
-                    )
-                }
                 val data = mapOf(
                     "audioUrl" to selected.getContent(),
                     "audioMimeType" to (selected.getFormat()?.getMimeType() ?: ""),
-                    "bitrate" to selected.getAverageBitrate(),
-                    "audioCandidates" to candidates
+                    "bitrate" to selected.getAverageBitrate()
                 )
                 mainHandler.post { result.success(data) }
             } catch (error: Throwable) {
