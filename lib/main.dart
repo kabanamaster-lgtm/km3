@@ -6213,7 +6213,14 @@ class _HomeScreenState extends State<HomeScreen>
                               KMTvScreen(
                                 key: _tvScreenKey,
                                 embedded: true,
-                                onStateChanged: () { if (mounted) setState(() {}); },
+                                onStateChanged: () {
+                                   if (!mounted) return;
+                                   setState(() {
+                                     if (_lastMiniPlayer == 'tv' &&
+                                         _tvScreenKey.currentState?.hasPlayer != true &&
+                                         _cur != null) _lastMiniPlayer = 'music';
+                                   });
+                                 },
                                 onOpenTvTab: () => _selectTab(3),
                                  onPlaybackStarted: () { if (mounted) setState(() => _lastMiniPlayer = 'tv'); },
                                  isTvDevice: tv,
@@ -6346,7 +6353,7 @@ class _KMTvScreenState extends State<KMTvScreen> {
     // Se a playlist não disponibilizar CNN, recuar para o canal TVI principal.
     final cnn = _channels.indexWhere((channel) {
       final name = normalise(channel.name);
-      return name == 'cnnportugal' || name.startsWith('cnnportugalhd');
+      return name == 'cnn' || name == 'cnnportugal' || name.startsWith('cnnportugalhd');
     });
     if (cnn >= 0) return cnn;
     final tvi = _channels.indexWhere((channel) {
@@ -6844,7 +6851,7 @@ Future<void> activateForTab() async {
     setState(() { _selected = index; _fullScreen = useFullscreen; _starting = true; _controls = true; _message = null; });
     widget.onStateChanged?.call();
     if (useFullscreen) {
-      _openFullscreenRoute(true);
+      _openFullscreenRoute(widget.isTvDevice);
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
       await SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
     } else {
@@ -7167,7 +7174,7 @@ Future<void> activateForTab() async {
       DeviceOrientation.landscapeLeft,
       DeviceOrientation.landscapeRight,
     ]);
-    _openFullscreenRoute(true);
+    _openFullscreenRoute(widget.isTvDevice);
   }
 
   Widget _miniChannelPlayer(bool tv) {
