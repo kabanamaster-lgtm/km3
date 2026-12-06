@@ -645,6 +645,8 @@ class _HomeScreenState extends State<HomeScreen>
   final List<_LyricLine> _syncedLyrics = [];
   Timer? _lyricsTicker;
   bool _lyricsEnabled = false;
+  bool _nextLyricsEnabled = false;
+  bool _nextVideoMode = false;
   bool _lyricsLoading = false;
   String? _lyricsError;
   int _activeLyricIndex = -1;
@@ -1902,15 +1904,9 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   void _toggleLyrics() {
-    final next = !_lyricsEnabled;
-    _playerControlsHideTimer?.cancel();
-    setState(() {
-      _lyricsEnabled = next;
-      _playerControlsVisible = false;
-    });
-    if (!next) { _lyricsTicker?.cancel(); return; }
-    final track = _cur;
-    if (track != null) unawaited(_loadSyncedLyrics(track));
+    // Estas opções são preferências para a próxima faixa; não interrompem
+    // a música que está a tocar neste momento.
+    setState(() => _nextLyricsEnabled = !_nextLyricsEnabled);
   }
 
   void _recordHeardTrack(KMTrack t) {
@@ -3092,80 +3088,8 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _toggleMusicVideo() async {
-    if (_cur == null || !_nativeReady || _loadingPlayer) return;
-    final track = _cur!;
-    final videoId = track.youtubeVideoId;
-    if (videoId == null || videoId.isEmpty) return;
-    final nextMode = !_musicVideoMode;
-    var position = _nativePositionMs.round();
-    try {
-      final state = await _newPipeChannel.invokeMapMethod<String, dynamic>('nativeState');
-      position = (state?['positionMs'] as num?)?.round() ?? position;
-    } catch (_) {}
-
-    setState(() {
-      _loadingPlayer = true;
-      _musicVideoFullscreen = false;
-    });
-    var switched = false;
-    if (nextMode) {
-      // Switch to the actual muxed video stream, preserving the current time.
-      try {
-        final url = await _resolveStreamUrl(
-          track, forceRefresh: true, maxQuality: yt.VideoQuality.high720,
-        ).timeout(const Duration(seconds: 20));
-        if (url != null && url.startsWith('http') && mounted) {
-          await _newPipeChannel.invokeMethod('playNative', {
-            'videoUrl': url,
-            'audioUrl': '',
-            'videoMimeType': '',
-            'headers': const {
-              'Referer': 'https://www.youtube.com/',
-              'Origin': 'https://www.youtube.com',
-            },
-            'title': track.title,
-            'artist': track.artist,
-            'startPositionMs': position,
-            'playWhenReady': true,
-            'startMediaService': true,
-          }).timeout(const Duration(seconds: 12));
-          switched = await _waitForNativeReady(_playSeq);
-        }
-      } catch (_) {}
-      if (switched && mounted) {
-        setState(() {
-          _musicVideoMode = true;
-          _loadingPlayer = false;
-          _playerControlsVisible = false;
-        });
-      }
-    } else {
-      // Switch to a true audio-only stream, also preserving the playhead.
-      switched = await _startAudioOnly(videoId, _playSeq,
-        startPositionMs: position);
-      if (switched && mounted) {
-        setState(() {
-          _musicVideoMode = false;
-          _loadingPlayer = false;
-          _playerControlsVisible = true;
-        });
-      }
-    }
-
-    if (!switched && mounted) {
-      setState(() => _loadingPlayer = false);
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Não foi possível mudar o tipo de reprodução. Mantive a transmissão atual.'),
-        duration: Duration(seconds: 3),
-      ));
-    }
-    _playerControlsHideTimer?.cancel();
-    _playerControlsHideTimer = null;
-    if (switched && nextMode && MediaQuery.of(context).size.width > 700) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _musicVideoMode) _videoFocusNode.requestFocus();
-      });
-    }
+    // O modo vídeo fica preparado para a próxima música.
+    setState(() => _nextVideoMode = !_nextVideoMode);
   }
 
   void _handleMusicMediaTap() {
@@ -3326,6 +3250,39 @@ class _HomeScreenState extends State<HomeScreen>
     _prefetchNext(_queue, _qIdx);
   }
 
+  Future<bool> _startVideoPlayback(KMTrack track, int seq) async {
+    final videoId = track.youtubeVideoId;
+    if (videoId == null || videoId.isEmpty || !mounted || seq != _playSeq) return false;
+    try {
+      final url = await _resolveStreamUrl(
+        track, forceRefresh: true, maxQuality: yt.VideoQuality.high720,
+      ).timeout(const Duration(seconds: 20));
+      if (url == null || !url.startsWith('http') || !mounted || seq != _playSeq) return false;
+      await _newPipeChannel.invokeMethod('playNative', {
+        'videoUrl': url,
+        'audioUrl': '',
+        'videoMimeType': '',
+        'headers': const {
+          'Referer': 'https://www.youtube.com/',
+          'Origin': 'https://www.youtube.com',
+        },
+        'title': track.title,
+        'artist': track.artist,
+        'startPositionMs': 0,
+        'playWhenReady': true,
+        'startMediaService': true,
+      }).timeout(const Duration(seconds: 12));
+      if (!await _waitForNativeReady(seq) || !mounted || seq != _playSeq) return false;
+      _currentAudioStream = null;
+      _musicVideoMode = true;
+      _startNativeStatePolling();
+      return true;
+    } catch (_) {
+      try { await _newPipeChannel.invokeMethod('stopNative'); } catch (_) {}
+      return false;
+    }
+  }
+
   Future<void> _playAt(List<KMTrack> list, int idx,
       {String? title, KMCollectionItem? collection}) async {
     if (idx < 0 || idx >= list.length) return;
@@ -3368,8 +3325,8 @@ class _HomeScreenState extends State<HomeScreen>
       _minimized = false;
       _playerControlsVisible = true;
       _dragMs = 0;
-      _lyricsEnabled = false;
-      _musicVideoMode = false;
+      _lyricsEnabled = _nextLyricsEnabled;
+      _musicVideoMode = _nextVideoMode;
       _musicVideoFullscreen = false;
       _musicVideoAspectRatio = 16 / 9;
       _currentAudioStream = null;
@@ -3421,7 +3378,9 @@ class _HomeScreenState extends State<HomeScreen>
           track.youtubeVideoId = videoId;
           _idCache[queryKey] = videoId;
           try {
-            final ok = await _startAudioOnly(videoId, seq);
+            final ok = _nextVideoMode
+                ? await _startVideoPlayback(track, seq)
+                : await _startAudioOnly(videoId, seq);
             if (!ok) {
               throw StateError('Falharam os extratores de áudio e a reprodução de vídeo.');
             }
@@ -3431,6 +3390,9 @@ class _HomeScreenState extends State<HomeScreen>
               _loadingPlayer = false;
               _playerControlsVisible = true;
             });
+            if (_nextLyricsEnabled) {
+              unawaited(_loadSyncedLyrics(track));
+            }
             started = true;
             break;
           } catch (error) {
@@ -4952,6 +4914,7 @@ class _HomeScreenState extends State<HomeScreen>
                               ],
                             ),
                           ),
+                          nextTrackOptions,
                         ],
                       ),
                     ),
@@ -4962,6 +4925,72 @@ class _HomeScreenState extends State<HomeScreen>
             ),
           ),
         ),
+      ),
+    );
+
+    final nextTrackOptions = Padding(
+      padding: const EdgeInsets.only(top: 7, bottom: 3),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Text('PRÓXIMA', style: TextStyle(
+            color: Colors.white54, fontSize: 9, fontWeight: FontWeight.w800,
+            letterSpacing: 1.1)),
+          const SizedBox(width: 10),
+          _CardBtn(
+            radius: 18,
+            active: _nextLyricsEnabled,
+            onTap: _toggleLyrics,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+              decoration: BoxDecoration(
+                color: _nextLyricsEnabled ? kBlueDeep.withOpacity(0.65) : Colors.white.withOpacity(0.06),
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(Icons.lyrics_rounded, color: _nextLyricsEnabled ? kBlueSoft : Colors.white70, size: 16),
+                const SizedBox(width: 5),
+                Text('Letra', style: TextStyle(color: _nextLyricsEnabled ? Colors.white : Colors.white70, fontSize: 11)),
+              ]),
+            ),
+          ),
+          const SizedBox(width: 7),
+          _CardBtn(
+            radius: 18,
+            active: _nextVideoMode,
+            onTap: _toggleMusicVideo,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+              decoration: BoxDecoration(
+                color: _nextVideoMode ? kBlueDeep.withOpacity(0.65) : Colors.white.withOpacity(0.06),
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(Icons.play_circle_outline_rounded, color: _nextVideoMode ? kBlueSoft : Colors.white70, size: 16),
+                const SizedBox(width: 5),
+                Text('Vídeo', style: TextStyle(color: _nextVideoMode ? Colors.white : Colors.white70, fontSize: 11)),
+              ]),
+            ),
+          ),
+          const SizedBox(width: 7),
+          _CardBtn(
+            radius: 18,
+            active: _queueShuffled,
+            onTap: _shuffleRelatedTracks,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+              decoration: BoxDecoration(
+                color: _queueShuffled ? kBlueDeep.withOpacity(0.65) : Colors.white.withOpacity(0.06),
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(Icons.shuffle_rounded, color: _queueShuffled ? kBlueSoft : Colors.white70, size: 16),
+                const SizedBox(width: 5),
+                Text('Misturar', style: TextStyle(color: _queueShuffled ? Colors.white : Colors.white70, fontSize: 11)),
+              ]),
+            ),
+          ),
+        ],
       ),
     );
 
@@ -5083,6 +5112,7 @@ class _HomeScreenState extends State<HomeScreen>
               ),
             ],
           ),
+          nextTrackOptions,
         ],
       ),
     );
@@ -5109,68 +5139,6 @@ class _HomeScreenState extends State<HomeScreen>
                         fontSize: 12.5)),
               ),
 
-              if (_cur != null) ...[
-                _CardBtn(
-                  radius: 18,
-                  active: _lyricsEnabled,
-                  onTap: _toggleLyrics,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: _lyricsEnabled ? kBlueDeep.withOpacity(0.55) : Colors.white.withOpacity(0.045),
-                      borderRadius: BorderRadius.circular(18),
-                    ),
-                    child: const Tooltip(
-                      message: 'Letras',
-                      child: Icon(Icons.lyrics_rounded, color: kBlueSoft, size: 17),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 7),
-                _CardBtn(
-                  radius: 18,
-                  active: _musicVideoMode,
-                  onTap: _toggleMusicVideo,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: _musicVideoMode
-                          ? kBlueDeep.withOpacity(0.55)
-                          : Colors.white.withOpacity(0.045),
-                      borderRadius: BorderRadius.circular(18),
-                    ),
-                    child: Tooltip(
-                      message: _musicVideoMode ? 'Voltar ao áudio' : 'Ver vídeo',
-                      child: Icon(
-                        _musicVideoMode ? Icons.album_rounded : Icons.play_circle_outline_rounded,
-                        color: kBlueSoft, size: 17,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 7),
-              ],
-              if (_queue.length > 2)
-                _CardBtn(
-                  radius: 18,
-                  active: _queueShuffled,
-                  onTap: _shuffleRelatedTracks,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 8, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: _queueShuffled
-                          ? kBlueDeep.withOpacity(0.55)
-                          : Colors.white.withOpacity(0.045),
-                      borderRadius: BorderRadius.circular(18),
-                    ),
-                    child: Tooltip(
-                      message: _queueShuffled ? 'Misturar ativo' : 'Misturar',
-                      child: Icon(Icons.shuffle_rounded,
-                          color: _queueShuffled ? kBlueSoft : Colors.white70, size: 17),
-                    ),
-                  ),
-                ),
               const SizedBox(width: 7),
               Text('${_queue.length}',
                   style: const TextStyle(
