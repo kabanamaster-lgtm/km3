@@ -1125,7 +1125,16 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
         _bufferingTimer?.cancel();
         _bufferingTimer = null;
         setState(() => _error = 'A ligação foi interrompida: $error');
-        if (!_sourcePromptShown) {
+        // If a source fails after playback has started, try the next
+        // compatible source automatically. Preserve the current position
+        // and the player's play/pause intent.
+        if (_sourceIndex + 1 < widget.streams.length) {
+          await _startAt(
+            _sourceIndex + 1,
+            startPositionMs: _positionMs,
+            playWhenReady: state['playWhenReady'] == true,
+          );
+        } else if (!_sourcePromptShown) {
           _sourcePromptShown = true;
           await _showSources();
         }
