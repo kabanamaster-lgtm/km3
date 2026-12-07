@@ -19,6 +19,7 @@ class KmAddonStream {
     this.fileIdx,
     this.subtitles = const [],
     this.behaviorHints,
+    this.requestHeaders = const {},
   });
 
   final String name;
@@ -31,8 +32,9 @@ class KmAddonStream {
   final int? fileIdx;
   final List<KmAddonSubtitle> subtitles;
   final Map<String, dynamic>? behaviorHints;
+  final Map<String, String> requestHeaders;
 
-  bool get isMagnet => (url ?? '').toLowerCase().startsWith('magnet:');
+  bool get isMagnet => (url ?? '').toLowerCase().startsWith('magnet:') || (infoHash?.isNotEmpty ?? false);
   bool get needsTorrentEngine => isMagnet || (url ?? '').startsWith('torrent:');
   bool get isDirectHttp =>
       (url ?? '').startsWith('https://') || (url ?? '').startsWith('http://');
@@ -90,7 +92,7 @@ class KmStremioAddon {
     Uri manifestUri, {
     http.Client? client,
   }) async {
-    final response = await (client ?? http.Client()).get(manifestUri);
+    final response = await (client ?? http.Client()).get(manifestUri).timeout(const Duration(seconds: 12));
     if (response.statusCode != 200) {
       throw HttpException('Addon manifest returned HTTP ${response.statusCode}');
     }
@@ -127,7 +129,7 @@ class KmStremioAddon {
     http.Client? client,
   }) async {
     if (!supportsStreams) return const [];
-    final response = await (client ?? http.Client()).get(endpoint('stream', type, id));
+    final response = await (client ?? http.Client()).get(endpoint('stream', type, id)).timeout(const Duration(seconds: 22));
     if (response.statusCode != 200) return const [];
     final data = jsonDecode(response.body) as Map<String, dynamic>;
     final entries = data['streams'] as List? ?? const [];
@@ -142,17 +144,27 @@ class KmStremioAddon {
 
       final url = stream['url'] as String?;
       final infoHash = stream['infoHash'] as String?;
-      final quality = KmStreamingRules.qualityFrom(combined);
-      final qualityHeight = KmStreamingRules.heightFrom(quality, combined);
-      // Unknown resolution is excluded too: KM must never present a source that\n      // cannot be verified as 1080p or lower.\n      if (qualityHeight == null || qualityHeight > 1080) continue;
-
       final sources = stream['sources'] as List?;
       final sourceQuality = sources?.join(' ') ?? '';
-      final effectiveQuality = quality == 'Desconhecida'
-          ? KmStreamingRules.qualityFrom(sourceQuality)
-          : quality;
-      final effectiveHeight = qualityHeight ??
-          KmStreamingRules.heightFrom(effectiveQuality, sourceQuality);
+      final qualityText = '$combined $sourceQuality';
+      final effectiveQuality = KmStreamingRules.qualityFrom(qualityText);
+      final effectiveHeight = KmStreamingRules.heightFrom(effectiveQuality, qualityText);
+      // KM mantém o limite máximo de 1080p e rejeita resoluções não verificáveis.
+      if (effectiveHeight == null || effectiveHeight > 1080) continue;
+
+      final behaviorHints = stream['behaviorHints'] is Map
+          ? Map<String, dynamic>.from(stream['behaviorHints'] as Map)
+          : null;
+      final proxyHeaders = behaviorHints?['proxyHeaders'];
+      final request = proxyHeaders is Map ? proxyHeaders['request'] : null;
+      final requestHeaders = <String, String>{};
+      if (request is Map) {
+        for (final entry in request.entries) {
+          final key = entry.key.toString().trim();
+          final value = entry.value.toString().trim();
+          if (key.isNotEmpty && value.isNotEmpty) requestHeaders[key] = value;
+        }
+      }
 
       results.add(KmAddonStream(
         name: name.isEmpty ? 'Fonte' : name,
@@ -163,9 +175,8 @@ class KmStremioAddon {
         addon: this.name,
         infoHash: infoHash,
         fileIdx: stream['fileIdx'] is num ? (stream['fileIdx'] as num).toInt() : null,
-        behaviorHints: stream['behaviorHints'] is Map
-            ? Map<String, dynamic>.from(stream['behaviorHints'] as Map)
-            : null,
+        behaviorHints: behaviorHints,
+        requestHeaders: requestHeaders,
       ));
     }
     results.sort((a, b) {
