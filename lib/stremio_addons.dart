@@ -112,9 +112,11 @@ class _KmStremioCandidate {
   final int sourceOrder;
 }
 
-/// Reads the public Stremio Addon protocol. KM only forwards authorized,
-/// directly playable HTTP(S) media URLs to its player. Torrent/magnet,
-/// infoHash, YouTube-ID and external-player results are not supported.
+/// Reads the public Stremio Addon protocol. KM forwards directly playable
+/// HTTP(S) media URLs to its native player. Torrent metadata is tolerated when
+/// an addon (for example, a configured debrid service) also supplies a direct
+/// URL; raw magnet/infoHash results still require a BitTorrent engine and are
+/// deliberately not sent to ExoPlayer.
 class KmStremioAddonClient {
   KmStremioAddonClient({http.Client? client})
       : _client = client ?? http.Client();
@@ -322,10 +324,6 @@ class KmStremioAddonClient {
           '${manifest['id'] ?? ''} $addonName ${manifestUri.host}'
               .toLowerCase();
 
-      // Do not invoke Torrentio. Its torrent/debrid-oriented results are
-      // outside the direct, authorized-source scope supported by KM.
-      if (identity.contains('torrentio')) return <_KmStremioCandidate>[];
-
       final endpoint = _streamEndpoint(manifestUri, mediaType, contentId);
       if (endpoint == null) return <_KmStremioCandidate>[];
 
@@ -344,10 +342,10 @@ class KmStremioAddonClient {
         if (raw is! Map) continue;
         final stream = Map<String, dynamic>.from(raw);
 
-        // These fields describe non-direct stream types in the Stremio
-        // protocol. They are intentionally not interpreted as media URLs.
-        if (stream.containsKey('infoHash') ||
-            stream.containsKey('ytId') ||
+        // A direct HTTP(S) URL remains playable even when the addon also
+        // includes torrent metadata (for example, a debrid-resolved result).
+        // Raw infoHash/magnet-only results are not playable by ExoPlayer.
+        if (stream.containsKey('ytId') ||
             stream.containsKey('externalUrl')) {
           continue;
         }
