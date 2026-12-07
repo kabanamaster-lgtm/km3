@@ -388,7 +388,7 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
           const SizedBox(height: 12),
           Wrap(spacing: 9, runSpacing: 8, children: [
             _Action(
-              label: _playbackBusy ? 'A procurar fontes…' : 'Reproduzir',
+              label: _playbackBusy ? 'A procurar torrent…' : 'Ver agora',
               icon: Icons.play_arrow_rounded,
               onTap: () => _playContent(),
               disabled: _playbackBusy,
@@ -565,12 +565,6 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
     super.initState();
     _selectedSubtitle = _preferredSubtitle();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-    if (!widget.wideLayout) {
-      SystemChrome.setPreferredOrientations([
-        DeviceOrientation.landscapeLeft,
-        DeviceOrientation.landscapeRight,
-      ]);
-    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _startAt(0);
     });
@@ -849,13 +843,6 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
     _channel.invokeMethod('stopNative').catchError((_) {});
     _torrentChannel.invokeMethod('stopStream').catchError((_) {});
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-    if (!widget.wideLayout) {
-      SystemChrome.setPreferredOrientations([
-        DeviceOrientation.portraitUp,
-        DeviceOrientation.landscapeLeft,
-        DeviceOrientation.landscapeRight,
-      ]);
-    }
     super.dispose();
   }
 
