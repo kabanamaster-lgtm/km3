@@ -508,11 +508,14 @@ class KmStremioAddonClient {
     final sorted = unique.values.toList()
       ..sort((a, b) {
         int qualityRank(KmMediaStream stream) {
-          if (stream.qualityHeight == 1080) return 0;
-          if (stream.qualityHeight == 720) return 1;
-          if (stream.quality == 'Auto') return 2;
-          if (stream.qualityHeight != null) return 3;
-          return 4;
+          final height = stream.qualityHeight;
+          if (height != null && height >= 2160) return 0;
+          if (height != null && height >= 1440) return 1;
+          if (height != null && height >= 1080) return 2;
+          if (height != null && height >= 720) return 3;
+          if (stream.quality == 'Auto') return 4;
+          if (height != null) return 5;
+          return 6;
         }
 
         final quality = qualityRank(a.stream).compareTo(qualityRank(b.stream));
