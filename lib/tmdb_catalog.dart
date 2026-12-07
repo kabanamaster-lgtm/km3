@@ -1588,7 +1588,17 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
       _bufferingTimer = null;
       if (!mounted || !_buffering || _sourcePromptShown || _switching) return;
       _sourcePromptShown = true;
-      _showSources();
+      if (_sourceIndex + 1 < widget.streams.length) {
+        // A source that remains stalled after becoming ready is treated as
+        // unhealthy; automatically continue to the next ranked source.
+        unawaited(_startAt(
+          _sourceIndex + 1,
+          startPositionMs: _positionMs,
+          playWhenReady: true,
+        ));
+      } else {
+        _showSources();
+      }
     });
   }
 
@@ -1597,6 +1607,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
     if (!mounted) return;
     final requestedSourceChanged = index != _sourceIndex;
     _switching = true;
+    _sourcePromptShown = false;
     _bufferingTimer?.cancel();
     _bufferingTimer = null;
     setState(() {
