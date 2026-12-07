@@ -444,7 +444,7 @@ class KmStremioAddonClient {
         final aliases = languageAliases[preferred] ?? [preferred];
         final languageMatch = preferred.isNotEmpty && aliases.any((alias) {
           if (alias.length <= 3) {
-            return RegExp('(^|[^a-z])' + RegExp.escape(alias) + '([^a-z]|$)')
+            return RegExp(r'(^|[^a-z])' + RegExp.escape(alias) + r'([^a-z]|$)')
                 .hasMatch(languageText);
           }
           return languageText.contains(alias);
