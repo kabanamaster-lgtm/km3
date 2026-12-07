@@ -7490,6 +7490,42 @@ Future<void> activateForTab() async {
   }
 
 
+  int _radioPopularityRank(_KMTvChannel channel) {
+    final name = channel.name.toLowerCase()
+        .replaceAll('á', 'a').replaceAll('à', 'a').replaceAll('ã', 'a')
+        .replaceAll('â', 'a').replaceAll('é', 'e').replaceAll('ê', 'e')
+        .replaceAll('í', 'i').replaceAll('ó', 'o').replaceAll('õ', 'o')
+        .replaceAll('ô', 'o').replaceAll('ú', 'u').replaceAll('ç', 'c')
+        .replaceAll(RegExp(r'[^a-z0-9]'), '');
+
+    // Ordem editorial baseada no reconhecimento e dimensão nacional das
+    // principais estações portuguesas. A playlist M3U não fornece audiências.
+    const popular = <List<String>>[
+      ['radiocomercial', 'comercial'],
+      ['rfm'],
+      ['renascenca', 'rr'],
+      ['m80'],
+      ['antena1'],
+      ['cidadefm', 'cidade'],
+      ['megahits', 'megahits'],
+      ['tsf'],
+      ['antena3'],
+      ['smoothfm', 'smooth'],
+      ['observador'],
+      ['antena2'],
+      ['radarnorte', 'radar'],
+      ['radioamalia', 'amalia'],
+      ['radiosim'],
+      ['radiofestival', 'festival'],
+      ['novafm', 'radionova'],
+      ['orbital'],
+    ];
+    for (var i = 0; i < popular.length; i++) {
+      if (popular[i].any((token) => name.contains(token))) return i;
+    }
+    return popular.length + 1;
+  }
+
   String _radioFavoriteKey(_KMTvChannel channel) {
     final id = channel.id.trim();
     return id.isNotEmpty ? id : channel.name.trim().toLowerCase();
@@ -7663,7 +7699,13 @@ Future<void> activateForTab() async {
           name = null; id = null; logo = null; group = null;
         }
       }
-      if (_isRadio) channels.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      if (_isRadio) {
+        channels.sort((a, b) {
+          final popularity = _radioPopularityRank(a).compareTo(_radioPopularityRank(b));
+          if (popularity != 0) return popularity;
+          return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+        });
+      }
       // CNN Portugal fica no topo; CNN Internacional fica no fim.
       int priority(_KMTvChannel channel) {
         final n = channel.name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
