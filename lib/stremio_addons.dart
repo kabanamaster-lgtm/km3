@@ -122,10 +122,12 @@ class KmStremioAddonClient {
   }) async {
     try {
       final manifestUri = Uri.tryParse(rawUrl.trim());
-      if (!_isHttpUri(manifestUri)) return <_KmStremioCandidate>[];
+      if (manifestUri == null || !_isHttpUri(manifestUri)) {
+        return <_KmStremioCandidate>[];
+      }
 
       final manifestResponse = await _client
-          .get(manifestUri!, headers: const {'Accept': 'application/json'})
+          .get(manifestUri, headers: const {'Accept': 'application/json'})
           .timeout(_manifestTimeout);
       if (manifestResponse.statusCode != HttpStatus.ok) return <_KmStremioCandidate>[];
 
@@ -177,7 +179,8 @@ class KmStremioAddonClient {
 
         final url = (stream['url'] ?? '').toString().trim();
         final uri = Uri.tryParse(url);
-        if (!_isHttpUri(uri) ||
+        if (uri == null ||
+            !_isHttpUri(uri) ||
             RegExp(r'\.torrent(?:$|[?#])', caseSensitive: false)
                 .hasMatch(url)) {
           continue;
@@ -192,7 +195,7 @@ class KmStremioAddonClient {
           stream['title'],
           stream['description'],
           filename,
-          uri!.pathSegments.isEmpty ? '' : uri.pathSegments.last,
+          uri.pathSegments.isEmpty ? '' : uri.pathSegments.last,
         ].where((value) => value != null && value.toString().trim().isNotEmpty)
             .join(' ');
 
