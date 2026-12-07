@@ -2,16 +2,8 @@ name: KM Android APK
 # Build the latest restored Deezer/NewPipe lookup and mobile player layout.
 
 on:
+  # APK builds are manual only; pushes must never consume a build while development is in progress.
   workflow_dispatch:
-  push:
-    branches:
-      - km-next-player-tv-20261205
-      - km-audio-tv-layout-fix-20261206
-      - km-tidal-innertubex-20261206
-      - km-responsive-tv-rebuild-20261206
-      - km-mobile-final-tv-home-20261206
-      - km-next-development-20261206
-      - km-next-development
 
 concurrency:
   group: km3-android-apk-v2-${{ github.ref }}
