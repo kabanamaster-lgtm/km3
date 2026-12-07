@@ -16,11 +16,16 @@ from pathlib import Path
 
 OUTPUT = Path("data/spotify_discovery.json")
 PLAYLISTS = [
-    {"id": "37i9dQZEVXbMDoHDwVN2tF", "title": "Top 50 Portugal", "group": "Portugal"},
-    {"id": "37i9dQZF1DXcBWIGoYBM5M", "title": "Today's Top Hits", "group": "Em destaque"},
+    # Charts globais e playlists internacionais: são o núcleo da descoberta.
+    {"id": "37i9dQZEVXbMDoJ6NfvGwv", "title": "Top 50 Global", "group": "Tops globais"},
+    {"id": "37i9dQZF1DXcBWIGoYBM5M", "title": "Today's Top Hits", "group": "Tops globais"},
     {"id": "37i9dQZF1DX4JAvHpjipBk", "title": "New Music Friday", "group": "Novidades"},
     {"id": "37i9dQZF1DX0XUsuxWHRQd", "title": "RapCaviar", "group": "Géneros"},
     {"id": "37i9dQZF1DWXRqgorJj26U", "title": "Rock Classics", "group": "Géneros"},
+    # Portugal aparece numa secção regional própria e de menor prioridade.
+    {"id": "37i9dQZEVXbMDoHDwVN2tF", "title": "Top 50 Portugal", "group": "Portugal"},
+    {"id": "37i9dQZEVXbLwppwKkMm0v", "title": "Hot Hits Portugal", "group": "Portugal"},
+    {"id": "37i9dQZEVXbKj23U1GFbEG", "title": "Viral 50 Portugal", "group": "Portugal"},
 ]
 
 def request_json(url, headers=None, data=None):
