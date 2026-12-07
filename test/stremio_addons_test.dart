@@ -28,7 +28,7 @@ class _FakeAddonClient extends http.BaseClient {
 
 void main() {
   group('KM Stremio addon protocol', () {
-    test('keeps all direct streams and prioritizes 1080p before 720p', () async {
+    test('keeps direct streams and orders them from 4K down to 720p', () async {
       final fake = _FakeAddonClient(
         manifest: {
           'id': 'example.legal.addon',
@@ -40,6 +40,8 @@ void main() {
           'streams': [
             {'name': '720p WEB-DL', 'url': 'https://media.example/720.m3u8'},
             {'name': '1080p WEB-DL', 'url': 'https://media.example/1080.m3u8'},
+            {'name': '1440p WEB-DL', 'url': 'https://media.example/1440.m3u8'},
+            {'name': '2160p 4K WEB-DL', 'url': 'https://media.example/2160.m3u8'},
             {'name': 'CAM 1080p', 'url': 'https://media.example/cam.mp4'},
             {'infoHash': 'abc123', 'name': '1080p torrent'},
           ],
@@ -52,8 +54,10 @@ void main() {
         imdbId: 'tt1234567',
       );
 
-      expect(result.map((stream) => stream.quality), ['1080p', '720p']);
+      expect(result.map((stream) => stream.quality), ['4K', '1440p', '1080p', '720p']);
       expect(result.map((stream) => stream.url), [
+        'https://media.example/2160.m3u8',
+        'https://media.example/1440.m3u8',
         'https://media.example/1080.m3u8',
         'https://media.example/720.m3u8',
       ]);
