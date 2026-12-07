@@ -836,7 +836,11 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
           ]),
         ])),
       ]))),
-      SliverToBoxAdapter(child: Padding(padding: EdgeInsets.fromLTRB(tv ? 42 : 20, 22, tv ? 42 : 20, 12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      SliverToBoxAdapter(child: Padding(
+        padding: EdgeInsets.fromLTRB(tv ? 42 : 20, 22, tv ? 42 : 20, 12),
+        child: Center(child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: tv ? 1500 : 960),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const Text('Sinopse', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900)),
         const SizedBox(height: 8),
         Text(overview.isEmpty ? 'Sinopse indisponível em português.' : overview, style: const TextStyle(color: Colors.white70, height: 1.55, fontSize: 13)),
@@ -953,7 +957,7 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
             ),
           )),
         ],
-      ]))),
+      ]))))),
       const SliverToBoxAdapter(child: SizedBox(height: 40)),
       ],
     ])]));
@@ -1118,7 +1122,14 @@ class KmMediaPoster extends StatelessWidget {
     final focused = Focus.of(context).hasFocus;
     final imageUrl = landscape && item.backdrop.isNotEmpty ? item.backdrop : item.poster;
     return GestureDetector(onTap: onTap, child: AnimatedContainer(duration: const Duration(milliseconds: 130), transform: Matrix4.identity()..scale(focused ? 1.045 : 1.0), transformAlignment: Alignment.center,
-      decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: focused ? Colors.white : Colors.white10, width: focused ? 2.8 : 1), boxShadow: focused ? [BoxShadow(color: _accent.withOpacity(.42), blurRadius: 16, spreadRadius: 1)] : const []),
+      decoration: BoxDecoration(
+        color: focused ? _accent.withOpacity(.10) : Colors.transparent,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: focused ? _accent : Colors.white10,
+          width: focused ? 3 : 1),
+        boxShadow: focused ? [
+          BoxShadow(color: _accent.withOpacity(.52), blurRadius: 20, spreadRadius: 1),
+        ] : const []),
       child: ClipRRect(borderRadius: BorderRadius.circular(11), child: Stack(fit: StackFit.expand, children: [
         if (imageUrl.isNotEmpty) CachedNetworkImage(imageUrl: imageUrl, fit: BoxFit.cover, errorWidget: (_, __, ___) => _fallback()) else _fallback(),
         Align(alignment: Alignment.bottomCenter, child: Container(height: landscape ? 58 : 70, decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Colors.black87])))),
@@ -1321,7 +1332,7 @@ class _Episode extends StatelessWidget {
     final still = (e['still_path'] ?? '').toString();
     final enabled = onPlay != null;
     return SizedBox(
-      width: tv ? 340 : 280,
+      width: tv ? 380 : 280,
       child: Focus(
         canRequestFocus: enabled,
         onKeyEvent: (_, event) {
