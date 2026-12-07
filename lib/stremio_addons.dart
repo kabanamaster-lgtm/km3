@@ -199,7 +199,6 @@ class KmStremioAddonClient {
     required String mediaType,
     int? seasonNumber,
     int? episodeNumber,
-    String? preferredAudioLanguage,
   }) async {
     if (!imdbId.startsWith('tt') ||
         int.tryParse(imdbId.substring(2)) == null ||
@@ -247,9 +246,9 @@ class KmStremioAddonClient {
           id: (item['id'] ?? url).toString(),
           url: url,
           language: langName.isEmpty
-              ? (isBrazilian ? 'Português (Brasil)' : 'Português (Portugal)')
+              ? (isBrazilian ? 'Português (Brasil)' : 'Português')
               : langName,
-          lang: isBrazilian ? 'pt-br' : (lang == 'por' ? 'pt-pt' : lang),
+          lang: isBrazilian ? 'pt-br' : (lang == 'pt-pt' || langName.toLowerCase().contains('portugal') ? 'pt-pt' : 'por'),
           format: format,
         ));
       }
