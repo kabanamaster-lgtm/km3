@@ -8211,6 +8211,19 @@ Future<void> activateForTab() async {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (_isRadio)
+          Padding(
+            padding: EdgeInsets.fromLTRB(tv ? 30 : 4, 0, tv ? 30 : 4, 10),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('RÁDIOS',
+                style: TextStyle(color: Colors.white, fontSize: tv ? 23 : 19,
+                  fontWeight: FontWeight.w900, letterSpacing: 0.7)),
+              const SizedBox(height: 4),
+              const Text('As tuas estações em direto',
+                style: TextStyle(color: Colors.white54, fontSize: 11)),
+            ]),
+          ),
+        if (!_isRadio)
         Padding(
           padding: EdgeInsets.fromLTRB(tv ? 30 : 4, 0, tv ? 30 : 4, 10),
           child: SingleChildScrollView(
