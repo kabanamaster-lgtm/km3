@@ -70,6 +70,11 @@ class MainActivity : FlutterActivity() {
                 }
                 "seekNative" -> { KMNativePlayer.seek(call.argument<Number>("positionMs")?.toLong() ?: 0L); result.success(true) }
                 "stopNative" -> { KMNativePlayer.stop(); result.success(true) }
+                "setSubtitleSize" -> {
+                    val size = call.argument<Number>("size")?.toFloat() ?: 0.052f
+                    KMNativePlayer.setSubtitleSize(size)
+                    result.success(true)
+                }
                     else -> result.notImplemented()
                 }
             } catch (error: Exception) {
