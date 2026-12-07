@@ -1,3 +1,4 @@
+import 'stremio_addons.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -1759,6 +1760,58 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
+  Future<void> _showStremioAddonSettings() async {
+    final controller = TextEditingController(
+      text: (await KmStremioAddonSettings.load()).join('\n'),
+    );
+    if (!mounted) { controller.dispose(); return; }
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: const Color(0xFF111111),
+        title: const Text('Addons de vídeo', style: TextStyle(color: Colors.white)),
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Adiciona um URL de manifesto por linha. A KM consulta o protocolo Stremio e aceita apenas ligações HTTP/HTTPS diretas reproduzíveis. Torrents, magnet e fontes externas não são processados.',
+                style: TextStyle(color: Colors.white70, height: 1.4, fontSize: 12)),
+              const SizedBox(height: 12),
+              TextField(
+                controller: controller, minLines: 2, maxLines: 6,
+                style: const TextStyle(color: Colors.white, fontSize: 13),
+                decoration: InputDecoration(
+                  hintText: 'https://servidor-do-addon/manifest.json',
+                  hintStyle: const TextStyle(color: Colors.white30),
+                  filled: true, fillColor: const Color(0xFF202020),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Cancelar', style: TextStyle(color: Colors.white54))),
+          TextButton(
+            onPressed: () async {
+              final urls = controller.text.split(RegExp(r'\\s+'))
+                .map((v) => v.trim())
+                .where((v) => v.startsWith('https://') || v.startsWith('http://'))
+                .toSet();
+              await KmStremioAddonSettings.save(urls);
+              if (dialogContext.mounted) Navigator.of(dialogContext).pop();
+            },
+            child: const Text('Guardar', style: TextStyle(color: kBlueSoft)),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+  }
+
   Future<void> _showSettingsDialog() async {
     final info = await PackageInfo.fromPlatform();
     if (!mounted) return;
@@ -1794,6 +1847,17 @@ class _HomeScreenState extends State<HomeScreen>
                 Text('${info.version} (${info.buildNumber})',
                     style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
                 const SizedBox(height: 18),
+                const Text('Addons de vídeo', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 6),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: _showStremioAddonSettings,
+                    icon: const Icon(Icons.extension_outlined, color: kBlueSoft),
+                    label: const Text('Gerir addons Stremio', style: TextStyle(color: kBlueSoft)),
+                  ),
+                ),
+                const SizedBox(height: 10),
                 const Text('Atualizações', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 7),
                 Text(status, style: const TextStyle(color: Colors.white70, height: 1.4)),
