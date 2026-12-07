@@ -64,6 +64,55 @@ void main() {
       client.dispose();
     });
 
+    test('ranks torrentio streams by seeders and original audio language', () async {
+      final fake = _FakeAddonClient(
+        manifest: {
+          'id': 'com.torrentio.stremio',
+          'name': 'Torrentio',
+          'types': ['movie'],
+          'resources': ['stream'],
+        },
+        streams: {
+          'streams': [
+            {
+              'name': 'Torrentio',
+              'title': '4K WEB-DL',
+              'infoHash': '1111111111111111111111111111111111111111',
+              'fileIdx': 0,
+              'seeders': 350,
+              'audioLanguage': 'English',
+            },
+            {
+              'name': 'Torrentio',
+              'title': '1080p WEB-DL',
+              'infoHash': '2222222222222222222222222222222222222222',
+              'fileIdx': 0,
+              'seeders': 40,
+              'audioLanguage': 'French',
+            },
+            {
+              'name': 'Torrentio',
+              'title': '1080p WEB-DL',
+              'infoHash': '3333333333333333333333333333333333333333',
+              'fileIdx': 0,
+              'seeders': 120,
+              'audioLanguage': 'English',
+            },
+          ],
+        },
+      );
+      final client = KmStremioAddonClient(client: fake);
+      final result = await client.findStreams(
+        manifestUrls: ['https://addons.example/manifest.json'],
+        mediaType: 'movie',
+        imdbId: 'tt1234567',
+        preferredAudioLanguage: 'en',
+      );
+      expect(result.map((s) => s.seedCount), [350, 120, 40]);
+      expect(result.map((s) => s.originalAudio), [true, true, false]);
+      client.dispose();
+    });
+
     test('uses the exact season and episode and preserves addon token', () async {
       final fake = _FakeAddonClient(
         manifest: {
