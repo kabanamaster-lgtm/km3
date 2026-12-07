@@ -313,7 +313,7 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
           const SizedBox(height: 12),
           Wrap(spacing: 9, children: [
             _Action(label: 'Trailer', icon: Icons.play_circle_outline, onTap: _trailer, disabled: _videos.isEmpty, autofocus: true),
-            _Action(label: isFavorite(widget.item) ? 'Guardado' : 'Guardar', icon: isFavorite(widget.item) ? Icons.favorite : Icons.favorite_border,
+            _Action(label: widget.isFavorite(widget.item) ? 'Guardado' : 'Guardar', icon: widget.isFavorite(widget.item) ? Icons.favorite : Icons.favorite_border,
               onTap: () { widget.onToggleFavorite(widget.item); setState(() {}); }),
             _Action(label: 'Voltar', icon: Icons.arrow_back, onTap: () => Navigator.pop(context)),
           ]),
