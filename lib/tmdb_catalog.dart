@@ -1528,6 +1528,8 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
   String? _error;
   KmMediaSubtitle? _selectedSubtitle;
   double _subtitleSize = 0.052;
+  double _playbackSpeed = 1.0;
+  String _videoResizeMode = 'fit';
   final FocusNode _playPauseFocusNode = FocusNode(debugLabel: 'KM movie player play pause');
 
   @override
@@ -1849,6 +1851,119 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
     if (_error != null && mounted) setState(() => _selectedSubtitle = old);
   }
 
+  Future<void> _showAudioTracks() async {
+    try {
+      final tracks = await _channel.invokeListMethod<dynamic>('audioTracksNative') ?? [];
+      if (!mounted) return;
+      if (tracks.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Esta fonte não disponibiliza faixas de áudio selecionáveis.')),
+        );
+        return;
+      }
+      final selected = await showModalBottomSheet<Map<String, dynamic>>(
+        context: context,
+        backgroundColor: const Color(0xFF151515),
+        builder: (context) => SafeArea(child: ListView(
+          shrinkWrap: true,
+          children: [
+            const ListTile(title: Text('Faixa de áudio', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900))),
+            for (final item in tracks)
+              ListTile(
+                leading: Icon(item['selected'] == true ? Icons.radio_button_checked : Icons.radio_button_off,
+                    color: item['selected'] == true ? _accent : Colors.white54),
+                title: Text('${item['language']} · ${item['label']}', style: const TextStyle(color: Colors.white)),
+                subtitle: Text((item['channels'] as num? ?? 0) > 0 ? '${item['channels']} canais' : 'Faixa de áudio',
+                    style: const TextStyle(color: Colors.white54)),
+                onTap: () => Navigator.pop(context, Map<String, dynamic>.from(item as Map)),
+              ),
+          ],
+        )),
+      );
+      if (selected == null) return;
+      await _channel.invokeMethod('selectAudioTrackNative', {
+        'groupIndex': selected['groupIndex'], 'trackIndex': selected['trackIndex'],
+      });
+      _revealControls();
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Não foi possível mudar o áudio: $error')),
+      );
+    }
+  }
+
+  Future<void> _showPlaybackSpeed() async {
+    const speeds = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
+    final selected = await showModalBottomSheet<double>(
+      context: context,
+      backgroundColor: const Color(0xFF151515),
+      builder: (context) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const ListTile(title: Text('Velocidade de reprodução', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900))),
+        for (final speed in speeds)
+          ListTile(
+            title: Text(speed == 1.0 ? 'Normal (1x)' : '${speed}x',
+                style: TextStyle(color: Colors.white, fontWeight: speed == _playbackSpeed ? FontWeight.w900 : FontWeight.normal)),
+            trailing: speed == _playbackSpeed ? const Icon(Icons.check, color: _accent) : null,
+            onTap: () => Navigator.pop(context, speed),
+          ),
+      ])),
+    );
+    if (selected == null) return;
+    await _channel.invokeMethod('setPlaybackSpeedNative', {'speed': selected});
+    if (mounted) setState(() => _playbackSpeed = selected);
+  }
+
+  Future<void> _showVideoFit() async {
+    const modes = <String, String>{
+      'fit': 'Ajustar (imagem completa)',
+      'zoom': 'Ampliar (preencher e cortar)',
+      'fill': 'Preencher (pode deformar)',
+    };
+    final selected = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: const Color(0xFF151515),
+      builder: (context) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const ListTile(title: Text('Tamanho da imagem', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900))),
+        for (final entry in modes.entries)
+          ListTile(
+            title: Text(entry.value, style: const TextStyle(color: Colors.white)),
+            trailing: entry.key == _videoResizeMode ? const Icon(Icons.check, color: _accent) : null,
+            onTap: () => Navigator.pop(context, entry.key),
+          ),
+      ])),
+    );
+    if (selected == null) return;
+    await _channel.invokeMethod('setVideoResizeModeNative', {'mode': selected});
+    if (mounted) setState(() => _videoResizeMode = selected);
+  }
+
+  Future<void> _showPlayerOptions() async {
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF151515),
+      isScrollControlled: true,
+      builder: (sheetContext) => SafeArea(child: ListView(
+        shrinkWrap: true,
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(20, 18, 20, 8),
+            child: Text('Opções do leitor', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900)),
+          ),
+          ListTile(leading: const Icon(Icons.video_library, color: Colors.white70), title: const Text('Mudar fonte', style: TextStyle(color: Colors.white)), onTap: () { Navigator.pop(sheetContext); _showSources(); }),
+          ListTile(leading: const Icon(Icons.audiotrack, color: Colors.white70), title: const Text('Faixa de áudio', style: TextStyle(color: Colors.white)), onTap: () { Navigator.pop(sheetContext); _showAudioTracks(); }),
+          ListTile(leading: const Icon(Icons.subtitles, color: Colors.white70), title: const Text('Legendas e tamanho', style: TextStyle(color: Colors.white)), onTap: () { Navigator.pop(sheetContext); _showSubtitles(); }),
+          ListTile(leading: const Icon(Icons.speed, color: Colors.white70), title: Text('Velocidade · ${_playbackSpeed}x', style: const TextStyle(color: Colors.white)), onTap: () { Navigator.pop(sheetContext); _showPlaybackSpeed(); }),
+          ListTile(leading: const Icon(Icons.aspect_ratio, color: Colors.white70), title: const Text('Tamanho da imagem', style: TextStyle(color: Colors.white)), onTap: () { Navigator.pop(sheetContext); _showVideoFit(); }),
+          ListTile(leading: const Icon(Icons.refresh, color: Colors.white70), title: const Text('Reiniciar fonte atual', style: TextStyle(color: Colors.white)), onTap: () { Navigator.pop(sheetContext); _startAt(_sourceIndex, startPositionMs: 0, playWhenReady: true); }),
+          ListTile(leading: const Icon(Icons.skip_next, color: Colors.white70), title: const Text('Tentar próxima fonte', style: TextStyle(color: Colors.white)), onTap: () { Navigator.pop(sheetContext); if (_sourceIndex + 1 < widget.streams.length) { _startAt(_sourceIndex + 1, startPositionMs: _positionMs, playWhenReady: _playing); } else { _showSources(); } }),
+          ListTile(leading: const Icon(Icons.replay, color: Colors.white70), title: const Text('Voltar ao início', style: TextStyle(color: Colors.white)), onTap: () { Navigator.pop(sheetContext); _seekTo(0); }),
+        ],
+      )),
+    );
+    _revealControls();
+  }
+
   void _scheduleHide() {
     _hideTimer?.cancel();
     // Keep controls available to a TV remote: hiding the focused control can
@@ -1978,6 +2093,8 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
                   icon: const Icon(Icons.video_library_rounded, color: Colors.white70)),
                 IconButton(tooltip: 'Legendas e tamanho', onPressed: _showSubtitles,
                   icon: Icon(Icons.subtitles_rounded, color: _selectedSubtitle == null ? Colors.white70 : _accent)),
+                IconButton(tooltip: 'Opções do leitor', onPressed: _showPlayerOptions,
+                  icon: const Icon(Icons.tune_rounded, color: Colors.white70)),
               ]),
               const Spacer(),
               if (_error != null)
