@@ -424,23 +424,34 @@ class KmStremioAddonClient {
           stream['audio_languages'],
         ].where((value) => value != null).join(' ').toLowerCase();
         final preferred = (preferredAudioLanguage ?? '').trim().toLowerCase();
-        const languageNames = <String, String>{
-          'en': 'english', 'es': 'spanish', 'fr': 'french', 'de': 'german',
-          'it': 'italian', 'pt': 'portuguese', 'ja': 'japanese',
-          'ko': 'korean', 'zh': 'chinese', 'ru': 'russian', 'hi': 'hindi',
-          'ar': 'arabic', 'nl': 'dutch', 'sv': 'swedish', 'no': 'norwegian',
-          'da': 'danish', 'pl': 'polish', 'tr': 'turkish', 'th': 'thai',
-          'vi': 'vietnamese', 'id': 'indonesian', 'cs': 'czech',
-          'hu': 'hungarian', 'ro': 'romanian', 'el': 'greek', 'he': 'hebrew',
-          'uk': 'ukrainian',
+        const languageAliases = <String, List<String>>{
+          'en': ['english', 'eng'], 'es': ['spanish', 'spa', 'esp'],
+          'fr': ['french', 'fre', 'fra'], 'de': ['german', 'ger', 'deu'],
+          'it': ['italian', 'ita'], 'pt': ['portuguese', 'por'],
+          'ja': ['japanese', 'jpn'], 'ko': ['korean', 'kor'],
+          'zh': ['chinese', 'chi', 'zho'], 'ru': ['russian', 'rus'],
+          'hi': ['hindi', 'hin'], 'ar': ['arabic', 'ara'],
+          'nl': ['dutch', 'dut', 'nld'], 'sv': ['swedish', 'swe'],
+          'no': ['norwegian', 'nor'], 'da': ['danish', 'dan'],
+          'pl': ['polish', 'pol'], 'tr': ['turkish', 'tur'],
+          'th': ['thai', 'tha'], 'vi': ['vietnamese', 'vie'],
+          'id': ['indonesian', 'ind'], 'cs': ['czech', 'ces'],
+          'hu': ['hungarian', 'hun'], 'ro': ['romanian', 'ron'],
+          'el': ['greek', 'ell'], 'he': ['hebrew', 'heb'],
+          'uk': ['ukrainian', 'ukr'],
         };
-        final preferredName = languageNames[preferred] ?? preferred;
+        final languageText = '$label $audioMetadata'.toLowerCase();
+        final aliases = languageAliases[preferred] ?? [preferred];
+        final languageMatch = preferred.isNotEmpty && aliases.any((alias) {
+          if (alias.length <= 3) {
+            return RegExp('(^|[^a-z])' + RegExp.escape(alias) + '([^a-z]|$)')
+                .hasMatch(languageText);
+          }
+          return languageText.contains(alias);
+        });
         final originalAudio = RegExp(r'\boriginal(?: audio| language)?\b')
-                .hasMatch('$label $audioMetadata'.toLowerCase()) ||
-            (preferred.isNotEmpty &&
-                (audioMetadata.contains(preferred) ||
-                    (preferredName.length > 2 &&
-                        audioMetadata.contains(preferredName))));
+                .hasMatch(languageText) ||
+            languageMatch;
         final headers = <String, String>{};
         final proxyHeaders = behavior is Map ? behavior['proxyHeaders'] : null;
         final rawHeaders = proxyHeaders is Map && proxyHeaders['request'] is Map
