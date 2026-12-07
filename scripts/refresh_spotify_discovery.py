@@ -107,7 +107,11 @@ def main():
     client_id = os.environ.get("SPOTIFY_CLIENT_ID", "").strip()
     client_secret = os.environ.get("SPOTIFY_CLIENT_SECRET", "").strip()
     if not client_id or not client_secret:
-        print("Spotify secrets are not configured; preserving the existing catalog.")
+        message = "Spotify secrets are not configured; preserving the existing catalog."
+        if os.environ.get("SPOTIFY_REQUIRE_CREDENTIALS") == "1":
+            print(message, file=sys.stderr)
+            return 2
+        print(message)
         return 0
     token = spotify_token(client_id, client_secret)
     sections, errors = [], []
