@@ -274,7 +274,7 @@ class _KmMediaHubScreenState extends State<KmMediaHubScreen> {
             )),
           if (tv)
             SliverToBoxAdapter(child: SizedBox(
-              height: 174,
+              height: 258,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
@@ -283,7 +283,7 @@ class _KmMediaHubScreenState extends State<KmMediaHubScreen> {
                 itemBuilder: (_, i) => KmMediaPoster(
                   item: _results[i],
                   tv: true,
-                  landscape: true,
+                  landscape: false,
                   onTap: () => _details(_results[i]),
                   isFavorite: widget.isFavorite(_results[i]),
                   onToggleFavorite: () => widget.onToggleFavorite(_results[i]),
@@ -331,7 +331,7 @@ class _KmMediaHubScreenState extends State<KmMediaHubScreen> {
               )),
               if (tv)
                 SliverToBoxAdapter(child: SizedBox(
-                  height: 174,
+                  height: 258,
                   child: ListView.separated(
                     scrollDirection: Axis.horizontal,
                     padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
@@ -340,7 +340,7 @@ class _KmMediaHubScreenState extends State<KmMediaHubScreen> {
                     itemBuilder: (_, i) => KmMediaPoster(
                       item: _sections[category]![i],
                       tv: true,
-                      landscape: true,
+                      landscape: false,
                       onTap: () => _details(_sections[category]![i]),
                       isFavorite: widget.isFavorite(_sections[category]![i]),
                       onToggleFavorite: () => widget.onToggleFavorite(_sections[category]![i]),
@@ -792,7 +792,7 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
       if (_loading)
         const SliverFillRemaining(child: Center(child: CircularProgressIndicator(color: _accent)))
       else ...[
-      SliverToBoxAdapter(child: SizedBox(height: tv ? 440 : 360, child: Stack(fit: StackFit.expand, children: [
+      SliverToBoxAdapter(child: SizedBox(height: tv ? 500 : 390, child: Stack(fit: StackFit.expand, children: [
         if (backdrop != null && backdrop.isNotEmpty) CachedNetworkImage(imageUrl: 'https://image.tmdb.org/t/p/original' + backdrop, fit: BoxFit.cover),
         const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x55000000), Colors.black]))),
         Positioned(left: tv ? 42 : 18, right: 18, bottom: 24, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -808,11 +808,10 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
               disabled: _playbackBusy,
               autofocus: true,
             ),
-            _Action(label: _trailerBusy ? 'A procurar...' : 'Trailer',
-        icon: Icons.play_circle_outline, onTap: _trailer, disabled: _trailerBusy),
-            _Action(label: widget.isFavorite(widget.item) ? 'Adicionado' : 'Adicionar à minha lista', icon: widget.isFavorite(widget.item) ? Icons.check_rounded : Icons.add_rounded,
+            _Action(label: widget.isFavorite(widget.item) ? 'Adicionado' : 'Favoritos', icon: widget.isFavorite(widget.item) ? Icons.check_rounded : Icons.add_rounded,
               onTap: () { widget.onToggleFavorite(widget.item); setState(() {}); }),
-            if (tv) _Action(label: 'Voltar', icon: Icons.arrow_back, onTap: () => Navigator.pop(context)),
+            _Action(label: _trailerBusy ? 'A procurar...' : 'Trailer',
+              icon: Icons.play_circle_outline, onTap: _trailer, disabled: _trailerBusy),
           ]),
         ])),
       ]))),
@@ -867,8 +866,53 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
             child: Text(name, style: const TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w700)),
           )).toList()),
         ],
+        if (_seasons.isNotEmpty) ...[
+          const SizedBox(height: 26),
+          const Text('Temporadas', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 10),
+          SizedBox(
+            height: tv ? 58 : 52,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: _seasons.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 8),
+              itemBuilder: (_, i) {
+                final season = _seasons[i];
+                final number = (season['season_number'] as num).toInt();
+                return _Pill(
+                  label: season['name'].toString(),
+                  active: _season == number,
+                  onTap: () => _selectSeason(number),
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 16),
+          const Text('Episódios', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 10),
+          SizedBox(
+            height: tv ? 270 : 236,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: _episodes.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 12),
+              itemBuilder: (_, i) {
+                final episode = _episodes[i];
+                return _Episode(
+                  e: episode,
+                  tv: tv,
+                  onPlay: _playbackBusy ? null : () => _playContent(
+                    seasonNumber: _season,
+                    episodeNumber: (episode['episode_number'] as num?)?.toInt(),
+                    episodeTitle: (episode['name'] ?? 'Episódio').toString(),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
         if (relatedItems.isNotEmpty) ...[
-          const SizedBox(height: 24),
+          const SizedBox(height: 28),
           const Text('Relacionados', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900)),
           const SizedBox(height: 10),
           SizedBox(height: tv ? 255 : 220, child: ListView.separated(
@@ -887,21 +931,6 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
               ))),
             ),
           )),
-        ],
-        if (_seasons.isNotEmpty) ...[
-          const SizedBox(height: 26), const Text('Temporadas e episódios', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900)),
-          const SizedBox(height: 10),
-          Wrap(spacing: 8, runSpacing: 8, children: _seasons.map((s) => _Pill(label: s['name'].toString(), active: _season == (s['season_number'] as num).toInt(), onTap: () => _selectSeason((s['season_number'] as num).toInt()))).toList()),
-          const SizedBox(height: 12),
-          for (final e in _episodes) _Episode(
-            e: e,
-            tv: tv,
-            onPlay: _playbackBusy ? null : () => _playContent(
-              seasonNumber: _season,
-              episodeNumber: (e['episode_number'] as num?)?.toInt(),
-              episodeTitle: (e['name'] ?? 'Episódio').toString(),
-            ),
-          ),
         ],
       ]))),
       const SliverToBoxAdapter(child: SizedBox(height: 40)),
@@ -927,8 +956,7 @@ class _KmDetailNavigationDelegate extends SliverPersistentHeaderDelegate {
   @override
   Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
     const items = <(String, int)>[
-      ('Início', 0), ('Pesquisa', 1), ('TV', 3),
-      ('Filmes', 5), ('Séries', 6), ('Favoritos', 7),
+      ('Início', 0), ('TV', 3), ('Filmes', 5), ('Séries', 6), ('Favoritos', 7),
     ];
     if (tv) {
       return Container(
@@ -1069,7 +1097,7 @@ class KmMediaPoster extends StatelessWidget {
     final focused = Focus.of(context).hasFocus;
     final imageUrl = landscape && item.backdrop.isNotEmpty ? item.backdrop : item.poster;
     return GestureDetector(onTap: onTap, child: AnimatedContainer(duration: const Duration(milliseconds: 130), transform: Matrix4.identity()..scale(focused ? 1.045 : 1.0), transformAlignment: Alignment.center,
-      decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: focused ? _accent : Colors.white10, width: focused ? 2 : 1)),
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: focused ? Colors.white : Colors.white10, width: focused ? 2.8 : 1), boxShadow: focused ? [BoxShadow(color: _accent.withOpacity(.42), blurRadius: 16, spreadRadius: 1)] : const []),
       child: ClipRRect(borderRadius: BorderRadius.circular(11), child: Stack(fit: StackFit.expand, children: [
         if (imageUrl.isNotEmpty) CachedNetworkImage(imageUrl: imageUrl, fit: BoxFit.cover, errorWidget: (_, __, ___) => _fallback()) else _fallback(),
         Align(alignment: Alignment.bottomCenter, child: Container(height: landscape ? 58 : 70, decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Colors.black87])))),
@@ -1146,7 +1174,7 @@ class _HeroState extends State<_Hero> {
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: tv ? 34 : 18, vertical: 10),
       child: SizedBox(
-        height: tv ? 420 : 360,
+        height: tv ? 500 : 390,
         child: Focus(
           onKeyEvent: (_, event) {
             if (event is KeyDownEvent) {
@@ -1275,26 +1303,98 @@ class _Action extends StatelessWidget {
 
 class _Episode extends StatelessWidget {
   const _Episode({required this.e, required this.tv, this.onPlay});
-  final Map<String, dynamic> e; final bool tv; final VoidCallback? onPlay;
-  @override Widget build(BuildContext context) {
+  final Map<String, dynamic> e;
+  final bool tv;
+  final VoidCallback? onPlay;
+
+  @override
+  Widget build(BuildContext context) {
     final still = (e['still_path'] ?? '').toString();
-    return Container(margin: const EdgeInsets.only(bottom: 10), padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: _surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.white10)),
-      child: Row(children: [
-        ClipRRect(borderRadius: BorderRadius.circular(8), child: SizedBox(width: tv ? 150 : 105, height: tv ? 84 : 62,
-          child: still.isEmpty ? const ColoredBox(color: Colors.black26, child: Icon(Icons.live_tv, color: Colors.white30)) : CachedNetworkImage(imageUrl: 'https://image.tmdb.org/t/p/w500' + still, fit: BoxFit.cover))),
-        const SizedBox(width: 12), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text((e['episode_number'] ?? '').toString() + '. ' + (e['name'] ?? 'Episódio').toString(), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12)),
-          if ((e['overview'] ?? '').toString().isNotEmpty) ...[const SizedBox(height: 4), Text(e['overview'].toString(), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white54, fontSize: 10, height: 1.3))],
-        ])),
-        const SizedBox(width: 8),
-        IconButton(
-          tooltip: 'Reproduzir episódio',
-          onPressed: onPlay,
-          icon: Icon(Icons.play_circle_fill_rounded, color: onPlay == null ? Colors.white24 : _accent, size: tv ? 34 : 29),
-        ),
-      ]));
+    final enabled = onPlay != null;
+    return SizedBox(
+      width: tv ? 340 : 280,
+      child: Focus(
+        canRequestFocus: enabled,
+        onKeyEvent: (_, event) {
+          if (enabled && event is KeyDownEvent &&
+              (event.logicalKey == LogicalKeyboardKey.select ||
+               event.logicalKey == LogicalKeyboardKey.enter ||
+               event.logicalKey == LogicalKeyboardKey.numpadEnter ||
+               event.logicalKey == LogicalKeyboardKey.gameButtonA ||
+               event.logicalKey == LogicalKeyboardKey.space)) {
+            onPlay!();
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: Builder(builder: (context) {
+          final focused = Focus.of(context).hasFocus;
+          return InkWell(
+            onTap: onPlay,
+            borderRadius: BorderRadius.circular(14),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 130),
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: focused ? _accent.withOpacity(.16) : _surface,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: focused ? Colors.white : Colors.white12,
+                  width: focused ? 2.6 : 1,
+                ),
+                boxShadow: focused ? [
+                  BoxShadow(color: _accent.withOpacity(.32), blurRadius: 16, spreadRadius: 1),
+                ] : const [],
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(9),
+                    child: AspectRatio(
+                      aspectRatio: 16 / 9,
+                      child: still.isEmpty
+                          ? const ColoredBox(
+                              color: Colors.black26,
+                              child: Icon(Icons.live_tv, color: Colors.white30, size: 34),
+                            )
+                          : CachedNetworkImage(
+                              imageUrl: 'https://image.tmdb.org/t/p/w500' + still,
+                              fit: BoxFit.cover,
+                            ),
+                    ),
+                  ),
+                  const SizedBox(height: 9),
+                  Text(
+                    'E' + (e['episode_number'] ?? '').toString() + ' · ' +
+                        (e['name'] ?? 'Episódio').toString(),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w900,
+                      fontSize: tv ? 14 : 12,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    (e['overview'] ?? '').toString().isEmpty
+                        ? 'Selecionar para reproduzir'
+                        : (e['overview'] ?? '').toString(),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white60, fontSize: 10, height: 1.3),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }),
+      ),
+    );
   }
 }
+
 
 
 class KmMediaPlayerScreen extends StatefulWidget {

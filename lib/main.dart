@@ -7224,7 +7224,7 @@ class _HomeScreenState extends State<HomeScreen>
                                   alignment: Alignment.center,
                                   child: Row(mainAxisSize: MainAxisSize.min, children: [
                                     for (final item in const [
-                                      ('Início', 0), ('Pesquisa', 1), ('TV', 3),
+                                      ('Início', 0), ('TV', 3),
                                       ('Filmes', 5), ('Séries', 6), ('Favoritos', 7),
                                     ])
                                       Padding(
@@ -7268,8 +7268,7 @@ class _HomeScreenState extends State<HomeScreen>
                               Align(
                                 alignment: Alignment.centerRight,
                                 child: Row(mainAxisSize: MainAxisSize.min, children: [
-                                  if (!tv)
-                                    _CardBtn(
+                                  _CardBtn(
                                       radius: 22,
                                       active: _tab == 1,
                                       onTap: () {
@@ -8026,57 +8025,32 @@ Future<void> activateForTab() async {
   }
 
 
-  bool _isMainRadioStation(String name) {
-    final normalized = name.toLowerCase()
-        .replaceAll('á', 'a').replaceAll('à', 'a').replaceAll('ã', 'a')
-        .replaceAll('â', 'a').replaceAll('é', 'e').replaceAll('ê', 'e')
-        .replaceAll('í', 'i').replaceAll('ó', 'o').replaceAll('õ', 'o')
-        .replaceAll('ô', 'o').replaceAll('ú', 'u').replaceAll('ç', 'c')
-        .replaceAll(RegExp(r'[^a-z0-9]'), '');
-    // Keep the main national station only; omit decade, genre and themed feeds.
-    const substationSuffixes = <String>[
-      '60s', '70s', '80s', '90s', '00s', '2000s', '2010s',
-      'dance', 'chill', 'rock', 'acoustic', 'lounge', 'classics',
-      'classic', 'disco', 'party', 'love', 'bestof', 'hitsmix',
-      'alternativa', 'alternative', 'club', 'remix',
-    ];
-    return !substationSuffixes.any(normalized.endsWith);
-  }
+  String _normaliseRadioName(String value) => value.toLowerCase()
+      .replaceAll('á', 'a').replaceAll('à', 'a').replaceAll('ã', 'a')
+      .replaceAll('â', 'a').replaceAll('é', 'e').replaceAll('ê', 'e')
+      .replaceAll('í', 'i').replaceAll('ó', 'o').replaceAll('õ', 'o')
+      .replaceAll('ô', 'o').replaceAll('ú', 'u').replaceAll('ç', 'c')
+      .replaceAll(RegExp(r'[^a-z0-9]'), '');
 
   int _radioPopularityRank(_KMTvChannel channel) {
-    final name = channel.name.toLowerCase()
-        .replaceAll('á', 'a').replaceAll('à', 'a').replaceAll('ã', 'a')
-        .replaceAll('â', 'a').replaceAll('é', 'e').replaceAll('ê', 'e')
-        .replaceAll('í', 'i').replaceAll('ó', 'o').replaceAll('õ', 'o')
-        .replaceAll('ô', 'o').replaceAll('ú', 'u').replaceAll('ç', 'c')
-        .replaceAll(RegExp(r'[^a-z0-9]'), '');
+    final name = _normaliseRadioName(channel.name);
+    bool matches(List<String> aliases) => aliases.any((alias) =>
+        name == alias || name == '${alias}fm' || name == '${alias}hd' ||
+        name == '${alias}radio' || name == 'radio${alias}' ||
+        name == 'radio${alias}fm');
+    if (matches(const ['radiocomercial', 'comercial'])) return 0;
+    if (matches(const ['megahits'])) return 1;
+    if (matches(const ['m80'])) return 2;
+    if (matches(const ['antena1'])) return 3;
+    if (matches(const ['smoothfm', 'smooth'])) return 4;
+    if (matches(const ['observador'])) return 5;
+    return 99;
+  }
 
-    // Ordem editorial baseada no reconhecimento e dimensão nacional das
-    // principais estações portuguesas. A playlist M3U não fornece audiências.
-    const popular = <List<String>>[
-      ['radiocomercial', 'comercial'],
-      ['rfm'],
-      ['renascenca'],
-      ['m80'],
-      ['antena1'],
-      ['cidadefm', 'cidade'],
-      ['megahits'],
-      ['tsf'],
-      ['antena3'],
-      ['smoothfm', 'smooth'],
-      ['observador'],
-      ['antena2'],
-      ['radarnorte', 'radar'],
-      ['radioamalia', 'amalia'],
-      ['radiosim'],
-      ['radiofestival', 'festival'],
-      ['novafm', 'radionova'],
-      ['orbital'],
-    ];
-    for (var i = 0; i < popular.length; i++) {
-      if (popular[i].any((token) => name.contains(token))) return i;
-    }
-    return popular.length + 1;
+  bool _isMainRadioStation(String name) {
+    return _radioPopularityRank(_KMTvChannel(
+      name: name, url: '', id: '', logo: '', group: '',
+    )) < 6;
   }
 
   String _radioFavoriteKey(_KMTvChannel channel) {
@@ -8291,15 +8265,20 @@ Future<void> activateForTab() async {
 
       // Não mostrar entradas que sejam páginas web, streams mortos ou respostas
       // HTML de portais. Testar um pequeno intervalo do stream antes de o listar.
-      final candidates = channels.take(_isRadio ? 120 : 80).toList();
+      final candidates = channels.take(80).toList();
       final playableChannels = <_KMTvChannel>[];
-      final displayLimit = _isRadio ? 80 : 35;
+      final displayLimit = _isRadio ? 6 : 35;
       for (var start = 0; start < candidates.length && playableChannels.length < displayLimit; start += 10) {
         final batch = candidates.skip(start).take(10).toList();
         final checks = await Future.wait(batch.map(_isPlayableStream));
         for (var i = 0; i < batch.length; i++) {
           if (checks[i]) playableChannels.add(batch[i]);
         }
+      }
+      if (_isRadio) {
+        final seenStations = <int>{};
+        playableChannels.removeWhere((channel) =>
+            !seenStations.add(_radioPopularityRank(channel)));
       }
       channels..clear()..addAll(playableChannels);
       if (channels.length > displayLimit) channels.removeRange(displayLimit, channels.length);
@@ -8492,7 +8471,7 @@ Future<void> activateForTab() async {
     Widget modeButton({required bool radios}) {
       final active = _isRadio == radios;
       return OutlinedButton.icon(
-        onPressed: () => unawaited(_switchCatalogMode(radios)),
+        onPressed: () => unawaited(radios ? showRadios() : showTv()),
         style: OutlinedButton.styleFrom(
           foregroundColor: active ? Colors.white : Colors.white70,
           backgroundColor: active ? kBluePrimary.withOpacity(0.20) : Colors.white.withOpacity(0.035),
@@ -8541,7 +8520,37 @@ Future<void> activateForTab() async {
                       icon: const Icon(Icons.refresh_rounded), label: const Text('Tentar novamente')),
                   ]),
                 ))
-              : tv
+              : tv && _isRadio
+                    ? Padding(
+                      padding: const EdgeInsets.fromLTRB(30, 2, 30, 22),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Center(
+                            child: SizedBox(
+                              width: math.min(MediaQuery.sizeOf(context).width - 60, 900.0).toDouble(),
+                              child: hasPlayer ? _miniChannelPlayer(true) : _radioIdlePanel(true),
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Padding(
+                                  padding: EdgeInsets.only(bottom: 10),
+                                  child: Text('RÁDIOS', style: TextStyle(
+                                    color: Colors.white70, fontSize: 12,
+                                    fontWeight: FontWeight.w900, letterSpacing: 1.2)),
+                                ),
+                                Expanded(child: playlist),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                    : tv
                     ? Padding(
                       padding: const EdgeInsets.fromLTRB(30, 2, 30, 22),
                       child: Row(
