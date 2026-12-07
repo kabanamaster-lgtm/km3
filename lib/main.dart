@@ -7178,7 +7178,7 @@ class _RadioWaveformState extends State<_RadioWaveform>
           final phase = _controller.value * math.pi * 2.4 + i * 0.48;
           final envelope = (math.sin((i / 28) * math.pi) * 0.48) + 0.52;
           final pulse = (math.sin(phase).abs() * 0.72 + 0.18) * envelope;
-          final barHeight = widget.active ? 5 + pulse * 33 : 4;
+          final double barHeight = widget.active ? 5.0 + pulse * 33.0 : 4.0;
           return Container(
             width: 3,
             height: barHeight,
