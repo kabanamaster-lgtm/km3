@@ -16,13 +16,17 @@ from pathlib import Path
 
 OUTPUT = Path("data/spotify_discovery.json")
 PLAYLISTS = [
-    # Charts globais e playlists internacionais: são o núcleo da descoberta.
+    # Charts e descoberta internacional: prioridade da Homepage.
     {"id": "37i9dQZEVXbMDoJ6NfvGwv", "title": "Top 50 Global", "group": "Tops globais"},
     {"id": "37i9dQZF1DXcBWIGoYBM5M", "title": "Today's Top Hits", "group": "Tops globais"},
-    {"id": "37i9dQZF1DX4JAvHpjipBk", "title": "New Music Friday", "group": "Novidades"},
+    {"id": "37i9dQZEVXbL0B1vYAWMGZ", "title": "New Music Friday Global", "group": "Novidades"},
+    {"id": "37i9dQZEVXbJvE5z2jvfL5", "title": "Pop Rising", "group": "Novidades"},
     {"id": "37i9dQZF1DX0XUsuxWHRQd", "title": "RapCaviar", "group": "Géneros"},
     {"id": "37i9dQZF1DWXRqgorJj26U", "title": "Rock Classics", "group": "Géneros"},
-    # Portugal aparece numa secção regional própria e de menor prioridade.
+    {"id": "37i9dQZEVXb5kWg26uEXxM", "title": "All Out 80s", "group": "Décadas"},
+    {"id": "37i9dQZEVXbFYvEboA15kg", "title": "All Out 90s", "group": "Décadas"},
+    {"id": "37i9dQZEVXb32G21cTebk9", "title": "All Out 2000s", "group": "Décadas"},
+    # Portugal fica numa prateleira regional discreta, separada dos tops globais.
     {"id": "37i9dQZEVXbMDoHDwVN2tF", "title": "Top 50 Portugal", "group": "Portugal"},
     {"id": "37i9dQZEVXbLwppwKkMm0v", "title": "Hot Hits Portugal", "group": "Portugal"},
     {"id": "37i9dQZEVXbKj23U1GFbEG", "title": "Viral 50 Portugal", "group": "Portugal"},
