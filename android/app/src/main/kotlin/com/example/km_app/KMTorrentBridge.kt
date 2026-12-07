@@ -1,6 +1,8 @@
 package com.example.km_app
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import java.io.File
 import com.github.se_bastiaan.torrentstream.StreamStatus
 import com.github.se_bastiaan.torrentstream.Torrent
@@ -15,7 +17,8 @@ import com.github.se_bastiaan.torrentstream.listeners.TorrentListener
 internal object KMTorrentBridge {
     private var stream: TorrentStream? = null
     private var listener: TorrentListener? = null
-    private var generation = 0
+    @Volatile private var generation = 0
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var activeContext: Context? = null
     private var activeArgs: Map<*, *>? = null
     private var selectedFileIndex = -1
@@ -78,8 +81,10 @@ internal object KMTorrentBridge {
                     activeArgs = playbackArgs
                     torrent.startDownload()
                 } catch (error: Exception) {
-                    if (currentGeneration == generation) {
-                        KMNativePlayer.reportError(error.message ?: "Não foi possível preparar o torrent.")
+                    mainHandler.post {
+                        if (currentGeneration == generation) {
+                            KMNativePlayer.reportError(error.message ?: "Não foi possível preparar o torrent.")
+                        }
                     }
                 }
             }
@@ -88,17 +93,24 @@ internal object KMTorrentBridge {
 
             override fun onStreamReady(torrent: Torrent) {
                 if (currentGeneration != generation) return
-                val appContext = activeContext ?: return
-                try {
-                    KMNativePlayer.playTorrent(appContext, torrent, activeArgs)
-                } catch (error: Exception) {
-                    KMNativePlayer.reportError(error.message ?: "Não foi possível iniciar a reprodução torrent.")
+                mainHandler.post {
+                    if (currentGeneration != generation) return@post
+                    val appContext = activeContext ?: return@post
+                    try {
+                        // ExoPlayer must be created and controlled on its application
+                        // (main) looper; torrent callbacks may arrive on a worker thread.
+                        KMNativePlayer.playTorrent(appContext, torrent, activeArgs)
+                    } catch (error: Exception) {
+                        KMNativePlayer.reportError(error.message ?: "Não foi possível iniciar a reprodução torrent.")
+                    }
                 }
             }
 
             override fun onStreamError(torrent: Torrent?, error: Exception) {
-                if (currentGeneration == generation) {
-                    KMNativePlayer.reportError(error.message ?: "A fonte torrent falhou.")
+                mainHandler.post {
+                    if (currentGeneration == generation) {
+                        KMNativePlayer.reportError(error.message ?: "A fonte torrent falhou.")
+                    }
                 }
             }
 
