@@ -713,6 +713,7 @@ class _HomeScreenState extends State<HomeScreen>
   List<KMCollectionItem> _worldPlaylists = [];
   List<KMCollectionItem> _newReleaseAlbums = [];
   List<_SpotifyDiscoverySection> _spotifySections = [];
+  String _spotifyDiscoveryCategory = 'Tudo';
   List<KMCollectionItem> _featuredPlaylists = [];
   List<KMCollectionItem> _featuredArtists = [];
   List<KMCollectionItem> _featuredAlbums = [];
@@ -5094,6 +5095,121 @@ class _HomeScreenState extends State<HomeScreen>
 
   Widget _spotifyDiscoveryView(bool tv) {
     final horizontal = tv ? 22.0 : 14.0;
+    final categories = <String>[
+      'Tudo',
+      ..._spotifySections.map((section) => section.group).toSet(),
+    ];
+    final selected = categories.contains(_spotifyDiscoveryCategory)
+        ? _spotifyDiscoveryCategory : 'Tudo';
+    final visible = selected == 'Tudo'
+        ? _spotifySections
+        : _spotifySections.where((section) => section.group == selected).toList();
+    final featured = visible.isEmpty
+        ? null
+        : visible.firstWhere(
+            (section) => section.title.toLowerCase().contains('top 50 portugal'),
+            orElse: () => visible.first,
+          );
+    final secondary = visible.where((section) =>
+        featured == null || section.id != featured.id).toList();
+
+    Widget categoryChip(String category) {
+      final active = selected == category;
+      return Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: _CardBtn(
+          radius: 22,
+          onTap: () => setState(() => _spotifyDiscoveryCategory = category),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            padding: EdgeInsets.symmetric(
+              horizontal: tv ? 17 : 14, vertical: tv ? 11 : 9),
+            decoration: BoxDecoration(
+              color: active ? Colors.white : const Color(0xFF171717),
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(
+                color: active ? Colors.white : Colors.white24,
+                width: active ? 1.4 : 0.8,
+              ),
+            ),
+            child: Text(category,
+              style: TextStyle(
+                color: active ? Colors.black : Colors.white,
+                fontSize: tv ? 13 : 11,
+                fontWeight: FontWeight.w800,
+              )),
+          ),
+        ),
+      );
+    }
+
+    Widget playlistArtwork(_SpotifyDiscoverySection section,
+        {double size = 118}) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: SizedBox(
+          width: size, height: size,
+          child: section.coverUrl.isEmpty
+              ? Container(
+                  color: const Color(0xFF241018),
+                  child: const Icon(Icons.music_note, color: kBlueSoft, size: 34))
+              : CachedNetworkImage(
+                  imageUrl: section.coverUrl,
+                  fit: BoxFit.cover,
+                  errorWidget: (_, __, ___) => Container(
+                    color: const Color(0xFF241018),
+                    child: const Icon(Icons.music_note, color: kBlueSoft, size: 34)),
+                ),
+        ),
+      );
+    }
+
+    Widget playlistCard(_SpotifyDiscoverySection section,
+        {required double width, required bool compact}) {
+      return SizedBox(
+        width: width,
+        child: _CardBtn(
+          radius: 15,
+          onTap: () => _playAt(section.tracks, 0,
+            title: 'Spotify · ${section.title}'),
+          child: Container(
+            padding: EdgeInsets.all(compact ? 9 : 11),
+            decoration: BoxDecoration(
+              color: const Color(0xFF151515),
+              borderRadius: BorderRadius.circular(15),
+              border: Border.all(color: Colors.white10),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(child: playlistArtwork(section,
+                  size: compact ? (tv ? 112 : 94) : (tv ? 150 : 124))),
+                const SizedBox(height: 10),
+                Text(section.title,
+                  maxLines: 2, overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: Colors.white,
+                    fontSize: tv ? 14 : 12, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 4),
+                Text('${section.tracks.length} músicas',
+                  style: const TextStyle(color: Colors.white54, fontSize: 10)),
+                const SizedBox(height: 7),
+                Row(
+                  children: [
+                    const Icon(Icons.play_circle_fill,
+                      color: kBlueSoft, size: 17),
+                    const SizedBox(width: 5),
+                    Text('Tocar playlist',
+                      style: TextStyle(color: kBlueSoft,
+                        fontSize: tv ? 10 : 9, fontWeight: FontWeight.w700)),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
     return Padding(
       padding: EdgeInsets.fromLTRB(horizontal, 30, horizontal, 8),
       child: Column(
@@ -5110,7 +5226,7 @@ class _HomeScreenState extends State<HomeScreen>
                         fontSize: tv ? 23 : 18, fontWeight: FontWeight.w900,
                         letterSpacing: 1.1)),
                     const SizedBox(height: 4),
-                    const Text('Playlists e rankings do Spotify · área experimental',
+                    const Text('Descobre música, tendências e novidades',
                       style: TextStyle(color: Colors.white54, fontSize: 11)),
                   ],
                 ),
@@ -5128,7 +5244,15 @@ class _HomeScreenState extends State<HomeScreen>
               ),
             ],
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 17),
+          SizedBox(
+            height: tv ? 46 : 39,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: categories.map(categoryChip).toList(),
+            ),
+          ),
+          const SizedBox(height: 20),
           if (_spotifySections.isEmpty)
             Container(
               width: double.infinity,
@@ -5149,91 +5273,114 @@ class _HomeScreenState extends State<HomeScreen>
                 ],
               ),
             )
-          else
-            for (final section in _spotifySections) ...[
-              Container(
-                margin: const EdgeInsets.only(bottom: 12),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF101010),
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: Colors.white10),
-                ),
-                child: Row(
-                  children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(10),
-                      child: SizedBox(
-                        width: tv ? 76 : 62, height: tv ? 76 : 62,
-                        child: section.coverUrl.isEmpty
-                          ? Container(color: const Color(0xFF241018),
-                              child: const Icon(Icons.music_note,
-                                color: kBlueSoft, size: 28))
-                          : CachedNetworkImage(
-                              imageUrl: section.coverUrl, fit: BoxFit.cover,
-                              errorWidget: (_, __, ___) => Container(
-                                color: const Color(0xFF241018),
-                                child: const Icon(Icons.music_note,
-                                  color: kBlueSoft, size: 28)),
-                            ),
-                      ),
+          else ...[
+            if (featured != null) ...[
+              Padding(
+                padding: const EdgeInsets.only(bottom: 11, left: 2),
+                child: Text(selected == 'Tudo' ? 'EM DESTAQUE' : selected.toUpperCase(),
+                  style: const TextStyle(color: kBlueSoft, fontSize: 10,
+                    fontWeight: FontWeight.w900, letterSpacing: 1.3)),
+              ),
+              _CardBtn(
+                radius: 20,
+                onTap: () => _playAt(featured.tracks, 0,
+                  title: 'Spotify · ${featured.title}'),
+                child: Container(
+                  padding: EdgeInsets.all(tv ? 18 : 13),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(20),
+                    gradient: const LinearGradient(
+                      begin: Alignment.topLeft, end: Alignment.bottomRight,
+                      colors: [Color(0xFF39202B), Color(0xFF171717), Color(0xFF101010)],
                     ),
-                    const SizedBox(width: 13),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(section.group.toUpperCase(),
-                            style: const TextStyle(color: kBlueSoft,
-                              fontSize: 9, fontWeight: FontWeight.w800,
-                              letterSpacing: 1)),
-                          const SizedBox(height: 4),
-                          Text(section.title,
-                            maxLines: 2, overflow: TextOverflow.ellipsis,
-                            style: TextStyle(color: Colors.white,
-                              fontSize: tv ? 18 : 15,
-                              fontWeight: FontWeight.w800)),
-                          const SizedBox(height: 3),
-                          Text('${section.tracks.length} músicas · Spotify',
-                            style: const TextStyle(color: Colors.white54,
-                              fontSize: 10)),
-                        ],
-                      ),
-                    ),
-                    _CardBtn(
-                      radius: 22,
-                      onTap: () => _playAt(section.tracks, 0,
-                        title: 'Spotify · ${section.title}'),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 13, vertical: 9),
-                        decoration: BoxDecoration(
-                          color: kBluePrimary,
-                          borderRadius: BorderRadius.circular(22)),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
+                    border: Border.all(color: Colors.white12),
+                  ),
+                  child: Row(
+                    children: [
+                      playlistArtwork(featured, size: tv ? 154 : 112),
+                      SizedBox(width: tv ? 19 : 13),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Icon(Icons.play_arrow_rounded,
-                              color: Colors.white, size: 18),
-                            SizedBox(width: 3),
-                            Text('Tocar', style: TextStyle(
-                              color: Colors.white, fontSize: 11,
-                              fontWeight: FontWeight.w800)),
+                            const Text('PLAYLIST EM DESTAQUE',
+                              style: TextStyle(color: kBlueSoft, fontSize: 9,
+                                fontWeight: FontWeight.w900, letterSpacing: 1)),
+                            const SizedBox(height: 7),
+                            Text(featured.title,
+                              maxLines: 2, overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: Colors.white,
+                                fontSize: tv ? 23 : 17,
+                                fontWeight: FontWeight.w900)),
+                            const SizedBox(height: 5),
+                            Text('${featured.tracks.length} músicas · Atualização Spotify',
+                              style: const TextStyle(color: Colors.white70, fontSize: 10)),
+                            const SizedBox(height: 12),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 13, vertical: 8),
+                              decoration: BoxDecoration(
+                                color: kBluePrimary,
+                                borderRadius: BorderRadius.circular(20)),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.play_arrow_rounded,
+                                    color: Colors.white, size: 18),
+                                  SizedBox(width: 4),
+                                  Text('Ouvir agora', style: TextStyle(
+                                    color: Colors.white, fontSize: 11,
+                                    fontWeight: FontWeight.w800)),
+                                ],
+                              ),
+                            ),
                           ],
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
+              const SizedBox(height: 17),
               _carouselTracks(
-                title: section.title,
-                tracks: section.tracks,
+                title: 'As músicas do momento',
+                tracks: featured.tracks,
                 tv: tv,
-                queueTitle: 'Spotify · ${section.title}',
+                queueTitle: 'Spotify · ${featured.title}',
               ),
-              const SizedBox(height: 18),
             ],
+            if (secondary.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              Padding(
+                padding: const EdgeInsets.only(left: 2, bottom: 11),
+                child: Text(
+                  selected == 'Tudo' ? 'EXPLORAR PLAYLISTS' : 'MAIS DE $selected'.toUpperCase(),
+                  style: const TextStyle(color: kBlueSoft, fontSize: 10,
+                    fontWeight: FontWeight.w900, letterSpacing: 1.3),
+                ),
+              ),
+              if (selected == 'Géneros' ||
+                  (selected == 'Tudo' && secondary.every((item) => item.group == 'Géneros')))
+                Wrap(
+                  spacing: 10, runSpacing: 12,
+                  children: secondary.map((section) => playlistCard(
+                    section, width: tv ? 190 : 151, compact: false,
+                  )).toList(),
+                )
+              else
+                SizedBox(
+                  height: tv ? 235 : 205,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: secondary.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 11),
+                    itemBuilder: (_, index) => playlistCard(
+                      secondary[index], width: tv ? 184 : 151, compact: true,
+                    ),
+                  ),
+                ),
+            ],
+          ],
         ],
       ),
     );
