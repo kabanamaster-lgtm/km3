@@ -3689,8 +3689,10 @@ class _HomeScreenState extends State<HomeScreen>
           _nextPrefetchNearEndTriggered = true;
           if (_qIdx >= 0 && _qIdx + 1 < _queue.length) {
             _prefetchNext(_queue, _qIdx);
-          } else if (_queue.length == 1 && _cur != null &&
+          } else if (_cur != null &&
               !_relatedQueuePreparing && !_relatedQueuePrepared) {
+            // Prefetch a fresh batch before any final queue item ends,
+            // including queues that already contain a single related track.
             unawaited(_continueWithRelated(_cur!, _playSeq, startPlayback: false));
           }
         }
@@ -3808,26 +3810,34 @@ class _HomeScreenState extends State<HomeScreen>
       if (ordered.isEmpty) {
         _relatedQueuePrepared = false;
         if (startPlayback) {
-          // Last-resort continuity: replay the current track while future
-          // queue-end attempts keep searching for fresh related music.
-          await _playAt([track], 0, title: 'A continuar música');
+          // Replay the current item without discarding the listening history.
+          await _playAt(_queue, _qIdx, title: 'A continuar música');
+        } else {
+          try {
+            final state = await _newPipeChannel.invokeMapMethod<String, dynamic>('nativeState');
+            if (mounted && seq == _playSeq && state?['ended'] == true) {
+              await _playAt(_queue, _qIdx, title: 'A continuar música');
+            }
+          } catch (_) {}
         }
         return;
       }
-      final nextQueue = <KMTrack>[track, ...ordered];
+      // Preserve the existing queue and append fresh related tracks. The
+      // current song stays highlighted at its actual position in the list.
+      final nextQueue = <KMTrack>[..._queue, ...ordered];
+      final nextIndex = _qIdx + 1;
       setState(() {
         _queue = nextQueue;
-        _qIdx = 0;
         _relatedQueuePrepared = true;
       });
-      _prefetchNext(nextQueue, 0);
+      _prefetchNext(nextQueue, _qIdx);
       if (startPlayback) {
-        await _playAt(nextQueue, 1, title: 'A seguir · $artist');
+        await _playAt(nextQueue, nextIndex, title: 'A seguir · $artist');
       } else {
         try {
           final state = await _newPipeChannel.invokeMapMethod<String, dynamic>('nativeState');
           if (mounted && seq == _playSeq && state?['ended'] == true) {
-            await _playAt(nextQueue, 1, title: 'A seguir · $artist');
+            await _playAt(nextQueue, nextIndex, title: 'A seguir · $artist');
           }
         } catch (_) {}
       }
@@ -4799,8 +4809,12 @@ class _HomeScreenState extends State<HomeScreen>
   void _scrollRelatedToCurrent() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _relatedTracksScroll.hasClients) {
+        final target = (_qIdx * 62.0).clamp(
+          0.0,
+          _relatedTracksScroll.position.maxScrollExtent,
+        );
         _relatedTracksScroll.animateTo(
-          0,
+          target,
           duration: const Duration(milliseconds: 220),
           curve: Curves.easeOutCubic,
         );
