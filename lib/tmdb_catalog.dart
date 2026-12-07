@@ -1933,13 +1933,14 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
               const Expanded(child: Text('Volume do leitor', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900))),
               Text('${(value * 100).round()}%', style: const TextStyle(color: Colors.white70)),
             ]),
-            Focus(autofocus: true, child: Slider(
+            Slider(
+              autofocus: true,
               value: value, min: 0, max: 1, divisions: 20, activeColor: _accent,
               onChanged: (next) {
                 setSheetState(() => value = next);
                 _channel.invokeMethod('setVolumeNative', {'volume': next}).catchError((_) {});
               },
-            )),
+            ),
             TextButton(
               onPressed: () {
                 setSheetState(() => value = 1.0);
