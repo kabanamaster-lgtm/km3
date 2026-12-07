@@ -268,3 +268,74 @@ class HttpException implements Exception {
   @override
   String toString() => message;
 }
+
+
+/// Built-in addon catalogue. Addons are installed by KM automatically; no manual
+/// addon URL entry is exposed in the normal user flow.
+class KmStreamingAddonRegistry {
+  static final Uri torrentioManifest =
+      Uri.parse('https://torrentio.strem.fun/manifest.json');
+  static final Uri openSubtitlesManifest =
+      Uri.parse('https://opensubtitles-v3.strem.io/manifest.json');
+
+  Future<List<KmStremioAddon>> installBuiltIns({
+    http.Client? client,
+  }) async {
+    final manifests = <Uri>[torrentioManifest, openSubtitlesManifest];
+    final installed = <KmStremioAddon>[];
+    for (final manifest in manifests) {
+      try {
+        installed.add(await KmStremioAddon.fromManifest(manifest, client: client));
+      } catch (_) {
+        // A temporary addon outage must not prevent the catalogue from opening.
+      }
+    }
+    return installed;
+  }
+
+  Future<List<KmAddonStream>> findStreams({
+    required String type,
+    required String id,
+    http.Client? client,
+  }) async {
+    final addons = await installBuiltIns(client: client);
+    final streamAddons = addons.where((addon) => addon.supportsStreams);
+    final results = <KmAddonStream>[];
+    for (final addon in streamAddons) {
+      try {
+        results.addAll(await addon.getStreams(type: type, id: id, client: client));
+      } catch (_) {
+        // Continue with the remaining providers.
+      }
+    }
+    results.removeWhere((stream) =>
+        KmStreamingRules.isCamRelease('${stream.name} ${stream.title}'));
+    results.sort((a, b) {
+      final quality = (b.qualityHeight ?? 0).compareTo(a.qualityHeight ?? 0);
+      if (quality != 0) return quality;
+      if (a.needsTorrentEngine != b.needsTorrentEngine) {
+        return a.needsTorrentEngine ? 1 : -1;
+      }
+      return a.addon.compareTo(b.addon);
+    });
+    return results;
+  }
+
+  Future<List<KmAddonSubtitle>> findSubtitles({
+    required String type,
+    required String id,
+    http.Client? client,
+  }) async {
+    final addons = await installBuiltIns(client: client);
+    final subtitleAddons = addons.where((addon) => addon.supportsSubtitles);
+    final results = <KmAddonSubtitle>[];
+    for (final addon in subtitleAddons) {
+      try {
+        results.addAll(await addon.getSubtitles(type: type, id: id, client: client));
+      } catch (_) {
+        // A subtitle provider failure should not stop other providers.
+      }
+    }
+    return KmStreamingRules.prioritizePortuguese(results);
+  }
+}
