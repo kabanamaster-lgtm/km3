@@ -6091,8 +6091,10 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   double _mediaAspectRatio(KMTrack t, bool ready, {required bool tv}) {
+    // Mobile always keeps the dedicated square 1:1 video frame and uses the
+    // native player's zoom mode to remove letterboxing. Only Android TV uses
+    // a full 16:9 cinematic frame.
     if (!tv) return 1.0;
-    // Moldura fixa 16:9 na Android TV; o vídeo é apresentado integralmente.
     if (_musicVideoMode) return 16 / 9;
     return 1.0;
   }
@@ -6106,7 +6108,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   Widget _splitPlayerBody(BuildContext ctx, KMTrack t, bool playing, bool ready,
       int durMs, double maxMs, double posMs, {required bool horizontal, required bool isTv}) {
-    final ar = _mediaAspectRatio(t, ready, tv: horizontal);
+    final ar = _mediaAspectRatio(t, ready, tv: isTv);
     final lyricStart = _syncedLyrics.isEmpty ? 0
         : _activeLyricIndex.clamp(0, _syncedLyrics.length - 1).toInt();
     final lyricOffset = (lyricStart - 1).clamp(0, _syncedLyrics.length).toInt();
