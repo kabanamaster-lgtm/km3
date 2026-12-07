@@ -11,6 +11,8 @@ class KmMediaStream {
     this.torrentUri,
     this.infoHash,
     this.fileIndex,
+    this.seedCount,
+    this.originalAudio = false,
   });
 
   final String name;
@@ -24,6 +26,8 @@ class KmMediaStream {
   final String? torrentUri;
   final String? infoHash;
   final int? fileIndex;
+  final int? seedCount;
+  final bool originalAudio;
 
   bool get isTorrent => torrentUri?.isNotEmpty == true;
   bool get isDirectHttp =>
@@ -45,7 +49,8 @@ class KmMediaSubtitle {
   final String? lang;
   final String? format;
 
-  bool get isPortuguese => language.toLowerCase().contains('portugu');
+  bool get isPortuguese => language.toLowerCase().contains('portugu') ||
+      const {'por', 'pt', 'pt-pt', 'pt-br', 'pob'}.contains(lang?.toLowerCase());
   bool get isBrazilianPortuguese {
     final value = '${language.toLowerCase()} ${lang ?? ''}'.toLowerCase();
     return value.contains('brazil') || value.contains('brasil') ||
@@ -56,7 +61,7 @@ class KmMediaSubtitle {
     if (isBrazilianPortuguese) return false;
     final value = '${language.toLowerCase()} ${lang ?? ''}'.toLowerCase();
     return value.contains('portugal') || value.contains('pt-pt') ||
-        lang?.toLowerCase() == 'por' || lang?.toLowerCase() == 'pt';
+        lang?.toLowerCase() == 'pt-pt';
   }
 }
 
@@ -80,6 +85,39 @@ class KmMediaRules {
     return 'Desconhecida';
   }
 
+  static int? seedCountFrom(dynamic rawValue, String label) {
+    if (rawValue is num) return rawValue.toInt().clamp(0, 10000000);
+    final raw = rawValue?.toString().trim() ?? '';
+    final direct = int.tryParse(raw.replaceAll(',', ''));
+    if (direct != null) return direct.clamp(0, 10000000);
+    final match = RegExp(
+      r'(?:👤|🌱|\bseed(?:ers?)?\b)\s*[:=]?\s*(\d{1,8})',
+      caseSensitive: false,
+    ).firstMatch(label);
+    return match == null ? null : int.tryParse(match.group(1)!);
+  }
+
+  static int compareStreamsForPlayback(KmMediaStream a, KmMediaStream b) {
+    final original = (b.originalAudio ? 1 : 0).compareTo(a.originalAudio ? 1 : 0);
+    if (original != 0) return original;
+    final seeds = (b.seedCount ?? -1).compareTo(a.seedCount ?? -1);
+    if (seeds != 0) return seeds;
+    final torrent = (b.isTorrent ? 1 : 0).compareTo(a.isTorrent ? 1 : 0);
+    if (torrent != 0) return torrent;
+    int qualityRank(KmMediaStream stream) {
+      final height = stream.qualityHeight;
+      if (height != null && height >= 4320) return 0;
+      if (height != null && height >= 2160) return 1;
+      if (height != null && height >= 1440) return 2;
+      if (height != null && height >= 1080) return 3;
+      if (height != null && height >= 720) return 4;
+      if (stream.quality == 'Auto') return 5;
+      if (height != null) return 6;
+      return 7;
+    }
+    return qualityRank(a).compareTo(qualityRank(b));
+  }
+
   static int? heightFrom(String quality, String value) {
     final text = '$quality $value'.toLowerCase();
     if (RegExp(r'\b(4320p|8k)\b').hasMatch(text)) return 4320;
@@ -99,9 +137,9 @@ class KmMediaRules {
     result.sort((a, b) {
       int rank(KmMediaSubtitle s) => s.isEuropeanPortuguese
           ? 0
-          : s.isBrazilianPortuguese
+          : s.isPortuguese && !s.isBrazilianPortuguese
               ? 1
-              : s.isPortuguese
+              : s.isBrazilianPortuguese
                   ? 2
                   : 3;
       return rank(a).compareTo(rank(b));
