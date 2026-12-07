@@ -5395,7 +5395,7 @@ class _HomeScreenState extends State<HomeScreen>
                   ),
                 ),
             ],
-            if (portugalSections.isNotEmpty && selected == 'Tudo') ...[
+            if (portugalSections.isNotEmpty && (selected == 'Tudo' || selected == 'Portugal')) ...[
               const SizedBox(height: 27),
               const Padding(
                 padding: EdgeInsets.only(left: 2, bottom: 11),
