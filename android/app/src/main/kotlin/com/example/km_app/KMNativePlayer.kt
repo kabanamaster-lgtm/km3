@@ -1,6 +1,7 @@
 package com.example.km_app
 import android.content.Context
 import android.graphics.Color
+import android.net.Uri
 import android.view.View
 import android.widget.FrameLayout
 import com.google.android.exoplayer2.C
@@ -72,11 +73,21 @@ internal object KMNativePlayer {
         v.player = null
     }
 
-    private fun mediaFactory(ctx: Context): DefaultMediaSourceFactory {
+    private fun mediaFactory(
+        ctx: Context,
+        requestHeaders: Map<String, String> = emptyMap(),
+        useYoutubeHeaders: Boolean = true
+    ): DefaultMediaSourceFactory {
+        val headers = mutableMapOf<String, String>()
+        if (useYoutubeHeaders) {
+            headers["Referer"] = "https://www.youtube.com/"
+            headers["Origin"] = "https://www.youtube.com"
+        }
+        headers.putAll(requestHeaders)
         val http = DefaultHttpDataSource.Factory()
             .setUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36")
-            .setConnectTimeoutMs(15000).setReadTimeoutMs(30000).setAllowCrossProtocolRedirects(true)
-            .setDefaultRequestProperties(mapOf("Referer" to "https://www.youtube.com/", "Origin" to "https://www.youtube.com"))
+            .setConnectTimeoutMs(15000).setReadTimeoutMs(45000).setAllowCrossProtocolRedirects(true)
+            .setDefaultRequestProperties(headers)
         return DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx.applicationContext, http))
     }
 
@@ -105,8 +116,28 @@ internal object KMNativePlayer {
         val audioUrl = args["audioUrl"]?.toString().orEmpty()
         require(videoUrl.startsWith("http")) { "URL de vídeo inválido." }
         val p = getOrCreate(ctx)
-        val factory = mediaFactory(ctx)
+        val requestHeaders = (args["headers"] as? Map<*, *>)?.entries
+            ?.mapNotNull { entry ->
+                val key = entry.key?.toString()?.trim().orEmpty()
+                val value = entry.value?.toString()?.trim().orEmpty()
+                if (key.isEmpty() || value.isEmpty()) null else key to value
+            }?.toMap() ?: emptyMap()
+        val useYoutubeHeaders = args["useYoutubeHeaders"] as? Boolean ?: true
+        val factory = mediaFactory(ctx, requestHeaders, useYoutubeHeaders)
         val videoBuilder = MediaItem.Builder().setUri(videoUrl)
+
+        val subtitleUrl = args["subtitleUrl"]?.toString().orEmpty()
+        if (subtitleUrl.startsWith("http")) {
+            val subtitleMime = args["subtitleMimeType"]?.toString()
+                ?.takeIf { it.isNotBlank() } ?: "application/x-subrip"
+            val subtitle = MediaItem.SubtitleConfiguration.Builder(Uri.parse(subtitleUrl))
+                .setMimeType(subtitleMime)
+                .setLanguage(args["subtitleLanguage"]?.toString() ?: "por")
+                .setLabel(args["subtitleLabel"]?.toString() ?: "Português")
+                .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                .build()
+            videoBuilder.setSubtitleConfigurations(listOf(subtitle))
+        }
         args["videoMimeType"]?.toString()?.takeIf { it.isNotBlank() }?.let { videoBuilder.setMimeType(it) }
         val videoSource: MediaSource = factory.createMediaSource(videoBuilder.build())
         val source = if (audioUrl.startsWith("http")) {
