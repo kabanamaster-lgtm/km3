@@ -7632,7 +7632,18 @@ class _KMTvScreenState extends State<KMTvScreen> {
     });
     await _playChannel(megaHits >= 0 ? megaHits : 0);
   }
-  Future<void> showTv() => _switchCatalogMode(false);
+  Future<void> showTv() async {
+    await _switchCatalogMode(false);
+    if (!mounted || _isRadio || _channels.isEmpty) return;
+    final preferred = _preferredChannelIndex();
+    if (_selected != preferred || _player == null ||
+        !_player!.value.isInitialized) {
+      await _playChannel(preferred);
+    } else if (!_player!.value.isPlaying) {
+      await _player!.play();
+      if (mounted) setState(() {});
+    }
+  }
 
   Future<void> playSearchChannel(_KMTvChannel channel, {required bool radios}) async {
     // Change catalog without autoplaying its default station; the selected
