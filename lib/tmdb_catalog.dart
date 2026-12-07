@@ -997,6 +997,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
   Future<void> _startAt(int index, {int startPositionMs = 0, bool playWhenReady = true}) async {
     if (index < 0 || index >= widget.streams.length || _switching) return;
     if (!mounted) return;
+    final requestedSourceChanged = index != _sourceIndex;
     _switching = true;
     _bufferingTimer?.cancel();
     _bufferingTimer = null;
@@ -1014,7 +1015,9 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
         if (!mounted) { _switching = false; return; }
         setState(() {
           _sourceIndex = candidate;
-          _selectedSubtitle = _preferredSubtitleFor(stream);
+          if (requestedSourceChanged || candidate != index) {
+            _selectedSubtitle = _preferredSubtitleFor(stream);
+          }
         });
         final playbackUrl = stream.url!;
         final mimeType = playbackUrl.toLowerCase().contains('.m3u8')
@@ -1200,7 +1203,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
     if (selected == null) return;
     final next = selected.isEmpty
         ? null
-        : widget.subtitles.firstWhere((subtitle) => subtitle.url == selected);
+        : availableSubtitles.firstWhere((subtitle) => subtitle.url == selected);
     if (next?.url == _selectedSubtitle?.url) return;
     final old = _selectedSubtitle;
     setState(() => _selectedSubtitle = next);
