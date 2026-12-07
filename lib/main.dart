@@ -2818,8 +2818,11 @@ class _HomeScreenState extends State<HomeScreen>
         .map((artist) => artist.title.toLowerCase().trim())
         .where((name) => name.isNotEmpty)
         .toSet();
-    final tracksByExactArtist = _searchTracks.where((track) =>
-        exactArtistNames.contains(track.artist.toLowerCase().trim())).length;
+    final tracksByExactArtist = _searchTracks.where((track) {
+      final artist = track.artist.toLowerCase().trim();
+      return exactArtistNames.any((name) => artist.contains(name)) ||
+          artist == query;
+    }).length;
     final strongArtistIntent = exactArtists.isNotEmpty && tracksByExactArtist >= 3;
 
     if (exactMedia.isNotEmpty) {

@@ -122,11 +122,10 @@ class _KmStremioCandidate {
   final int sourceOrder;
 }
 
-/// Reads the public Stremio Addon protocol. KM forwards directly playable
-/// HTTP(S) media URLs to its native player. Torrent metadata is tolerated when
-/// an addon (for example, a configured debrid service) also supplies a direct
-/// URL; raw magnet/infoHash results still require a BitTorrent engine and are
-/// deliberately not sent to ExoPlayer.
+/// Reads the public Stremio Addon protocol. Direct HTTP(S) sources are
+/// forwarded to ExoPlayer; magnet, infoHash and .torrent sources are handed to
+/// KM's bundled BitTorrent bridge, which streams the selected video file into
+/// the same native player. A debrid service is optional, not required.
 class KmStremioAddonClient {
   KmStremioAddonClient({http.Client? client})
       : _client = client ?? http.Client();
@@ -353,9 +352,8 @@ class KmStremioAddonClient {
         if (raw is! Map) continue;
         final stream = Map<String, dynamic>.from(raw);
 
-        // A direct HTTP(S) URL remains playable even when the addon also
-        // includes torrent metadata (for example, a debrid-resolved result).
-        // Raw infoHash/magnet-only results are not playable by ExoPlayer.
+        // A direct HTTP(S) URL is played by ExoPlayer. Magnet/infoHash
+        // results are retained separately and routed through KMTorrentBridge.
         if (stream.containsKey('ytId') ||
             stream.containsKey('externalUrl')) {
           continue;
