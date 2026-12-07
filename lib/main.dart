@@ -7011,7 +7011,7 @@ class _HomeScreenState extends State<HomeScreen>
                                           // Give the Android TV top navigation the
                                           // initial remote focus so it is immediately
                                           // usable with the D-pad after launch.
-                                          autofocus: tv && item.$2 == 0,
+                                          autofocus: tv && item.$2 == 0, // Start D-pad navigation on Home.
                                           onTap: () {
                                             _selectTab(item.$2);
                                             if (item.$2 == 1) {
