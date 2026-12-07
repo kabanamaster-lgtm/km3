@@ -823,7 +823,12 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
       if (_loading)
         const SliverFillRemaining(child: Center(child: CircularProgressIndicator(color: _accent)))
       else ...[
-      SliverToBoxAdapter(child: SizedBox(height: tv ? 540 : 390, child: Stack(fit: StackFit.expand, children: [
+      SliverToBoxAdapter(child: SizedBox(
+        height: tv
+            ? (MediaQuery.sizeOf(context).height * 0.62)
+                .clamp(500.0, 640.0).toDouble()
+            : 390,
+        child: Stack(fit: StackFit.expand, children: [
         if (backdrop != null && backdrop.isNotEmpty) CachedNetworkImage(imageUrl: 'https://image.tmdb.org/t/p/original' + backdrop, fit: BoxFit.cover),
         const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x55000000), Colors.black]))),
         if (tv) const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.centerLeft, end: Alignment.centerRight, colors: [Color(0xCC000000), Color(0x44000000), Colors.transparent], stops: [0.0, 0.48, 1.0]))),
@@ -1219,7 +1224,11 @@ class _HeroState extends State<_Hero> {
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: tv ? 34 : 18, vertical: 10),
       child: SizedBox(
-        height: tv ? 550 : (MediaQuery.sizeOf(context).height * 0.46).clamp(280.0, 390.0).toDouble(),
+        height: tv
+            ? (MediaQuery.sizeOf(context).height * 0.62)
+                .clamp(500.0, 640.0).toDouble()
+            : (MediaQuery.sizeOf(context).height * 0.46)
+                .clamp(280.0, 390.0).toDouble(),
         child: Focus(
           onKeyEvent: (_, event) {
             if (event is KeyDownEvent) {
@@ -1291,7 +1300,7 @@ class _HeroState extends State<_Hero> {
                             child: Text(item.title, key: ValueKey(item.id),
                               maxLines: 2, overflow: TextOverflow.ellipsis,
                               style: TextStyle(color: Colors.white,
-                                fontSize: tv ? 40 : 24, fontWeight: FontWeight.w900)),
+                                fontSize: tv ? 46 : 24, fontWeight: FontWeight.w900)),
                           ),
                           const SizedBox(height: 7),
                           Text([
@@ -1952,15 +1961,50 @@ class _KmTrailerScreenState extends State<KmTrailerScreen> {
   }
 
   Future<void> _loadTrailer() async {
-    final yt = YoutubeExplode();
     VideoPlayerController? pendingController;
     try {
-      final manifest = await yt.videos.streamsClient
-          .getManifest(widget.videoKey)
-          .timeout(const Duration(seconds: 20));
-      final stream = manifest.muxed.withHighestBitrate();
+      Uri? streamUri;
+
+      // Prefer the extractor bundled with KM on Android. It resolves a
+      // playable HLS/muxed stream without opening the YouTube application.
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        try {
+          final extracted = await const MethodChannel('km.newpipe/extractor')
+              .invokeMapMethod<String, dynamic>(
+                'extractYouTubeStream',
+                <String, dynamic>{
+                  'videoId': widget.videoKey,
+                  'maxHeight': 1080,
+                  'preferHls': true,
+                },
+              )
+              .timeout(const Duration(seconds: 35));
+          final rawUrl = (extracted?['url'] ?? '').toString().trim();
+          final parsed = Uri.tryParse(rawUrl);
+          if (parsed != null &&
+              (parsed.scheme == 'https' || parsed.scheme == 'http')) {
+            streamUri = parsed;
+          }
+        } catch (_) {
+          // Fall through to the secondary extractor below.
+        }
+      }
+
+      // Keep playback inside KM on every platform, including fallback.
+      if (streamUri == null) {
+        final yt = YoutubeExplode();
+        try {
+          final manifest = await yt.videos.streamsClient
+              .getManifest(widget.videoKey)
+              .timeout(const Duration(seconds: 25));
+          streamUri = manifest.muxed.withHighestBitrate().url;
+        } finally {
+          yt.close();
+        }
+      }
+
       final controller = VideoPlayerController.networkUrl(
-        stream.url,
+        streamUri,
         httpHeaders: const {
           'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36',
           'Referer': 'https://www.youtube.com/',
@@ -1969,7 +2013,7 @@ class _KmTrailerScreenState extends State<KmTrailerScreen> {
         videoPlayerOptions: VideoPlayerOptions(allowBackgroundPlayback: false),
       );
       pendingController = controller;
-      await controller.initialize().timeout(const Duration(seconds: 25));
+      await controller.initialize().timeout(const Duration(seconds: 30));
       if (!mounted) {
         await controller.dispose();
         return;
@@ -1988,8 +2032,6 @@ class _KmTrailerScreenState extends State<KmTrailerScreen> {
           _loading = false;
         });
       }
-    } finally {
-      yt.close();
     }
   }
 
