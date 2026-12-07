@@ -89,7 +89,7 @@ void main() {
       client.dispose();
     });
 
-    test('accepts Torrentio direct debrid URLs and ignores magnet-only results', () async {
+    test('accepts direct, infoHash and magnet Torrentio sources', () async {
       final fake = _FakeAddonClient(
         manifest: {
           'id': 'com.torrentio.stremio',
@@ -108,13 +108,13 @@ void main() {
             {
               'name': 'Torrentio',
               'title': '720p WEB-DL',
-              'infoHash': '123456abcdef',
+              'infoHash': '1234567890abcdef1234567890abcdef12345678',
               'fileIdx': 0,
             },
             {
               'name': 'Torrentio',
               'title': 'Magnet only 1080p',
-              'url': 'magnet:?xt=urn:btih:abcdef123456',
+              'url': 'magnet:?xt=urn:btih:abcdef1234567890abcdef1234567890abcdef12',
             },
           ],
         },
@@ -126,9 +126,14 @@ void main() {
         imdbId: 'tt1234567',
       );
 
-      expect(result, hasLength(1));
-      expect(result.single.url, 'https://debrid.example/video-1080.mp4');
-      expect(result.single.qualityHeight, 1080);
+      expect(result, hasLength(3));
+      expect(result.any((stream) =>
+          stream.url == 'https://debrid.example/video-1080.mp4'), isTrue);
+      expect(result.any((stream) =>
+          stream.isTorrent && stream.fileIndex == 0 &&
+          stream.infoHash == '1234567890abcdef1234567890abcdef12345678'), isTrue);
+      expect(result.any((stream) =>
+          stream.isTorrent && stream.torrentUri!.startsWith('magnet:')), isTrue);
       expect(fake.requests, hasLength(2));
       client.dispose();
     });
@@ -177,7 +182,7 @@ void main() {
       expect(ptBr.isEuropeanPortuguese, isFalse);
     });
 
-    test('accepts only direct HTTP(S) sources and rejects magnet links', () {
+    test('distinguishes direct HTTP(S) and torrent streams', () {
       const direct = KmMediaStream(
         name: 'Direct',
         title: '1080p WEB-DL',
@@ -189,13 +194,17 @@ void main() {
       const magnet = KmMediaStream(
         name: 'Magnet',
         title: '1080p WEB-DL',
-        url: 'magnet:?xt=urn:btih:abcdef',
+        url: null,
+        torrentUri: 'magnet:?xt=urn:btih:abcdef',
+        fileIndex: 0,
         quality: '1080p',
         qualityHeight: 1080,
         addon: 'Stremio',
       );
       expect(direct.isDirectHttp, isTrue);
+      expect(direct.isTorrent, isFalse);
       expect(magnet.isDirectHttp, isFalse);
+      expect(magnet.isTorrent, isTrue);
     });
 
     test('prioritizes Portuguese from Portugal before Brazil', () {
