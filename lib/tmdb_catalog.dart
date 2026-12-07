@@ -189,9 +189,18 @@ class _KmMediaHubScreenState extends State<KmMediaHubScreen> {
     } catch (_) { if (mounted) setState(() => _searching = false); }
   }
 
-  void _details(KmMediaItem item) => Navigator.of(context).push(MaterialPageRoute<void>(
-    builder: (_) => KmMediaDetailsScreen(item: item, api: _api, wideLayout: widget.wideLayout,
-      isFavorite: widget.isFavorite, onToggleFavorite: widget.onToggleFavorite)));
+  Future<void> _details(KmMediaItem item) async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => KmMediaDetailsScreen(item: item, api: _api, wideLayout: widget.wideLayout,
+        isFavorite: widget.isFavorite, onToggleFavorite: widget.onToggleFavorite)));
+    // Clear stale search state when returning from a movie or series.
+    if (!mounted) return;
+    setState(() {
+      _search.clear();
+      _results = [];
+      _searching = false;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -661,6 +670,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
   String? _error;
   String? _torrentStreamId;
   KmAddonSubtitle? _selectedSubtitle;
+  double _subtitleSize = 0.052;
 
   @override
   void initState() {
@@ -669,9 +679,9 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      // Phones switch to landscape for video; tablets and TVs keep their own layout.
-      if (defaultTargetPlatform == TargetPlatform.android &&
-          MediaQuery.sizeOf(context).shortestSide < 600) {
+      // Movies and series always play in landscape on Android phones and tablets.
+      // TV devices already use their landscape presentation and retain it.
+      if (defaultTargetPlatform == TargetPlatform.android && !widget.wideLayout) {
         _forcedLandscape = true;
         SystemChrome.setPreferredOrientations(const [
           DeviceOrientation.landscapeLeft,
@@ -914,7 +924,8 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
     final selected = await showModalBottomSheet<String>(
       context: context,
       backgroundColor: const Color(0xFF151515),
-      builder: (context) => SafeArea(child: ListView(
+      isScrollControlled: true,
+      builder: (sheetContext) => StatefulBuilder(builder: (context, setSheetState) => SafeArea(child: ListView(
         shrinkWrap: true,
         children: [
           const Padding(
@@ -932,8 +943,20 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
               title: Text(subtitle.language, style: const TextStyle(color: Colors.white)),
               onTap: () => Navigator.pop(context, subtitle.url),
             ),
+          const Divider(color: Colors.white12, height: 24),
+          Padding(padding: const EdgeInsets.symmetric(horizontal: 20), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [const Expanded(child: Text('Tamanho da letra', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700))), Text('${(_subtitleSize * 100).round()}%', style: const TextStyle(color: Colors.white70))]),
+            Slider(value: _subtitleSize, min: 0.035, max: 0.085, divisions: 10, activeColor: _accent,
+              onChanged: (value) {
+                setSheetState(() {});
+                setState(() => _subtitleSize = value);
+                _channel.invokeMethod('setSubtitleSize', {'size': value}).catchError((_) {});
+              }),
+            const Text('Pré-visualização Arial', style: TextStyle(fontFamily: 'Arial', color: Colors.white, fontSize: 18, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 12),
+          ])),
         ],
-      )),
+      ))),
     );
     if (selected == null) return;
     final next = selected.isEmpty
@@ -1055,7 +1078,9 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
                 IconButton(onPressed: _close, icon: const Icon(Icons.arrow_back_rounded, color: Colors.white)),
                 Expanded(child: Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis,
                   style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800))),
-                IconButton(tooltip: 'Legendas', onPressed: widget.subtitles.isEmpty ? null : _showSubtitles,
+                IconButton(tooltip: 'Escolher fonte', onPressed: _showSources,
+                  icon: const Icon(Icons.video_library_rounded, color: Colors.white70)),
+                IconButton(tooltip: 'Legendas e tamanho', onPressed: _showSubtitles,
                   icon: Icon(Icons.subtitles_rounded, color: _selectedSubtitle == null ? Colors.white70 : _accent)),
               ]),
               const Spacer(),
