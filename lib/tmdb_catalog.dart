@@ -649,6 +649,7 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
         builder: (_) => KmMediaPlayerScreen(
           title: playbackTitle,
           streams: playableStreams,
+          preferredAudioLanguage: (_data?['original_language'] ?? '').toString(),
           wideLayout: widget.wideLayout,
           restorePortrait: MediaQuery.orientationOf(context) == Orientation.portrait,
         ),
@@ -1495,11 +1496,13 @@ class KmMediaPlayerScreen extends StatefulWidget {
     super.key,
     required this.title,
     required this.streams,
+    this.preferredAudioLanguage = '',
     this.wideLayout = false,
     this.restorePortrait = true,
   });
   final String title;
   final List<KmMediaStream> streams;
+  final String preferredAudioLanguage;
   final bool wideLayout;
   final bool restorePortrait;
 
@@ -1612,7 +1615,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
           }
         });
         final args = <String, dynamic>{
-          'preferredAudioLanguage': (_data?['original_language'] ?? '').toString(),
+          'preferredAudioLanguage': widget.preferredAudioLanguage,
           'startPositionMs': startPositionMs,
           'playWhenReady': playWhenReady,
         };
