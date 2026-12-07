@@ -588,6 +588,7 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
             imdbId: stremioId,
             seasonNumber: seasonNumber,
             episodeNumber: episodeNumber,
+            preferredAudioLanguage: (_data?['original_language'] ?? '').toString(),
           );
         } finally { client.dispose(); }
       }
@@ -627,6 +628,8 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
           torrentUri: stream.torrentUri,
           infoHash: stream.infoHash,
           fileIndex: stream.fileIndex,
+          seedCount: stream.seedCount,
+          originalAudio: stream.originalAudio,
           quality: stream.quality,
           qualityHeight: stream.qualityHeight,
           addon: stream.addon,
@@ -635,21 +638,7 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
         ));
       }
       final playableStreams = combined.values.toList()
-        ..sort((a, b) {
-          int rank(KmMediaStream s) {
-            // Always try the highest available resolution first. In
-            // particular, 4K must never be placed behind 1080p/720p.
-            if (s.qualityHeight != null && s.qualityHeight! >= 4320) return 0;
-            if (s.qualityHeight != null && s.qualityHeight! >= 2160) return 1;
-            if (s.qualityHeight != null && s.qualityHeight! >= 1440) return 2;
-            if (s.qualityHeight != null && s.qualityHeight! >= 1080) return 3;
-            if (s.qualityHeight != null && s.qualityHeight! >= 720) return 4;
-            if (s.quality == 'Auto') return 5;
-            if (s.qualityHeight != null) return 6;
-            return 7;
-          }
-          return rank(a).compareTo(rank(b));
-        });
+        ..sort(KmMediaRules.compareStreamsForPlayback);
       if (playableStreams.isEmpty) {
         throw Exception('Os addons Stremio não devolveram uma fonte reproduzível para este título. Confirma a ligação e tenta novamente.');
       }
@@ -1623,6 +1612,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
           }
         });
         final args = <String, dynamic>{
+          'preferredAudioLanguage': (_data?['original_language'] ?? '').toString(),
           'startPositionMs': startPositionMs,
           'playWhenReady': playWhenReady,
         };
