@@ -734,6 +734,8 @@ class _HomeScreenState extends State<HomeScreen>
 
   final List<KMTrack> _favTracks = [];
   final List<KMCollectionItem> _favAlbums = [];
+  final List<KmMediaItem> _favMovies = [];
+  final List<KmMediaItem> _favSeries = [];
 
   List<KMTrack> _queue = [];
   KMCollectionItem? _activeCollection;
@@ -880,6 +882,16 @@ class _HomeScreenState extends State<HomeScreen>
           ..addAll(((s['favAlbums'] as List?) ?? [])
               .whereType<Map>()
               .map((e) => KMCollectionItem.fromJson(e)));
+        _favMovies
+          ..clear()
+          ..addAll(((s['favMovies'] as List?) ?? [])
+              .whereType<Map>()
+              .map((e) => KmMediaItem.fromStoredJson(e)));
+        _favSeries
+          ..clear()
+          ..addAll(((s['favSeries'] as List?) ?? [])
+              .whereType<Map>()
+              .map((e) => KmMediaItem.fromStoredJson(e)));
         _searchHistory
           ..clear()
           ..addAll(((s['searchHistory'] as List?) ?? []).map((e) => e.toString()).where((e) => e.trim().isNotEmpty).take(12));
@@ -1652,6 +1664,8 @@ class _HomeScreenState extends State<HomeScreen>
   Future<void> _saveFavs() => _cache.write({
         'favTracks': _favTracks.map((e) => e.toJson()).toList(),
         'favAlbums': _favAlbums.map((e) => e.toJson()).toList(),
+        'favMovies': _favMovies.map((e) => e.toStoredJson()).toList(),
+        'favSeries': _favSeries.map((e) => e.toStoredJson()).toList(),
       });
 
   Future<void> _savePlaybackCache() => _cache.write({
@@ -5517,8 +5531,69 @@ class _HomeScreenState extends State<HomeScreen>
     }());
   }
 
+  bool _isFavMedia(KmMediaItem item) {
+    final list = item.kind == KmMediaKind.movie ? _favMovies : _favSeries;
+    return list.any((saved) => saved.favoriteKey == item.favoriteKey);
+  }
+
+  void _toggleFavMedia(KmMediaItem item) {
+    final list = item.kind == KmMediaKind.movie ? _favMovies : _favSeries;
+    setState(() {
+      final index = list.indexWhere((saved) => saved.favoriteKey == item.favoriteKey);
+      if (index >= 0) {
+        list.removeAt(index);
+      } else {
+        list.insert(0, item);
+      }
+    });
+    unawaited(_saveFavs());
+  }
+
+  void _openSavedMedia(KmMediaItem item, bool tv) {
+    final api = KmTmdbService();
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => KmMediaDetailsScreen(
+        item: item,
+        api: api,
+        wideLayout: tv,
+        isFavorite: _isFavMedia,
+        onToggleFavorite: _toggleFavMedia,
+      ),
+    )).whenComplete(api.dispose);
+  }
+
+  Widget _mediaFavoritesCarousel(String title, List<KmMediaItem> items, bool tv) {
+    if (items.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: 9),
+          child: Text(title, style: TextStyle(
+            color: Colors.white, fontSize: tv ? 21 : 17, fontWeight: FontWeight.w900,
+          )),
+        ),
+        SizedBox(
+          height: tv ? 250 : 205,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: items.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 12),
+            itemBuilder: (_, index) => KmMediaPoster(
+              item: items[index],
+              tv: tv,
+              onTap: () => _openSavedMedia(items[index], tv),
+              isFavorite: _isFavMedia(items[index]),
+              onToggleFavorite: () => _toggleFavMedia(items[index]),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _favoritesView(bool tv) {
-    final total = _favAlbums.length + _favTracks.length;
+    final total = _favAlbums.length + _favTracks.length + _favMovies.length + _favSeries.length;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -5542,7 +5617,7 @@ class _HomeScreenState extends State<HomeScreen>
           ),
         ]),
         const SizedBox(height: 20),
-        if (_favAlbums.isEmpty && _favTracks.isEmpty)
+        if (_favAlbums.isEmpty && _favTracks.isEmpty && _favMovies.isEmpty && _favSeries.isEmpty)
           Container(
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 34),
@@ -5554,7 +5629,7 @@ class _HomeScreenState extends State<HomeScreen>
               Text('Ainda não tens favoritos',
                   style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800)),
               SizedBox(height: 6),
-              Text('Guarda músicas e álbuns através do menu de opções (⋯).',
+              Text('Guarda músicas, álbuns, filmes e séries para os encontrares aqui.',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: Colors.white54, fontSize: 12)),
             ]),
@@ -5571,6 +5646,14 @@ class _HomeScreenState extends State<HomeScreen>
         if (_favTracks.isNotEmpty)
           _trackList(title: 'As minhas músicas', tracks: _favTracks,
               tv: tv, queueTitle: 'Favoritos'),
+        if (_favMovies.isNotEmpty) ...[
+          const SizedBox(height: 26),
+          _mediaFavoritesCarousel('Os meus filmes', _favMovies, tv),
+        ],
+        if (_favSeries.isNotEmpty) ...[
+          const SizedBox(height: 26),
+          _mediaFavoritesCarousel('As minhas séries', _favSeries, tv),
+        ],
       ],
     );
   }
@@ -7025,11 +7108,15 @@ class _HomeScreenState extends State<HomeScreen>
                                 key: const PageStorageKey('km-films-hub'),
                                 kind: KmMediaKind.movie,
                                 wideLayout: wideLayout,
+                                isFavorite: _isFavMedia,
+                                onToggleFavorite: _toggleFavMedia,
                               ),
                               KmMediaHubScreen(
                                 key: const PageStorageKey('km-series-hub'),
                                 kind: KmMediaKind.series,
                                 wideLayout: wideLayout,
+                                isFavorite: _isFavMedia,
+                                onToggleFavorite: _toggleFavMedia,
                               ),
                             ]),
                   ),
