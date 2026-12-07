@@ -548,14 +548,21 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
     setState(() => _playbackBusy = true);
     try {
       final mediaType = widget.item.kind == KmMediaKind.movie ? 'movie' : 'tv';
-      // Preserve provider errors: converting every failure to an empty list
-      // hid whether Nuvio failed to load, execute or return playable sources.
-      final nuvioStreams = await _registry.findStreams(
-        tmdbId: widget.item.id,
-        mediaType: mediaType,
-        seasonNumber: seasonNumber,
-        episodeNumber: episodeNumber,
-      );
+      // Keep Nuvio diagnostics without preventing configured Stremio addons
+      // from being queried when a Nuvio manifest or provider is unavailable.
+      String? nuvioFailure;
+      List<KmMediaStream> nuvioStreams;
+      try {
+        nuvioStreams = await _registry.findStreams(
+          tmdbId: widget.item.id,
+          mediaType: mediaType,
+          seasonNumber: seasonNumber,
+          episodeNumber: episodeNumber,
+        );
+      } catch (error) {
+        nuvioFailure = error.toString().replaceFirst('Exception: ', '');
+        nuvioStreams = <KmMediaStream>[];
+      }
       final imdbId = (_data?['external_ids'] as Map?)?['imdb_id']?.toString();
       var stremioStreams = <KmMediaStream>[];
       if (imdbId != null && imdbId.startsWith('tt')) {
@@ -620,7 +627,10 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
           return rank(a).compareTo(rank(b));
         });
       if (playableStreams.isEmpty) {
-        final diagnostics = _registry.lastDiagnostics.take(3).join(' · ');
+        final diagnostics = [
+          if (nuvioFailure != null && nuvioFailure!.isNotEmpty) nuvioFailure!,
+          ..._registry.lastDiagnostics,
+        ].take(3).join(' · ');
         throw Exception(diagnostics.isEmpty
             ? 'Os fornecedores não devolveram uma ligação HTTP/HTTPS direta reproduzível. Confirma os addons configurados e tenta novamente.'
             : 'Sem fonte reproduzível. $diagnostics');
