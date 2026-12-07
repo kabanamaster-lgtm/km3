@@ -200,11 +200,12 @@ class KmStremioAddon {
       ));
     }
     results.sort((a, b) {
+      // Prefer a torrent source for one-tap playback; HTTP remains the fallback.
+      if (a.needsTorrentEngine != b.needsTorrentEngine) {
+        return a.needsTorrentEngine ? -1 : 1;
+      }
       final quality = (b.qualityHeight ?? 0).compareTo(a.qualityHeight ?? 0);
       if (quality != 0) return quality;
-      if (a.needsTorrentEngine != b.needsTorrentEngine) {
-        return a.needsTorrentEngine ? 1 : -1;
-      }
       return a.name.compareTo(b.name);
     });
     return results;
@@ -350,11 +351,12 @@ class KmStreamingAddonRegistry {
     results.removeWhere((stream) =>
         KmStreamingRules.isCamRelease('${stream.name} ${stream.title}'));
     results.sort((a, b) {
+      // Torrent is the default one-tap route; HTTP sources are retained for fallback.
+      if (a.needsTorrentEngine != b.needsTorrentEngine) {
+        return a.needsTorrentEngine ? -1 : 1;
+      }
       final quality = (b.qualityHeight ?? 0).compareTo(a.qualityHeight ?? 0);
       if (quality != 0) return quality;
-      if (a.needsTorrentEngine != b.needsTorrentEngine) {
-        return a.needsTorrentEngine ? 1 : -1;
-      }
       return a.addon.compareTo(b.addon);
     });
     return results;
