@@ -165,9 +165,15 @@ void main() {
       }
     });
 
-    test('recognizes 1080p and 4K quality', () {
+    test('recognizes 8K, 4K, 1440p, 1080p and 720p quality', () {
+      expect(KmMediaRules.qualityFrom('WEB-DL 8K 4320p'), '8K');
+      expect(KmMediaRules.qualityFrom('WEB-DL 4K 2160p'), '4K');
+      expect(KmMediaRules.qualityFrom('WEB-DL 1440p'), '1440p');
       expect(KmMediaRules.qualityFrom('WEB-DL 1080p'), '1080p');
+      expect(KmMediaRules.qualityFrom('WEB-DL 720p'), '720p');
+      expect(KmMediaRules.heightFrom('8K', '4320p'), 4320);
       expect(KmMediaRules.heightFrom('4K', '2160p'), 2160);
+      expect(KmMediaRules.heightFrom('1440p', 'QHD'), 1440);
       expect(KmMediaRules.heightFrom('1080p', 'WEB-DL'), 1080);
     });
 
