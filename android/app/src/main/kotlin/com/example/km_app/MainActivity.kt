@@ -67,6 +67,10 @@ class MainActivity : FlutterActivity() {
                 }
                 "playAudioNative" -> result.success(KMNativePlayer.playAudio(this, call.arguments as? Map<*, *>))
                 "playNative" -> result.success(KMNativePlayer.play(this, call.arguments as? Map<*, *>))
+                "playTorrentNative" -> {
+                    KMTorrentBridge.start(this, call.arguments as? Map<*, *>)
+                    result.success(true)
+                }
                 "nativeState" -> result.success(KMNativePlayer.state())
                 "pauseNative" -> { KMNativePlayer.pause(); result.success(true) }
                 "resumeNative" -> { KMNativePlayer.resume(); result.success(true) }

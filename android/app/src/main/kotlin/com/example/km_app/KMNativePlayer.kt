@@ -16,7 +16,13 @@ import com.google.android.exoplayer2.source.MergingMediaSource
 import com.google.android.exoplayer2.source.DefaultMediaSourceFactory
 import com.google.android.exoplayer2.upstream.DefaultDataSource
 import com.google.android.exoplayer2.upstream.DefaultHttpDataSource
+import com.google.android.exoplayer2.upstream.DataSource
+import com.google.android.exoplayer2.upstream.DataSpec
+import com.google.android.exoplayer2.upstream.TransferListener
 import com.google.android.exoplayer2.ui.AspectRatioFrameLayout
+import com.github.se_bastiaan.torrentstream.Torrent
+import java.io.IOException
+import java.io.InputStream
 import com.google.android.exoplayer2.ui.CaptionStyleCompat
 import com.google.android.exoplayer2.ui.PlayerView
 import io.flutter.plugin.common.StandardMessageCodec
@@ -115,6 +121,7 @@ internal object KMNativePlayer {
     }
 
     @Synchronized fun playAudio(ctx: Context, args: Map<*, *>?): Boolean {
+        KMTorrentBridge.stop()
         require(args != null) { "Faltam dados do áudio." }
         val audioUrl = args["audioUrl"]?.toString().orEmpty()
         require(audioUrl.startsWith("http")) { "URL de áudio inválido." }
@@ -143,6 +150,7 @@ internal object KMNativePlayer {
     }
 
     @Synchronized fun play(ctx: Context, args: Map<*, *>?): Boolean {
+        KMTorrentBridge.stop()
         require(args != null) { "Faltam dados dos streams." }
         val videoUrl = args["videoUrl"]?.toString().orEmpty()
         val audioUrl = args["audioUrl"]?.toString().orEmpty()
@@ -160,12 +168,12 @@ internal object KMNativePlayer {
 
         val subtitleUrl = args["subtitleUrl"]?.toString().orEmpty()
         if (subtitleUrl.startsWith("http")) {
-            val subtitleMime = args["subtitleMimeType"]?.toString()
+            val subtitleMime = args?.get("subtitleMimeType")?.toString()
                 ?.takeIf { it.isNotBlank() } ?: "application/x-subrip"
             val subtitle = MediaItem.SubtitleConfiguration.Builder(Uri.parse(subtitleUrl))
                 .setMimeType(subtitleMime)
-                .setLanguage(args["subtitleLanguage"]?.toString() ?: "por")
-                .setLabel(args["subtitleLabel"]?.toString() ?: "Português")
+                .setLanguage(args?.get("subtitleLanguage")?.toString() ?: "por")
+                .setLabel(args?.get("subtitleLabel")?.toString() ?: "Português")
                 .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
                 .build()
             videoBuilder.setSubtitleConfigurations(listOf(subtitle))
@@ -186,6 +194,60 @@ internal object KMNativePlayer {
         playbackRequested = shouldPlay
         p.playWhenReady = shouldPlay
         if (shouldPlay) p.play() else p.pause()
+        views.forEach { it.player = p }
+        return true
+    }
+
+    @Synchronized fun clearForTorrent() {
+        playbackRequested = true
+        exoPlayer?.stop()
+        exoPlayer?.clearMediaItems()
+        lastError = null
+    }
+
+    @Synchronized fun reportError(message: String) {
+        lastError = message
+        playbackRequested = false
+    }
+
+    @Synchronized fun playTorrent(ctx: Context, torrent: Torrent, args: Map<*, *>?): Boolean {
+        val p = getOrCreate(ctx)
+        val file = torrent.videoFile
+        val uri = Uri.parse("km-torrent://stream/${Uri.encode(file.name)}")
+        val itemBuilder = MediaItem.Builder().setUri(uri)
+        val mimeType = when (file.extension.lowercase()) {
+            "mp4", "m4v" -> "video/mp4"
+            "mkv" -> "video/x-matroska"
+            "webm" -> "video/webm"
+            "avi" -> "video/x-msvideo"
+            "mov" -> "video/quicktime"
+            "ts" -> "video/mp2t"
+            else -> null
+        }
+        if (!mimeType.isNullOrBlank()) itemBuilder.setMimeType(mimeType)
+        val subtitleUrl = args?.get("subtitleUrl")?.toString().orEmpty()
+        if (subtitleUrl.startsWith("http")) {
+            val subtitleMime = args?.get("subtitleMimeType")?.toString()
+                ?.takeIf { it.isNotBlank() } ?: "application/x-subrip"
+            itemBuilder.setSubtitleConfigurations(listOf(
+                MediaItem.SubtitleConfiguration.Builder(Uri.parse(subtitleUrl))
+                    .setMimeType(subtitleMime)
+                    .setLanguage(args?.get("subtitleLanguage")?.toString() ?: "por")
+                    .setLabel(args?.get("subtitleLabel")?.toString() ?: "Português")
+                    .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                    .build()
+            ))
+        }
+        val source = DefaultMediaSourceFactory(TorrentInputDataSource.Factory(torrent))
+            .createMediaSource(itemBuilder.build())
+        lastError = null
+        p.setMediaSource(source)
+        p.prepare()
+        val start = (args?.get("startPositionMs") as? Number)?.toLong() ?: 0L
+        if (start > 0) p.seekTo(start)
+        playbackRequested = args?.get("playWhenReady") as? Boolean ?: true
+        p.playWhenReady = playbackRequested
+        if (playbackRequested) p.play() else p.pause()
         views.forEach { it.player = p }
         return true
     }
@@ -230,6 +292,7 @@ internal object KMNativePlayer {
     }
     @Synchronized fun seek(ms: Long) { exoPlayer?.seekTo(ms.coerceAtLeast(0L)) }
     @Synchronized fun stop() {
+        KMTorrentBridge.stop()
         playbackRequested = false
         exoPlayer?.stop()
         exoPlayer?.clearMediaItems()
@@ -279,3 +342,62 @@ internal class KMExoPlayerPlatformView(
     override fun getView(): View = root
     override fun dispose() { KMNativePlayer.detach(playerView) }
 }
+
+private class TorrentInputDataSource(private val torrent: Torrent) : DataSource {
+    private var input: InputStream? = null
+    private var currentUri: Uri? = null
+    private var fileLength = C.LENGTH_UNSET.toLong()
+
+    override fun addTransferListener(transferListener: TransferListener) = Unit
+
+    override fun open(dataSpec: DataSpec): Long {
+        currentUri = dataSpec.uri
+        val file = torrent.videoFile
+        fileLength = file.length().takeIf { it > 0L } ?: C.LENGTH_UNSET.toLong()
+        val stream = torrent.videoStream
+        torrent.setInterestedBytes(dataSpec.position)
+        var remaining = dataSpec.position
+        while (remaining > 0L) {
+            val skipped = stream.skip(remaining)
+            if (skipped > 0L) {
+                remaining -= skipped
+            } else {
+                val one = stream.read()
+                if (one < 0) break
+                remaining--
+            }
+        }
+        input = stream
+        return when {
+            dataSpec.length != C.LENGTH_UNSET.toLong() -> dataSpec.length
+            fileLength != C.LENGTH_UNSET.toLong() ->
+                (fileLength - dataSpec.position).coerceAtLeast(0L)
+            else -> C.LENGTH_UNSET.toLong()
+        }
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        if (length == 0) return 0
+        val stream = input ?: throw IOException("Torrent stream is not open.")
+        val count = stream.read(buffer, offset, length)
+        return if (count < 0) C.RESULT_END_OF_INPUT else count
+    }
+
+    override fun getUri(): Uri? = currentUri
+
+    override fun getResponseHeaders(): Map<String, List<String>> = emptyMap()
+
+    override fun close() {
+        try {
+            input?.close()
+        } finally {
+            input = null
+            currentUri = null
+        }
+    }
+
+    class Factory(private val torrent: Torrent) : DataSource.Factory {
+        override fun createDataSource(): DataSource = TorrentInputDataSource(torrent)
+    }
+}
+
