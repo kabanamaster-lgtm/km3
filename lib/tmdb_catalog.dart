@@ -9,7 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
-import 'nuvio_providers.dart' show KmMediaStream, KmMediaSubtitle;
+import 'nuvio_providers.dart' show KmMediaStream, KmMediaSubtitle, KmNuvioRules;
 
 const _accent = Color(0xFFE50935);
 const _surface = Color(0xFF111111);
@@ -536,7 +536,6 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
         (seasonNumber == null || episodeNumber == null)) return;
     setState(() => _playbackBusy = true);
     try {
-      final mediaType = widget.item.kind == KmMediaKind.movie ? 'movie' : 'series';
       final imdbId = (_data?['external_ids'] as Map?)?['imdb_id']?.toString();
       var stremioStreams = <KmMediaStream>[];
       if (imdbId != null && imdbId.startsWith('tt')) {
@@ -763,7 +762,6 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
         widget.item.kind == KmMediaKind.movie ? 5 : 6,
       ),
       body: Stack(children: [
-      Positioned(right: 0, bottom: 0, child: Opacity(opacity: 0.01, child: _registry.hostWidget)),
       CustomScrollView(slivers: [
       if (_loading)
         const SliverFillRemaining(child: Center(child: CircularProgressIndicator(color: _accent)))
