@@ -10,6 +10,8 @@ import com.google.android.exoplayer2.ExoPlayer
 import com.google.android.exoplayer2.DefaultLoadControl
 import com.google.android.exoplayer2.MediaItem
 import com.google.android.exoplayer2.Player
+import com.google.android.exoplayer2.C
+import com.google.android.exoplayer2.trackselection.TrackSelectionOverride
 import com.google.android.exoplayer2.PlaybackException
 import com.google.android.exoplayer2.source.MediaSource
 import com.google.android.exoplayer2.source.MergingMediaSource
@@ -305,6 +307,56 @@ internal object KMNativePlayer {
     }
     @Synchronized fun setVolume(volume: Float) {
         exoPlayer?.volume = volume.coerceIn(0f, 1f)
+    }
+
+    @Synchronized fun setPlaybackSpeed(speed: Float) {
+        exoPlayer?.setPlaybackSpeed(speed.coerceIn(0.5f, 2.0f))
+    }
+
+    @Synchronized fun audioTracks(): List<Map<String, Any>> {
+        val player = exoPlayer ?: return emptyList()
+        val result = mutableListOf<Map<String, Any>>()
+        player.currentTracks.groups.forEachIndexed { groupIndex, group ->
+            if (group.type != C.TRACK_TYPE_AUDIO) return@forEachIndexed
+            for (trackIndex in 0 until group.length) {
+                val format = group.getTrackFormat(trackIndex)
+                val language = format.language?.takeIf { it.isNotBlank() && it != "und" } ?: "Idioma desconhecido"
+                val label = format.label?.takeIf { it.isNotBlank() }
+                    ?: format.codecs?.takeIf { it.isNotBlank() }
+                    ?: language
+                result.add(mapOf(
+                    "groupIndex" to groupIndex,
+                    "trackIndex" to trackIndex,
+                    "language" to language,
+                    "label" to label,
+                    "selected" to group.isTrackSelected(trackIndex),
+                    "channels" to (format.channelCount.takeIf { it > 0 } ?: 0),
+                ))
+            }
+        }
+        return result
+    }
+
+    @Synchronized fun selectAudioTrack(groupIndex: Int, trackIndex: Int): Boolean {
+        val player = exoPlayer ?: return false
+        val group = player.currentTracks.groups.getOrNull(groupIndex) ?: return false
+        if (group.type != C.TRACK_TYPE_AUDIO || trackIndex !in 0 until group.length) return false
+        player.trackSelectionParameters = player.trackSelectionParameters
+            .buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+            .addOverride(TrackSelectionOverride(group.mediaTrackGroup, listOf(trackIndex)))
+            .build()
+        return true
+    }
+
+    @Synchronized fun setVideoResizeMode(mode: String) {
+        val resizeMode = when (mode) {
+            "fill" -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+            "zoom" -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            "stretch" -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+            else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+        }
+        views.forEach { it.resizeMode = resizeMode }
     }
     @Synchronized fun seek(ms: Long) { exoPlayer?.seekTo(ms.coerceAtLeast(0L)) }
     @Synchronized fun stop() {
