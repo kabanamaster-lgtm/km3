@@ -680,7 +680,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
         final next = _sourceIndex + 1;
         if (next < widget.streams.length) {
           _startAt(next, startPositionMs: _positionMs);
-        } else {
+        } else if (_error == null) {
           setState(() => _error = 'A ligação foi interrompida: $error');
         }
         return;
@@ -703,11 +703,13 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
       }
       _revealControls();
       await _refreshState();
+      if (_playing) _scheduleHide();
     } catch (_) {}
   }
 
   Future<void> _seekTo(int position) async {
-    final safe = position.clamp(0, _durationMs > 0 ? _durationMs : position).toInt();
+    final upperBound = _durationMs > 0 ? _durationMs : 86400000;
+    final safe = position.clamp(0, upperBound).toInt();
     try {
       await _channel.invokeMethod('seekNative', {'positionMs': safe});
       setState(() => _positionMs = safe);
