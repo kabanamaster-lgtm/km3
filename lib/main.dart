@@ -1398,7 +1398,7 @@ class _HomeScreenState extends State<HomeScreen>
       final ranked = <MapEntry<int, KMTrack>>[];
       final queryCore = _normaliseVideoText(cleanQuery)
           .replaceAll(RegExp(r'\\b(official|audio|video|music|song|songs|track|tracks)\\b'), ' ')
-          .replaceAll(RegExp(r'\\s+'), ' ').trim();
+          .replaceAll(RegExp(r'\s+'), ' ').trim();
       final wantedWords = queryCore.split(' ')
           .where((word) => word.length > 1).toSet();
       var order = 0;
