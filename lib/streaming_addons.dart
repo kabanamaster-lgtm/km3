@@ -1,0 +1,270 @@
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+/// Minimal Stremio-compatible addon client used by KM's Films and Series module.
+///
+/// It deliberately keeps addon discovery separate from playback: a stream returned
+/// as a magnet is not an HTTP video URL and must be handed to a torrent/debrid
+/// playback engine before the existing video_player can play it.
+class KmAddonStream {
+  const KmAddonStream({
+    required this.name,
+    required this.title,
+    required this.url,
+    required this.quality,
+    required this.qualityHeight,
+    required this.addon,
+    this.infoHash,
+    this.fileIdx,
+    this.subtitles = const [],
+    this.behaviorHints,
+  });
+
+  final String name;
+  final String title;
+  final String? url;
+  final String quality;
+  final int? qualityHeight;
+  final String addon;
+  final String? infoHash;
+  final int? fileIdx;
+  final List<KmAddonSubtitle> subtitles;
+  final Map<String, dynamic>? behaviorHints;
+
+  bool get isMagnet => (url ?? '').toLowerCase().startsWith('magnet:');
+  bool get needsTorrentEngine => isMagnet || (url ?? '').startsWith('torrent:');
+  bool get isDirectHttp =>
+      (url ?? '').startsWith('https://') || (url ?? '').startsWith('http://');
+}
+
+class KmAddonSubtitle {
+  const KmAddonSubtitle({
+    required this.id,
+    required this.url,
+    required this.language,
+    this.lang,
+    this.format,
+  });
+
+  final String id;
+  final String url;
+  final String language;
+  final String? lang;
+  final String? format;
+
+  bool get isPortuguese => language.toLowerCase().contains('portugu');
+  bool get isBrazilianPortuguese {
+    final value = '${language.toLowerCase()} ${lang ?? ''}'.toLowerCase();
+    return value.contains('brazil') ||
+        value.contains('brasil') ||
+        value.contains('pt-br') ||
+        value.contains('pob');
+  }
+
+  bool get isEuropeanPortuguese {
+    final value = '${language.toLowerCase()} ${lang ?? ''}'.toLowerCase();
+    return value.contains('portugal') ||
+        value.contains('pt-pt') ||
+        value.contains('por');
+  }
+}
+
+class KmStremioAddon {
+  const KmStremioAddon({
+    required this.name,
+    required this.baseUrl,
+    required this.resources,
+    this.id = '',
+  });
+
+  final String name;
+  final String id;
+  final Uri baseUrl;
+  final Set<String> resources;
+
+  bool get supportsStreams => resources.contains('stream');
+  bool get supportsSubtitles => resources.contains('subtitles');
+
+  static Future<KmStremioAddon> fromManifest(
+    Uri manifestUri, {
+    http.Client? client,
+  }) async {
+    final response = await (client ?? http.Client()).get(manifestUri);
+    if (response.statusCode != 200) {
+      throw HttpException('Addon manifest returned HTTP ${response.statusCode}');
+    }
+    final json = jsonDecode(response.body) as Map<String, dynamic>;
+    final resources = <String>{};
+    for (final item in (json['resources'] as List? ?? const [])) {
+      if (item is String) {
+        resources.add(item);
+      } else if (item is Map<String, dynamic> && item['name'] is String) {
+        resources.add(item['name'] as String);
+      }
+    }
+    return KmStremioAddon(
+      name: (json['name'] as String?)?.trim().isNotEmpty == true
+          ? json['name'] as String
+          : 'Stremio addon',
+      id: json['id'] as String? ?? '',
+      baseUrl: manifestUri.replace(path: manifestUri.path.replaceFirst(RegExp(r'/manifest\.json$'), ''), query: null),
+      resources: resources,
+    );
+  }
+
+  Uri endpoint(String resource, String type, String id) {
+    final safeId = Uri.encodeComponent(id);
+    return baseUrl.replace(
+      path: '${baseUrl.path}/$resource/$type/$safeId.json'.replaceAll('//', '/'),
+      query: null,
+    );
+  }
+
+  Future<List<KmAddonStream>> getStreams({
+    required String type,
+    required String id,
+    http.Client? client,
+  }) async {
+    if (!supportsStreams) return const [];
+    final response = await (client ?? http.Client()).get(endpoint('stream', type, id));
+    if (response.statusCode != 200) return const [];
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    final entries = data['streams'] as List? ?? const [];
+    final results = <KmAddonStream>[];
+    for (final item in entries.whereType<Map>()) {
+      final stream = Map<String, dynamic>.from(item);
+      final title = '${stream['title'] ?? ''}';
+      final name = '${stream['name'] ?? ''}';
+      final description = '${stream['description'] ?? ''}';
+      final combined = '$name $title $description';
+      if (KmStreamingRules.isCamRelease(combined)) continue;
+
+      final url = stream['url'] as String?;
+      final infoHash = stream['infoHash'] as String?;
+      final quality = KmStreamingRules.qualityFrom(combined);
+      final qualityHeight = KmStreamingRules.heightFrom(quality, combined);
+      if (qualityHeight != null && qualityHeight > 1080) continue;
+
+      final sources = stream['sources'] as List?;
+      final sourceQuality = sources?.join(' ') ?? '';
+      final effectiveQuality = quality == 'Desconhecida'
+          ? KmStreamingRules.qualityFrom(sourceQuality)
+          : quality;
+      final effectiveHeight = qualityHeight ??
+          KmStreamingRules.heightFrom(effectiveQuality, sourceQuality);
+
+      results.add(KmAddonStream(
+        name: name.isEmpty ? 'Fonte' : name,
+        title: title.isEmpty ? description : title,
+        url: url,
+        quality: effectiveQuality,
+        qualityHeight: effectiveHeight,
+        addon: this.name,
+        infoHash: infoHash,
+        fileIdx: stream['fileIdx'] is num ? (stream['fileIdx'] as num).toInt() : null,
+        behaviorHints: stream['behaviorHints'] is Map
+            ? Map<String, dynamic>.from(stream['behaviorHints'] as Map)
+            : null,
+      ));
+    }
+    results.sort((a, b) {
+      final quality = (b.qualityHeight ?? 0).compareTo(a.qualityHeight ?? 0);
+      if (quality != 0) return quality;
+      if (a.needsTorrentEngine != b.needsTorrentEngine) {
+        return a.needsTorrentEngine ? 1 : -1;
+      }
+      return a.name.compareTo(b.name);
+    });
+    return results;
+  }
+
+  Future<List<KmAddonSubtitle>> getSubtitles({
+    required String type,
+    required String id,
+    http.Client? client,
+  }) async {
+    if (!supportsSubtitles) return const [];
+    final response = await (client ?? http.Client()).get(endpoint('subtitles', type, id));
+    if (response.statusCode != 200) return const [];
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    final entries = data['subtitles'] as List? ?? const [];
+    final subtitles = <KmAddonSubtitle>[];
+    for (final item in entries.whereType<Map>()) {
+      final subtitle = Map<String, dynamic>.from(item);
+      final url = subtitle['url'] as String?;
+      if (url == null || url.isEmpty) continue;
+      final language = '${subtitle['lang'] ?? subtitle['language'] ?? ''}';
+      final lang = subtitle['lang'] as String?;
+      subtitles.add(KmAddonSubtitle(
+        id: '${subtitle['id'] ?? url}',
+        url: url,
+        language: language,
+        lang: lang,
+        format: subtitle['format'] as String?,
+      ));
+    }
+    subtitles.sort((a, b) {
+      int rank(KmAddonSubtitle s) {
+        if (s.isEuropeanPortuguese) return 0;
+        if (s.isBrazilianPortuguese) return 1;
+        if (s.isPortuguese) return 2;
+        return 3;
+      }
+      return rank(a).compareTo(rank(b));
+    });
+    return subtitles;
+  }
+}
+
+class KmStreamingRules {
+  static final RegExp _cam = RegExp(
+    r'\b(cam|hdcam|camrip|cam[- .]?rip|hd[- .]?cam|telesync|telecine|tsrip|xbet|workprint)\b',
+    caseSensitive: false,
+  );
+
+  static bool isCamRelease(String value) => _cam.hasMatch(value);
+
+  static String qualityFrom(String value) {
+    final text = value.toLowerCase();
+    if (RegExp(r'\b(2160p|4k|uhd)\b').hasMatch(text)) return '4K';
+    if (RegExp(r'\b1080[pi]?\b').hasMatch(text)) return '1080p';
+    if (RegExp(r'\b(720[pi]?)\b').hasMatch(text)) return '720p';
+    if (RegExp(r'\b(576[pi]?|480[pi]?)\b').hasMatch(text)) return 'SD';
+    return 'Desconhecida';
+  }
+
+  static int? heightFrom(String quality, String value) {
+    final text = '$quality $value'.toLowerCase();
+    if (RegExp(r'\b(2160p|4k|uhd)\b').hasMatch(text)) return 2160;
+    if (RegExp(r'\b1080[pi]?\b').hasMatch(text)) return 1080;
+    if (RegExp(r'\b720[pi]?\b').hasMatch(text)) return 720;
+    if (RegExp(r'\b576[pi]?\b').hasMatch(text)) return 576;
+    if (RegExp(r'\b480[pi]?\b').hasMatch(text)) return 480;
+    return null;
+  }
+
+  static List<KmAddonSubtitle> prioritizePortuguese(
+    Iterable<KmAddonSubtitle> subtitles,
+  ) {
+    final result = subtitles.toList();
+    result.sort((a, b) {
+      int rank(KmAddonSubtitle s) => s.isEuropeanPortuguese
+          ? 0
+          : s.isBrazilianPortuguese
+              ? 1
+              : s.isPortuguese
+                  ? 2
+                  : 3;
+      return rank(a).compareTo(rank(b));
+    });
+    return result;
+  }
+}
+
+class HttpException implements Exception {
+  HttpException(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
