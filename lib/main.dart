@@ -6912,9 +6912,13 @@ class _HomeScreenState extends State<HomeScreen>
                                                 ? kBlueSoft.withOpacity(0.85)
                                                 : Colors.white.withOpacity(0.08)),
                                             ),
-                                            child: Text(item.$1, style: TextStyle(
-                                              color: _tab == item.$2 ? Colors.white : Colors.white70,
-                                              fontSize: 12, fontWeight: _tab == item.$2 ? FontWeight.w800 : FontWeight.w600)),
+                                            child: item.$2 == 1
+                                                ? Icon(Icons.search_rounded,
+                                                    size: 20,
+                                                    color: _tab == item.$2 ? Colors.white : Colors.white70)
+                                                : Text(item.$1, style: TextStyle(
+                                                    color: _tab == item.$2 ? Colors.white : Colors.white70,
+                                                    fontSize: 12, fontWeight: _tab == item.$2 ? FontWeight.w800 : FontWeight.w600)),
                                           ),
                                         ),
                                       ),
