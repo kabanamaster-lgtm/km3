@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 
@@ -194,7 +195,11 @@ class _KmMediaHubScreenState extends State<KmMediaHubScreen> {
               itemBuilder: (_, i) => _Poster(item: _sections[c]![i], tv: tv, onTap: () => _details(_sections[c]![i]))))),
           ],
         ],
-        const SliverToBoxAdapter(child: SizedBox(height: 36)),
+        const SliverToBoxAdapter(child: Padding(
+          padding: EdgeInsets.fromLTRB(18, 4, 18, 24),
+          child: Text('Este produto utiliza a API do TMDb, mas não é endossado ou certificado pelo TMDb.',
+            textAlign: TextAlign.center, style: TextStyle(color: Colors.white30, fontSize: 9)),
+        )),
       ]),
     );
   }
@@ -292,7 +297,13 @@ class _Pill extends StatelessWidget {
 class _Poster extends StatelessWidget {
   const _Poster({required this.item, required this.tv, required this.onTap});
   final KmMediaItem item; final bool tv; final VoidCallback onTap;
-  @override Widget build(BuildContext context) => SizedBox(width: tv ? 145 : 112, child: Focus(canRequestFocus: true, child: Builder(builder: (context) {
+  @override Widget build(BuildContext context) => SizedBox(width: tv ? 145 : 112, child: Focus(canRequestFocus: true, onKeyEvent: (_, event) {
+    if (event is KeyDownEvent && (event.logicalKey == LogicalKeyboardKey.select || event.logicalKey == LogicalKeyboardKey.enter || event.logicalKey == LogicalKeyboardKey.numpadEnter || event.logicalKey == LogicalKeyboardKey.gameButtonA || event.logicalKey == LogicalKeyboardKey.space)) {
+      onTap();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }, child: Builder(builder: (context) {
     final focused = Focus.of(context).hasFocus;
     return GestureDetector(onTap: onTap, child: AnimatedContainer(duration: const Duration(milliseconds: 130), transform: Matrix4.identity()..scale(focused ? 1.045 : 1.0), transformAlignment: Alignment.center,
       decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: focused ? _accent : Colors.white10, width: focused ? 2 : 1)),
