@@ -34,6 +34,40 @@ void main() {
       expect(KmStreamingRules.heightFrom('1080p', 'WEB-DL'), 1080);
     });
 
+    test('does not classify Brazilian Portuguese as European Portuguese', () {
+      const ptBr = KmAddonSubtitle(
+        id: 'ptbr',
+        url: 'https://example.com/ptbr.srt',
+        language: 'Portuguese (Brazil)',
+        lang: 'pob',
+      );
+      expect(ptBr.isBrazilianPortuguese, isTrue);
+      expect(ptBr.isEuropeanPortuguese, isFalse);
+    });
+
+    test('recognizes direct HTTP and magnet sources separately', () {
+      const direct = KmAddonStream(
+        name: 'Direct',
+        title: '1080p WEB-DL',
+        url: 'https://example.com/movie.m3u8',
+        quality: '1080p',
+        qualityHeight: 1080,
+        addon: 'Test',
+      );
+      const magnet = KmAddonStream(
+        name: 'Torrent',
+        title: '1080p WEB-DL',
+        url: 'magnet:?xt=urn:btih:abcdef',
+        quality: '1080p',
+        qualityHeight: 1080,
+        addon: 'Test',
+      );
+      expect(direct.isDirectHttp, isTrue);
+      expect(direct.needsTorrentEngine, isFalse);
+      expect(magnet.isDirectHttp, isFalse);
+      expect(magnet.needsTorrentEngine, isTrue);
+    });
+
     test('prioritizes Portuguese from Portugal before Brazil', () {
       const ptPt = KmAddonSubtitle(
         id: 'ptpt', url: 'https://example.com/ptpt.vtt',
