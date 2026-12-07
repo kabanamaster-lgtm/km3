@@ -2496,11 +2496,10 @@ class _HomeScreenState extends State<HomeScreen>
       }
     });
     if (idx != 3 && _cur != null && _nativeReady) _scheduleMiniPlayerControlsHide();
-    if (openRadios || (idx == 3 && preserveTvSelection)) {
-      // Search results must open the selected channel, not autoplay the
-      // default CNN Portugal or Mega Hits first.
+    if (openRadios) {
+      // Radio entry is handled after the frame by showRadios().
       unawaited(_pauseMusicForTv());
-    } else {
+    } else if (!preserveTvSelection) {
       unawaited(_syncPlaybackForTab(idx, previousTab));
     }
     if (openRadios) WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -2725,6 +2724,7 @@ class _HomeScreenState extends State<HomeScreen>
   Future<void> _openGlobalChannel(_KMTvChannel channel, {required bool radios}) async {
     if (!mounted) return;
     _selectTab(3, preserveTvSelection: true);
+    await _pauseMusicForTv();
     await _tvScreenKey.currentState?.playSearchChannel(channel, radios: radios);
   }
 
