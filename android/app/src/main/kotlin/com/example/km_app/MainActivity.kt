@@ -6,8 +6,11 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private var torrentEngine: KMTorrentStreamEngine? = null
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        torrentEngine?.dispose()
+        torrentEngine = KMTorrentStreamEngine(this, flutterEngine.dartExecutor.binaryMessenger)
         val playerEvents = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "km.player/events")
         flutterEngine.platformViewsController.registry.registerViewFactory("km.exoplayer/player", KMExoPlayerViewFactory(playerEvents))
 
@@ -75,5 +78,11 @@ class MainActivity : FlutterActivity() {
                 result.error("KM_NATIVE_ERROR", error.message ?: "Native playback failed", null)
             }
         }
+    }
+
+    override fun onDestroy() {
+        torrentEngine?.dispose()
+        torrentEngine = null
+        super.onDestroy()
     }
 }
