@@ -16,7 +16,13 @@ import com.google.android.exoplayer2.source.MergingMediaSource
 import com.google.android.exoplayer2.source.DefaultMediaSourceFactory
 import com.google.android.exoplayer2.upstream.DefaultDataSource
 import com.google.android.exoplayer2.upstream.DefaultHttpDataSource
+import com.google.android.exoplayer2.upstream.DataSource
+import com.google.android.exoplayer2.upstream.DataSpec
+import com.google.android.exoplayer2.upstream.TransferListener
 import com.google.android.exoplayer2.ui.AspectRatioFrameLayout
+import com.github.se_bastiaan.torrentstream.Torrent
+import java.io.IOException
+import java.io.InputStream
 import com.google.android.exoplayer2.ui.CaptionStyleCompat
 import com.google.android.exoplayer2.ui.PlayerView
 import io.flutter.plugin.common.StandardMessageCodec
@@ -115,6 +121,7 @@ internal object KMNativePlayer {
     }
 
     @Synchronized fun playAudio(ctx: Context, args: Map<*, *>?): Boolean {
+        KMTorrentBridge.stop()
         require(args != null) { "Faltam dados do áudio." }
         val audioUrl = args["audioUrl"]?.toString().orEmpty()
         require(audioUrl.startsWith("http")) { "URL de áudio inválido." }
@@ -143,6 +150,7 @@ internal object KMNativePlayer {
     }
 
     @Synchronized fun play(ctx: Context, args: Map<*, *>?): Boolean {
+        KMTorrentBridge.stop()
         require(args != null) { "Faltam dados dos streams." }
         val videoUrl = args["videoUrl"]?.toString().orEmpty()
         val audioUrl = args["audioUrl"]?.toString().orEmpty()
@@ -160,12 +168,12 @@ internal object KMNativePlayer {
 
         val subtitleUrl = args["subtitleUrl"]?.toString().orEmpty()
         if (subtitleUrl.startsWith("http")) {
-            val subtitleMime = args["subtitleMimeType"]?.toString()
+            val subtitleMime = args?.get("subtitleMimeType")?.toString()
                 ?.takeIf { it.isNotBlank() } ?: "application/x-subrip"
             val subtitle = MediaItem.SubtitleConfiguration.Builder(Uri.parse(subtitleUrl))
                 .setMimeType(subtitleMime)
-                .setLanguage(args["subtitleLanguage"]?.toString() ?: "por")
-                .setLabel(args["subtitleLabel"]?.toString() ?: "Português")
+                .setLanguage(args?.get("subtitleLanguage")?.toString() ?: "por")
+                .setLabel(args?.get("subtitleLabel")?.toString() ?: "Português")
                 .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
                 .build()
             videoBuilder.setSubtitleConfigurations(listOf(subtitle))
@@ -186,6 +194,63 @@ internal object KMNativePlayer {
         playbackRequested = shouldPlay
         p.playWhenReady = shouldPlay
         if (shouldPlay) p.play() else p.pause()
+        views.forEach { it.player = p }
+        return true
+    }
+
+    @Synchronized fun clearForTorrent() {
+        playbackRequested = true
+        exoPlayer?.stop()
+        exoPlayer?.clearMediaItems()
+        lastError = null
+    }
+
+    @Synchronized fun reportError(message: String) {
+        lastError = message
+        playbackRequested = false
+    }
+
+    @Synchronized fun playTorrent(ctx: Context, torrent: Torrent, args: Map<*, *>?): Boolean {
+        val p = getOrCreate(ctx)
+        val file = torrent.videoFile
+        val uri = Uri.parse("km-torrent://stream/${Uri.encode(file.name)}")
+        val itemBuilder = MediaItem.Builder().setUri(uri)
+        val mimeType = when (file.extension.lowercase()) {
+            "mp4", "m4v" -> "video/mp4"
+            "mkv" -> "video/x-matroska"
+            "webm" -> "video/webm"
+            "avi" -> "video/x-msvideo"
+            "mov" -> "video/quicktime"
+            "ts" -> "video/mp2t"
+            else -> null
+        }
+        if (!mimeType.isNullOrBlank()) itemBuilder.setMimeType(mimeType)
+        val subtitleUrl = args?.get("subtitleUrl")?.toString().orEmpty()
+        if (subtitleUrl.startsWith("http")) {
+            val subtitleMime = args?.get("subtitleMimeType")?.toString()
+                ?.takeIf { it.isNotBlank() } ?: "application/x-subrip"
+            itemBuilder.setSubtitleConfigurations(listOf(
+                MediaItem.SubtitleConfiguration.Builder(Uri.parse(subtitleUrl))
+                    .setMimeType(subtitleMime)
+                    .setLanguage(args?.get("subtitleLanguage")?.toString() ?: "por")
+                    .setLabel(args?.get("subtitleLabel")?.toString() ?: "Português")
+                    .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                    .build()
+            ))
+        }
+        val torrentFileSize = (args?.get("torrentFileSize") as? Number)?.toLong()
+            ?: file.length()
+        val source = DefaultMediaSourceFactory(
+            TorrentInputDataSource.Factory(torrent, torrentFileSize)
+        ).createMediaSource(itemBuilder.build())
+        lastError = null
+        p.setMediaSource(source)
+        p.prepare()
+        val start = (args?.get("startPositionMs") as? Number)?.toLong() ?: 0L
+        if (start > 0) p.seekTo(start)
+        playbackRequested = args?.get("playWhenReady") as? Boolean ?: true
+        p.playWhenReady = playbackRequested
+        if (playbackRequested) p.play() else p.pause()
         views.forEach { it.player = p }
         return true
     }
@@ -230,6 +295,7 @@ internal object KMNativePlayer {
     }
     @Synchronized fun seek(ms: Long) { exoPlayer?.seekTo(ms.coerceAtLeast(0L)) }
     @Synchronized fun stop() {
+        KMTorrentBridge.stop()
         playbackRequested = false
         exoPlayer?.stop()
         exoPlayer?.clearMediaItems()
@@ -240,23 +306,24 @@ internal object KMNativePlayer {
 internal class KMExoPlayerViewFactory(
     private val playerEvents: io.flutter.plugin.common.MethodChannel
 ) : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
-    override fun create(context: Context, viewId: Int, args: Any?): PlatformView =
-        KMExoPlayerPlatformView(context, playerEvents)
+    override fun create(context: Context, viewId: Int, args: Any?): PlatformView {
+        val resizeMode = (args as? Map<*, *>)?.get("resizeMode")?.toString()
+        return KMExoPlayerPlatformView(context, playerEvents, resizeMode == "zoom")
+    }
 }
 
 internal class KMExoPlayerPlatformView(
     context: Context,
-    playerEvents: io.flutter.plugin.common.MethodChannel
+    playerEvents: io.flutter.plugin.common.MethodChannel,
+    private val zoomToFill: Boolean
 ) : PlatformView {
     private val playerView = PlayerView(context).apply {
         setBackgroundColor(Color.BLACK)
         useController = false
-        // Mobile video mode fills the square viewport without letterbox bars.
-        // Android TV preserves the complete widescreen frame.
-        resizeMode = if (context.resources.configuration.smallestScreenWidthDp < 600)
-            AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-        else
-            AspectRatioFrameLayout.RESIZE_MODE_FIT
+        // Mobile video fills the square music frame; Android TV preserves
+        // the complete cinematic frame without cropping.
+        resizeMode = if (zoomToFill) AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            else AspectRatioFrameLayout.RESIZE_MODE_FIT
         setShutterBackgroundColor(Color.BLACK)
     }
     private val root = FrameLayout(context).apply {
@@ -278,3 +345,90 @@ internal class KMExoPlayerPlatformView(
     override fun getView(): View = root
     override fun dispose() { KMNativePlayer.detach(playerView) }
 }
+
+private class TorrentInputDataSource(
+    private val torrent: Torrent,
+    private val totalLength: Long
+) : DataSource {
+    private var input: InputStream? = null
+    private var currentUri: Uri? = null
+    private var bytesRemaining = C.LENGTH_UNSET.toLong()
+
+    override fun addTransferListener(transferListener: TransferListener) = Unit
+
+    override fun open(dataSpec: DataSpec): Long {
+        currentUri = dataSpec.uri
+        val actualLength = totalLength.takeIf { it > 0L }
+            ?: torrent.videoFile.length().takeIf { it > 0L }
+            ?: C.LENGTH_UNSET.toLong()
+        val lengthFromPosition = if (actualLength != C.LENGTH_UNSET.toLong()) {
+            (actualLength - dataSpec.position).coerceAtLeast(0L)
+        } else {
+            C.LENGTH_UNSET.toLong()
+        }
+        bytesRemaining = when {
+            dataSpec.length != C.LENGTH_UNSET.toLong() &&
+                lengthFromPosition != C.LENGTH_UNSET.toLong() ->
+                minOf(dataSpec.length, lengthFromPosition)
+            dataSpec.length != C.LENGTH_UNSET.toLong() -> dataSpec.length
+            else -> lengthFromPosition
+        }
+
+        val stream = torrent.videoStream
+        if (lengthFromPosition == C.LENGTH_UNSET.toLong() ||
+            lengthFromPosition > 0L) {
+            torrent.setInterestedBytes(dataSpec.position)
+        }
+        var remaining = dataSpec.position
+        while (remaining > 0L) {
+            val skipped = stream.skip(remaining)
+            if (skipped > 0L) {
+                remaining -= skipped
+            } else {
+                val one = stream.read()
+                if (one < 0) break
+                remaining--
+            }
+        }
+        input = stream
+        return bytesRemaining
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        if (length == 0) return 0
+        if (bytesRemaining == 0L) return C.RESULT_END_OF_INPUT
+        val stream = input ?: throw IOException("Torrent stream is not open.")
+        val requested = if (bytesRemaining > 0L) {
+            minOf(length.toLong(), bytesRemaining).toInt()
+        } else {
+            length
+        }
+        val count = stream.read(buffer, offset, requested)
+        if (count < 0) return C.RESULT_END_OF_INPUT
+        if (bytesRemaining != C.LENGTH_UNSET.toLong()) bytesRemaining -= count
+        return count
+    }
+
+    override fun getUri(): Uri? = currentUri
+
+    override fun getResponseHeaders(): Map<String, List<String>> = emptyMap()
+
+    override fun close() {
+        try {
+            input?.close()
+        } finally {
+            input = null
+            currentUri = null
+            bytesRemaining = C.LENGTH_UNSET.toLong()
+        }
+    }
+
+    class Factory(
+        private val torrent: Torrent,
+        private val totalLength: Long
+    ) : DataSource.Factory {
+        override fun createDataSource(): DataSource =
+            TorrentInputDataSource(torrent, totalLength)
+    }
+}
+

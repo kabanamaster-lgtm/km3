@@ -658,7 +658,7 @@ class _HomeScreenState extends State<HomeScreen>
   // Charts carregados dos endpoints oficiais /chart da API pública Deezer.
   // O ID 174 identifica Portugal na API do Deezer.
 
-  // Aba Início: playlists do YouTube Music por pesquisa
+  // Aba Música: playlists do YouTube Music por pesquisa
   static const _homeSections = [
     {'id': 'new', 'name': 'Novos Lançamentos', 'q': 'new releases US United States'},
     {'id': 'pop', 'name': 'Êxitos Pop', 'q': 'US pop hits United States'},
@@ -2658,37 +2658,50 @@ class _HomeScreenState extends State<HomeScreen>
     return out;
   }
 
-  ({String query, int? year, String? genre}) _parseSearchFilters(String value) {
-    var query = value.trim();
-    final yearMatch = RegExp(r'\b(?:ano|year):([0-9]{4})\b',
-        caseSensitive: false).firstMatch(query);
-    final year = yearMatch == null ? null : int.tryParse(yearMatch.group(1)!);
-    final genreMatch = RegExp(
-      r'\b(?:género|genero|genre):([a-zA-ZÀ-ÿ-]+)',
-      caseSensitive: false,
-    ).firstMatch(query);
-    final genre = genreMatch?.group(1)?.trim();
-    query = query
-        .replaceAll(RegExp(r'\b(?:ano|year):[0-9]{4}\b', caseSensitive: false), ' ')
-        .replaceAll(RegExp(r'\b(?:género|genero|genre):[a-zA-ZÀ-ÿ-]+', caseSensitive: false), ' ')
-        .replaceAll(RegExp(r'\s+'), ' ')
-        .trim();
-    return (query: query, year: year, genre: genre);
+  Map<String, String> _parseSearchFilters(String raw) {
+    final year = RegExp(r'(?:year|ano):([0-9]{4})', caseSensitive: false)
+        .firstMatch(raw)?.group(1);
+    final genre = RegExp(r'(?:genre|genero|género):([a-zA-ZÀ-ÿ-]+)',
+        caseSensitive: false).firstMatch(raw)?.group(1);
+    return {
+      if (year != null) 'year': year,
+      if (genre != null) 'genre': genre.toLowerCase(),
+    };
   }
 
+  String _searchTextWithoutFilters(String raw) => raw
+      .replaceAll(RegExp(r'(?:year|ano):[0-9]{4}', caseSensitive: false), '')
+      .replaceAll(RegExp(r'(?:genre|genero|género):[a-zA-ZÀ-ÿ-]+',
+          caseSensitive: false), '')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+
   Future<void> _searchGlobalMedia(String query, int requestId) async {
-    if (!_globalMediaApi.configured) return;
-    final filters = _parseSearchFilters(query);
-    if (filters.query.isEmpty) return;
+    if (!_globalMediaApi.configured) {
+      if (mounted && requestId == _searchRequestId) {
+        setState(() {
+          _searchMovies = [];
+          _searchSeries = [];
+          _mediaSearchLoading = false;
+        });
+      }
+      return;
+    }
     if (mounted) setState(() => _mediaSearchLoading = true);
     try {
+      final filters = _parseSearchFilters(query);
+      final textQuery = _searchTextWithoutFilters(query);
       final results = await Future.wait([
-        _globalMediaApi.search(KmMediaKind.movie, filters.query,
-            year: filters.year, genre: filters.genre),
-        _globalMediaApi.search(KmMediaKind.series, filters.query,
-            year: filters.year, genre: filters.genre),
+        _globalMediaApi.search(KmMediaKind.movie, textQuery,
+          year: filters['year'], genre: filters['genre']),
+        _globalMediaApi.search(KmMediaKind.series, textQuery,
+          year: filters['year'], genre: filters['genre']),
       ]);
       if (!mounted || requestId != _searchRequestId || _searchCtrl.text.trim() != query) return;
+      results[0].sort((a, b) => _searchMatchScore(textQuery, a.title)
+          .compareTo(_searchMatchScore(textQuery, b.title)));
+      results[1].sort((a, b) => _searchMatchScore(textQuery, a.title)
+          .compareTo(_searchMatchScore(textQuery, b.title)));
       setState(() { _searchMovies = results[0]; _searchSeries = results[1]; _mediaSearchLoading = false; });
     } catch (_) {
       if (mounted && requestId == _searchRequestId) setState(() { _searchMovies = []; _searchSeries = []; _mediaSearchLoading = false; });
@@ -2758,38 +2771,87 @@ class _HomeScreenState extends State<HomeScreen>
     ]);
   }
 
-  List<Widget> _searchMusicSections(bool tv) => [
-    if (_searchAlbums.isNotEmpty) ...[
-      const SizedBox(height: 18),
-      _carouselItems(title: 'Álbuns', items: _searchAlbums,
-        tv: tv, favAlbum: true,
-        firstItemFocusNode: tv ? _searchAlbumResultFocus : null),
+  int _searchMatchScore(String query, String primary, [String secondary = '']) {
+    final q = query.toLowerCase().trim();
+    final a = primary.toLowerCase().trim();
+    final b = secondary.toLowerCase().trim();
+    if (q.isEmpty) return 5;
+    if (a == q) return 0;
+    if (a.startsWith(q)) return 1;
+    if (a.contains(q)) return 2;
+    if (b == q) return 3;
+    if (b.startsWith(q) || b.contains(q)) return 4;
+    return 5;
+  }
+
+  bool _searchPrefersMusic() {
+    final query = _searchTextWithoutFilters(_searchCtrl.text).toLowerCase().trim();
+    if (query.isEmpty) return false;
+    final exactMedia = [..._searchMovies, ..._searchSeries]
+        .any((item) => item.title.toLowerCase().trim() == query);
+    if (exactMedia) return false;
+    final exactArtist = _searchArtists.any((item) =>
+        item.title.toLowerCase().trim() == query ||
+        item.subtitle.toLowerCase().trim() == query);
+    final exactTrack = _searchTracks.any((item) =>
+        item.title.toLowerCase().trim() == query ||
+        item.artist.toLowerCase().trim() == query);
+    return exactArtist || exactTrack;
+  }
+
+  Widget _searchMusicResults(bool tv) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      if (_searchTracks.isNotEmpty) ...[
+        const SizedBox(height: 20),
+        _trackList(title: 'Músicas', tracks: _searchTracks,
+          tv: tv, queueTitle: 'Pesquisa',
+          firstItemFocusNode: tv ? _searchTrackResultFocus : null),
+      ],
+      if (_searchAlbums.isNotEmpty) ...[
+        const SizedBox(height: 18),
+        _carouselItems(title: 'Álbuns', items: _searchAlbums,
+          tv: tv, favAlbum: true,
+          firstItemFocusNode: tv ? _searchAlbumResultFocus : null),
+      ],
+      if (_searchArtists.isNotEmpty) ...[
+        const SizedBox(height: 18),
+        _carouselItems(title: 'Artistas', items: _searchArtists,
+          tv: tv, circle: true,
+          firstItemFocusNode: tv ? _searchArtistResultFocus : null),
+      ],
     ],
-    if (_searchArtists.isNotEmpty) ...[
-      const SizedBox(height: 18),
-      _carouselItems(title: 'Artistas', items: _searchArtists,
-        tv: tv, circle: true,
-        firstItemFocusNode: tv ? _searchArtistResultFocus : null),
+  );
+
+  Widget _searchMediaResults(bool tv) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      if (_searchMovies.isNotEmpty || _searchSeries.isNotEmpty) ...[
+        const Padding(
+          padding: EdgeInsets.only(left: 4, top: 8, bottom: 8),
+          child: Text('Filmes e Séries',
+            style: TextStyle(color: Colors.white, fontSize: 20,
+              fontWeight: FontWeight.w800)),
+        ),
+        if (_searchMovies.isNotEmpty)
+          _searchMediaCarousel('Filmes', _searchMovies, tv),
+        if (_searchSeries.isNotEmpty)
+          _searchMediaCarousel('Séries', _searchSeries, tv),
+      ],
     ],
-    if (_searchTracks.isNotEmpty) ...[
-      const SizedBox(height: 20),
-      _trackList(title: 'Músicas', tracks: _searchTracks,
-        tv: tv, queueTitle: 'Pesquisa',
-        firstItemFocusNode: tv ? _searchTrackResultFocus : null),
-    ],
-  ];
+  );
 
   void _focusSearchResult() {
     if (!mounted || !_focusSearchResultsWhenReady) return;
     _focusSearchResultsWhenReady = false;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _tab != 1) return;
-      if (_searchArtists.isNotEmpty) {
-        _searchArtistResultFocus.requestFocus();
+      if (_searchTracks.isNotEmpty) {
+        _searchTrackResultFocus.requestFocus();
       } else if (_searchAlbums.isNotEmpty) {
         _searchAlbumResultFocus.requestFocus();
-      } else if (_searchTracks.isNotEmpty) {
-        _searchTrackResultFocus.requestFocus();
+      } else if (_searchArtists.isNotEmpty) {
+        _searchArtistResultFocus.requestFocus();
       } else {
         _searchFocus.requestFocus();
       }
@@ -2800,9 +2862,7 @@ class _HomeScreenState extends State<HomeScreen>
     _searchTimer?.cancel();
     final requestId = ++_searchRequestId;
     _searchTimer = Timer(const Duration(milliseconds: 240), () async {
-      final rawQuery = q.trim();
-      final filters = _parseSearchFilters(rawQuery);
-      final clean = filters.query;
+      final clean = q.trim();
       if (clean.isEmpty) {
         if (mounted) {
           setState(() {
@@ -2819,14 +2879,26 @@ class _HomeScreenState extends State<HomeScreen>
         return;
       }
 
-      unawaited(_searchGlobalMedia(rawQuery, requestId));
-      final musicQuery = [
-        clean,
-        if (filters.genre != null && filters.genre!.isNotEmpty) filters.genre!,
-        if (filters.year != null) filters.year.toString(),
-      ].join(' ');
+      unawaited(_searchGlobalMedia(clean, requestId));
+      // Os filtros ano:/género: são removidos do termo musical e usados
+      // como contexto extra na pesquisa do catálogo de música.
+      final filters = _parseSearchFilters(clean);
+      final musicQuery = _searchTextWithoutFilters(clean);
+      final musicQualifiers = [filters['genre'], filters['year']]
+          .whereType<String>().where((value) => value.isNotEmpty).join(' ');
+      final musicSearch = [musicQuery, musicQualifiers]
+          .where((value) => value.isNotEmpty).join(' ').trim();
+      if (musicQuery.isEmpty) {
+        if (mounted) setState(() {
+          _searchTracks = [];
+          _searchArtists = [];
+          _searchAlbums = [];
+          _searching = false;
+        });
+        return;
+      }
       // Correspondência imediata com as faixas e coleções já carregadas nos Charts
-      final lower = clean.toLowerCase();
+      final lower = musicQuery.toLowerCase();
       final localTracks = _catalogTracksPool()
           .where((t) =>
               t.title.toLowerCase().contains(lower) ||
@@ -2855,12 +2927,12 @@ class _HomeScreenState extends State<HomeScreen>
 
       try {
         final res = await Future.wait([
-          _searchYtMusicTracks('$musicQuery official audio', limit: 14, strictSearch: true),
-          _searchYtMusicTracks('$musicQuery official music video', limit: 14, strictSearch: true),
-          _searchYtMusicCollections(clean, KMCollectionType.album, limit: 12),
-          _searchDeezerAlbums(clean, limit: 12),
-          _searchYtMusicCollections(clean, KMCollectionType.artist, limit: 12),
-          _searchDeezerArtists(clean, limit: 12),
+          _searchYtMusicTracks('$musicSearch official audio', limit: 14, strictSearch: true),
+          _searchYtMusicTracks('$musicSearch official music video', limit: 14, strictSearch: true),
+          _searchYtMusicCollections(musicQuery, KMCollectionType.album, limit: 12),
+          _searchDeezerAlbums(musicQuery, limit: 12),
+          _searchYtMusicCollections(musicQuery, KMCollectionType.artist, limit: 12),
+          _searchDeezerArtists(musicQuery, limit: 12),
         ]);
         if (!mounted || requestId != _searchRequestId) return;
 
@@ -2897,6 +2969,15 @@ class _HomeScreenState extends State<HomeScreen>
           if (key.isNotEmpty && seenArtists.add(key)) mergedArtists.add(artist);
         }
 
+        mergedTracks.sort((a, b) => _searchMatchScore(
+            lower, a.title, a.artist).compareTo(
+            _searchMatchScore(lower, b.title, b.artist)));
+        mergedArtists.sort((a, b) => _searchMatchScore(
+            lower, a.title, a.subtitle).compareTo(
+            _searchMatchScore(lower, b.title, b.subtitle)));
+        mergedCollections.sort((a, b) => _searchMatchScore(
+            lower, a.title, a.subtitle).compareTo(
+            _searchMatchScore(lower, b.title, b.subtitle)));
         setState(() {
           _searchTracks = mergedTracks;
           _searchArtists = mergedArtists;
@@ -3636,9 +3717,10 @@ class _HomeScreenState extends State<HomeScreen>
             _advancingOnEnd = true;
             final q = _queue; final next = _qIdx + 1; final title = _qTitle;
             scheduleMicrotask(() { if (mounted) _playAt(q, next, title: title); });
-          } else if (_queue.length == 1 && _cur != null &&
-              !_relatedQueuePreparing && !_relatedQueuePrepared) {
+          } else if (_cur != null && !_relatedQueuePreparing) {
             _advancingOnEnd = true;
+            // Refill at every queue end, including short related queues.
+            _relatedQueuePrepared = false;
             final endedTrack = _cur!;
             final seq = _playSeq;
             scheduleMicrotask(() => _continueWithRelated(endedTrack, seq));
@@ -3662,64 +3744,49 @@ class _HomeScreenState extends State<HomeScreen>
       final category = track.category.trim();
       final queries = <String>[
         if (artist.isNotEmpty) 'artist:"$artist"',
-        if (track.title.trim().isNotEmpty && artist.isNotEmpty)
-          'track:"${track.title}" artist:"$artist"',
         if (artist.isNotEmpty && category.isNotEmpty) '$artist $category',
         if (artist.isNotEmpty) artist,
-        if (track.title.trim().isNotEmpty) '${track.title} $artist',
-        if (category.isNotEmpty) '$category popular music',
       ];
-      final seen = <String>{track.favKey};
+      final seen = <String>{for (final queued in _queue) queued.favKey};
+      seen.add(track.favKey);
       final related = <KMTrack>[];
       for (final query in queries) {
-        final data = await _deezerGet('search', query: {'q': query, 'limit': '50'});
+        final data = await _deezerGet('search', query: {'q': query, 'limit': '30'});
         if (!mounted || seq != _playSeq) return;
         final matches = _mapDeezerTracks((data?['data'] as List?) ?? const [], 'Relacionadas · $artist');
         for (final item in matches) {
           if (seen.add(item.favKey)) related.add(item);
         }
-        if (related.length >= 18) break;
-      }
-      // Use the artist's chart as a reliable fallback when only the current
-      // song is available from the initial related-track search.
-      if (artist.isNotEmpty && related.length < 8) {
-        final artistData = await _deezerGet('search/artist',
-            query: {'q': artist, 'limit': '8'});
-        if (!mounted || seq != _playSeq) return;
-        final artists = (artistData?['data'] as List?) ?? const [];
-        Map? bestArtist;
-        for (final raw in artists) {
-          if (raw is! Map) continue;
-          final name = (raw['name'] ?? '').toString().trim().toLowerCase();
-          if (name == artist.toLowerCase()) { bestArtist = raw; break; }
-          bestArtist ??= raw;
-        }
-        final artistId = bestArtist?['id']?.toString() ?? '';
-        if (artistId.isNotEmpty) {
-          final top = await _deezerGet('artist/$artistId/top',
-              query: {'limit': '30'});
-          if (!mounted || seq != _playSeq) return;
-          final topTracks = _mapDeezerTracks(
-              (top?['data'] as List?) ?? const [], 'Relacionadas · $artist');
-          for (final item in topTracks) {
-            if (seen.add(item.favKey)) related.add(item);
-          }
-        }
+        if (related.length >= 12) break;
       }
       if (!mounted || seq != _playSeq) return;
+      if (related.length < 6) {
+        final fallbackQueries = <String>[
+          if (artist.isNotEmpty) '$artist',
+          if (artist.isNotEmpty) '${track.title} $artist',
+        ];
+        for (final query in fallbackQueries) {
+          final fallback = await _searchYtMusicTracks(query,
+              limit: 18, strictSearch: false);
+          if (!mounted || seq != _playSeq) return;
+          for (final item in fallback) {
+            if (seen.add(item.favKey)) related.add(item);
+          }
+          if (related.length >= 12) break;
+        }
+      }
       final sameArtist = related.where((item) =>
         item.artist.toLowerCase().trim() == artist.toLowerCase()).toList();
       final otherRelated = related.where((item) =>
         item.artist.toLowerCase().trim() != artist.toLowerCase()).toList();
       final ordered = [...sameArtist, ...otherRelated].take(12).toList();
       if (ordered.isEmpty) {
+        _relatedQueuePrepared = false;
         if (startPlayback) {
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('Não foram encontradas músicas relacionadas. A música atual não será interrompida.'),
-            duration: Duration(seconds: 3),
-          ));
+          // Last-resort continuity: replay the current track while future
+          // queue-end attempts keep searching for fresh related music.
+          await _playAt([track], 0, title: 'A continuar música');
         }
-        // Keep the queue eligible for another attempt; never stop the current track.
         return;
       }
       final nextQueue = <KMTrack>[track, ...ordered];
@@ -6209,7 +6276,13 @@ class _HomeScreenState extends State<HomeScreen>
                               onTap: _handleMusicMediaTap,
                               child: Stack(fit: StackFit.expand, children: [
                                 if (_musicVideoMode && !_musicVideoFullscreen)
-                                  const AndroidView(viewType: 'km.exoplayer/player')
+                                  AndroidView(
+                                    viewType: 'km.exoplayer/player',
+                                    creationParams: <String, String>{
+                                      'resizeMode': isTv ? 'fit' : 'zoom',
+                                    },
+                                    creationParamsCodec: const StandardMessageCodec(),
+                                  )
                                 else if (_musicVideoMode)
                                   const ColoredBox(color: Colors.black)
                                 else
@@ -6996,14 +7069,6 @@ class _HomeScreenState extends State<HomeScreen>
     final tv = _isTvDevice;
     final mediaSize = MediaQuery.sizeOf(context);
     final searchQuery = _searchCtrl.text.trim();
-    final normalizedSearch = _normaliseVideoText(searchQuery);
-    final musicSearchFirst = normalizedSearch.isNotEmpty && (
-      _searchArtists.any((item) => _normaliseVideoText(item.title) == normalizedSearch) ||
-      _searchAlbums.any((item) => _normaliseVideoText(item.title) == normalizedSearch) ||
-      _searchTracks.any((item) =>
-        _normaliseVideoText(item.artist) == normalizedSearch ||
-        _normaliseVideoText(item.title) == normalizedSearch)
-    );
     final globalTvMatches = _tvScreenKey.currentState?.searchCatalog(searchQuery, radios: false) ?? const <_KMTvChannel>[];
     final globalRadioMatches = _tvScreenKey.currentState?.searchCatalog(searchQuery, radios: true) ?? const <_KMTvChannel>[];
     final wideLayout = tv ||
@@ -7280,6 +7345,11 @@ class _HomeScreenState extends State<HomeScreen>
                                                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
                                                     ),
                                                   ),
+                                                  const Padding(
+                                                    padding: EdgeInsets.only(left: 5, top: 7),
+                                                    child: Text('Filtros: ano:2024 ou género:ação (ex.: Avatar ano:2009)',
+                                                      style: TextStyle(color: Colors.white38, fontSize: 11)),
+                                                  ),
                                                   if (_searching)
                                                     const Padding(
                                                       padding:
@@ -7301,19 +7371,10 @@ class _HomeScreenState extends State<HomeScreen>
                                                         firstItemFocusNode: tv ? _searchTrackResultFocus : null,
                                                       ),
                                                     ],
-                                                    if (musicSearchFirst) ..._searchMusicSections(wideLayout),
-                                                    if (_searchMovies.isNotEmpty || _searchSeries.isNotEmpty) ...[
-                                                      const Padding(
-                                                        padding: EdgeInsets.only(left: 4, top: 8, bottom: 8),
-                                                        child: Text('Filmes & Séries',
-                                                          style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800)),
-                                                      ),
-                                                      if (_searchMovies.isNotEmpty)
-                                                        _searchMediaCarousel('Filmes', _searchMovies, wideLayout),
-                                                      if (_searchSeries.isNotEmpty)
-                                                        _searchMediaCarousel('Séries', _searchSeries, wideLayout),
-                                                    ],
-                                                    if (!musicSearchFirst) ..._searchMusicSections(wideLayout),
+                                                    if (_searchPrefersMusic()) _searchMusicResults(wideLayout),
+                                                    if (!_searchPrefersMusic()) _searchMediaResults(wideLayout),
+                                                    if (!_searchPrefersMusic()) _searchMusicResults(wideLayout),
+                                                    if (_searchPrefersMusic()) _searchMediaResults(wideLayout),
                                                     if (globalTvMatches.isNotEmpty)
                                                       _searchChannelCarousel('Televisão', globalTvMatches, wideLayout, radios: false),
                                                     if (globalRadioMatches.isNotEmpty)

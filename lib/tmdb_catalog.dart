@@ -8,7 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:video_player/video_player.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
-import 'nuvio_providers.dart' show KmMediaStream, KmMediaSubtitle, KmNuvioRules;
+import 'km_media_stream.dart' show KmMediaStream, KmMediaSubtitle, KmMediaRules;
 
 const _accent = Color(0xFFE50935);
 const _surface = Color(0xFF111111);
@@ -114,70 +114,44 @@ class KmTmdbService {
       .where((m) => m.id > 0 && m.title.isNotEmpty).toList();
   }
 
-  Future<List<KmMediaItem>> search(
-    KmMediaKind kind,
-    String query, {
-    int? year,
-    String? genre,
-  }) async {
+  static const Map<String, (String, String)> _genreIds = {
+    'ação': ('28', '10759'), 'action': ('28', '10759'),
+    'aventura': ('12', '10759'), 'adventure': ('12', '10759'),
+    'animação': ('16', '16'), 'animation': ('16', '16'),
+    'comédia': ('35', '35'), 'comedia': ('35', '35'), 'comedy': ('35', '35'),
+    'crime': ('80', '80'), 'documentário': ('99', '99'), 'documentary': ('99', '99'),
+    'drama': ('18', '18'), 'família': ('10751', '10751'), 'family': ('10751', '10751'),
+    'fantasia': ('14', '10765'), 'fantasy': ('14', '10765'),
+    'história': ('36', '36'), 'history': ('36', '36'),
+    'terror': ('27', '10765'), 'horror': ('27', '10765'),
+    'mistério': ('9648', '9648'), 'mystery': ('9648', '9648'),
+    'romance': ('10749', '10749'),
+    'ficção-científica': ('878', '10765'), 'sci-fi': ('878', '10765'),
+    'thriller': ('53', '53'), 'suspense': ('53', '53'),
+    'guerra': ('10752', '10752'), 'war': ('10752', '10752'),
+    'western': ('37', '37'),
+  };
+
+  Future<List<KmMediaItem>> search(KmMediaKind kind, String query,
+      {String? year, String? genre}) async {
     final type = kind == KmMediaKind.movie ? 'movie' : 'tv';
-    final normalizedGenre = (genre ?? '').toLowerCase().trim();
-    const movieGenres = <String, String>{
-      'acao': '28', 'ação': '28', 'action': '28',
-      'aventura': '12', 'adventure': '12',
-      'animacao': '16', 'animação': '16', 'animation': '16',
-      'comedia': '35', 'comédia': '35', 'comedy': '35',
-      'crime': '80', 'documentario': '99', 'documentário': '99',
-      'drama': '18', 'familia': '10751', 'família': '10751',
-      'fantasia': '14', 'fantasy': '14', 'historia': '36', 'história': '36',
-      'terror': '27', 'horror': '27', 'musica': '10402', 'música': '10402',
-      'misterio': '9648', 'mistério': '9648', 'romance': '10749',
-      'ficcao': '878', 'ficção': '878', 'ficcao-cientifica': '878',
-      'ficção-científica': '878', 'sci-fi': '878',
-      'thriller': '53', 'suspense': '53', 'guerra': '10752',
-      'western': '37', 'faroeste': '37',
-    };
-    const tvGenres = <String, String>{
-      'acao': '10759', 'ação': '10759', 'action': '10759',
-      'aventura': '10759', 'adventure': '10759',
-      'animacao': '16', 'animação': '16', 'animation': '16',
-      'comedia': '35', 'comédia': '35', 'comedy': '35',
-      'crime': '80', 'documentario': '99', 'documentário': '99',
-      'drama': '18', 'familia': '10751', 'família': '10751',
-      'kids': '10762', 'infantil': '10762', 'mistério': '9648',
-      'misterio': '9648', 'reality': '10764', 'realidade': '10764',
-      'ficcao': '10765', 'ficção': '10765', 'ficcao-cientifica': '10765',
-      'ficção-científica': '10765', 'fantasia': '10765', 'sci-fi': '10765',
-      'guerra': '10768', 'politica': '10768', 'política': '10768',
-      'western': '37', 'faroeste': '37',
-    };
-    final genreId = (kind == KmMediaKind.movie ? movieGenres : tvGenres)[normalizedGenre];
-    late final String path;
-    final params = <String, String>{
-      'region': 'PT',
-      'include_adult': 'false',
-    };
-    if (genreId != null) {
-      path = '/discover/' + type;
-      params.addAll({
-        'with_text_query': query,
-        'with_genres': genreId,
-        'sort_by': 'popularity.desc',
-      });
-      if (year != null) {
-        params[kind == KmMediaKind.movie
-            ? 'primary_release_year'
-            : 'first_air_date_year'] = year.toString();
+    final cleanQuery = query.trim();
+    final hasFilters = (year?.isNotEmpty ?? false) || (genre?.isNotEmpty ?? false);
+    if (cleanQuery.isEmpty && !hasFilters) return [];
+    late final Map<String, dynamic> data;
+    if (hasFilters) {
+      final params = <String, String>{'region': 'PT', 'sort_by': 'popularity.desc'};
+      if (cleanQuery.isNotEmpty) params['with_text_query'] = cleanQuery;
+      if (year != null && RegExp(r'^[0-9]{4}$').hasMatch(year)) {
+        params[kind == KmMediaKind.movie ? 'primary_release_year' : 'first_air_date_year'] = year;
       }
+      final ids = _genreIds[genre?.toLowerCase().trim()];
+      if (ids != null) params['with_genres'] = kind == KmMediaKind.movie ? ids.$1 : ids.$2;
+      data = await get('/discover/' + type, params);
     } else {
-      path = '/search/' + type;
-      params['query'] = query;
-      if (year != null) {
-        params[kind == KmMediaKind.movie ? 'year' : 'first_air_date_year'] =
-            year.toString();
-      }
+      data = await get('/search/' + type,
+          {'query': cleanQuery, 'region': 'PT', 'include_adult': 'false'});
     }
-    final data = await get(path, params);
     return (data['results'] as List? ?? const []).whereType<Map>()
       .map((j) => KmMediaItem.fromJson(j, kind))
       .where((m) => m.id > 0 && m.title.isNotEmpty).toList();
@@ -632,15 +606,23 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
       if (!mounted) return;
       final combined = <String, KmMediaStream>{};
       for (final stream in stremioStreams) {
-        if (!stream.isDirectHttp) continue;
+        if (!stream.isDirectHttp && !stream.isTorrent) continue;
         final mergedSubtitles = <String, KmMediaSubtitle>{
           for (final subtitle in [...stream.subtitles, ...portugueseSubtitles])
             subtitle.url: subtitle,
         }.values.toList();
-        combined.putIfAbsent(stream.url!, () => KmMediaStream(
+        // Torrentio can return several files from the same infoHash. Keep
+        // each file index distinct, while merging exact duplicate sources.
+        final sourceKey = stream.isTorrent
+            ? 'torrent:${stream.infoHash ?? stream.torrentUri ?? ''}:${stream.fileIndex ?? -1}'
+            : 'http:${stream.url ?? ''}';
+        combined.putIfAbsent(sourceKey, () => KmMediaStream(
           name: stream.name,
           title: stream.title,
           url: stream.url,
+          torrentUri: stream.torrentUri,
+          infoHash: stream.infoHash,
+          fileIndex: stream.fileIndex,
           quality: stream.quality,
           qualityHeight: stream.qualityHeight,
           addon: stream.addon,
@@ -660,7 +642,7 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
           return rank(a).compareTo(rank(b));
         });
       if (playableStreams.isEmpty) {
-        throw Exception('Os addons Stremio não devolveram uma ligação HTTP/HTTPS direta reproduzível para este título. Confirma a ligação e tenta novamente.');
+        throw Exception('Os addons Stremio não devolveram uma fonte reproduzível para este título. Confirma a ligação e tenta novamente.');
       }
       final playbackTitle = episodeTitle == null
           ? widget.item.title
@@ -713,19 +695,28 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
     if (_trailerBusy) return;
     setState(() => _trailerBusy = true);
     try {
-      final trailerEntry = _videos.cast<Map<String, dynamic>>().where((video) =>
+      final officialTrailers = _videos.where((video) =>
           (video['site'] ?? '').toString().toLowerCase() == 'youtube' &&
           (video['type'] ?? '').toString().toLowerCase() == 'trailer' &&
           (video['key'] ?? '').toString().trim().isNotEmpty).toList();
-      String? videoKey = trailerEntry.isNotEmpty
-          ? trailerEntry.first['key']?.toString()
+      String? videoKey = officialTrailers.isNotEmpty
+          ? officialTrailers.first['key']?.toString()
           : null;
       if (videoKey == null || videoKey.isEmpty) {
         final yt = YoutubeExplode();
         try {
           final query = '${widget.item.title} ${widget.item.year} official trailer';
           final results = await yt.search.search(query);
-          if (results.isNotEmpty) videoKey = results.first.id.value;
+          final preferred = results.where((video) {
+            final title = video.title.toLowerCase();
+            return title.contains(widget.item.title.toLowerCase()) &&
+                (title.contains('trailer') || title.contains('teaser') ||
+                 title.contains('official'));
+          }).toList();
+          final matching = preferred.isNotEmpty ? preferred : results.where(
+              (video) => video.title.toLowerCase().contains(
+                  widget.item.title.toLowerCase())).toList();
+          if (matching.isNotEmpty) videoKey = matching.first.id.value;
         } finally {
           yt.close();
         }
@@ -748,7 +739,7 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
 
   Widget _mobileDetailNavigationBar(int currentTab) {
     const items = <(IconData, String, int)>[
-      (Icons.music_note_rounded, 'Música', 0),
+      (Icons.home_rounded, 'Música', 0),
       (Icons.search_rounded, 'Pesquisa', 1),
       (Icons.live_tv_rounded, 'TV', 3),
       (Icons.movie_rounded, 'Filmes', 5),
@@ -832,13 +823,16 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
       if (_loading)
         const SliverFillRemaining(child: Center(child: CircularProgressIndicator(color: _accent)))
       else ...[
-      SliverToBoxAdapter(child: SizedBox(height: tv ? 500 : 390, child: Stack(fit: StackFit.expand, children: [
+      SliverToBoxAdapter(child: SizedBox(height: tv ? 540 : 390, child: Stack(fit: StackFit.expand, children: [
         if (backdrop != null && backdrop.isNotEmpty) CachedNetworkImage(imageUrl: 'https://image.tmdb.org/t/p/original' + backdrop, fit: BoxFit.cover),
         const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x55000000), Colors.black]))),
+        if (tv) const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.centerLeft, end: Alignment.centerRight, colors: [Color(0xCC000000), Color(0x44000000), Colors.transparent], stops: [0.0, 0.48, 1.0]))),
         Positioned(left: tv ? 42 : 18, right: 18, bottom: 24, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(title, style: TextStyle(color: Colors.white, fontSize: tv ? 34 : 25, fontWeight: FontWeight.w900)),
+          Text(title, maxLines: 2, overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: Colors.white, fontSize: tv ? 44 : 25,
+              fontWeight: FontWeight.w900, letterSpacing: tv ? -0.8 : 0)),
           const SizedBox(height: 8),
-          Text([if (date.length >= 4) date.substring(0, 4), if (((_data?['vote_average'] as num?)?.toDouble() ?? 0) > 0) '★ ' + ((_data?['vote_average'] as num).toDouble()).toStringAsFixed(1), if (genres.isNotEmpty) genres].join('  ·  '), style: const TextStyle(color: Colors.white70, fontSize: 12)),
+          Text([if (date.length >= 4) date.substring(0, 4), if (((_data?['vote_average'] as num?)?.toDouble() ?? 0) > 0) '★ ' + ((_data?['vote_average'] as num).toDouble()).toStringAsFixed(1), if (genres.isNotEmpty) genres].join('  ·  '), style: TextStyle(color: Colors.white70, fontSize: tv ? 15 : 12)),
           const SizedBox(height: 12),
           Wrap(spacing: 9, runSpacing: 8, children: [
             _Action(
@@ -855,7 +849,11 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
           ]),
         ])),
       ]))),
-      SliverToBoxAdapter(child: Padding(padding: EdgeInsets.fromLTRB(tv ? 42 : 20, 22, tv ? 42 : 20, 12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      SliverToBoxAdapter(child: Padding(
+        padding: EdgeInsets.fromLTRB(tv ? 42 : 20, 22, tv ? 42 : 20, 12),
+        child: Center(child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: tv ? 1500 : 960),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const Text('Sinopse', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900)),
         const SizedBox(height: 8),
         Text(overview.isEmpty ? 'Sinopse indisponível em português.' : overview, style: const TextStyle(color: Colors.white70, height: 1.55, fontSize: 13)),
@@ -972,7 +970,7 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
             ),
           )),
         ],
-      ]))),
+      ]))))),
       const SliverToBoxAdapter(child: SizedBox(height: 40)),
       ],
     ])]));
@@ -996,7 +994,7 @@ class _KmDetailNavigationDelegate extends SliverPersistentHeaderDelegate {
   @override
   Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
     const items = <(String, int)>[
-      ('Início', 0), ('TV', 3), ('Filmes', 5), ('Séries', 6), ('Favoritos', 7),
+      ('Música', 0), ('TV', 3), ('Filmes', 5), ('Séries', 6), ('Favoritos', 7),
     ];
     if (tv) {
       return Container(
@@ -1137,7 +1135,14 @@ class KmMediaPoster extends StatelessWidget {
     final focused = Focus.of(context).hasFocus;
     final imageUrl = landscape && item.backdrop.isNotEmpty ? item.backdrop : item.poster;
     return GestureDetector(onTap: onTap, child: AnimatedContainer(duration: const Duration(milliseconds: 130), transform: Matrix4.identity()..scale(focused ? 1.045 : 1.0), transformAlignment: Alignment.center,
-      decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: focused ? Colors.white : Colors.white10, width: focused ? 2.8 : 1), boxShadow: focused ? [BoxShadow(color: _accent.withOpacity(.42), blurRadius: 16, spreadRadius: 1)] : const []),
+      decoration: BoxDecoration(
+        color: focused ? _accent.withOpacity(.10) : Colors.transparent,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: focused ? _accent : Colors.white10,
+          width: focused ? 3 : 1),
+        boxShadow: focused ? [
+          BoxShadow(color: _accent.withOpacity(.52), blurRadius: 20, spreadRadius: 1),
+        ] : const []),
       child: ClipRRect(borderRadius: BorderRadius.circular(11), child: Stack(fit: StackFit.expand, children: [
         if (imageUrl.isNotEmpty) CachedNetworkImage(imageUrl: imageUrl, fit: BoxFit.cover, errorWidget: (_, __, ___) => _fallback()) else _fallback(),
         Align(alignment: Alignment.bottomCenter, child: Container(height: landscape ? 58 : 70, decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Colors.black87])))),
@@ -1214,7 +1219,7 @@ class _HeroState extends State<_Hero> {
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: tv ? 34 : 18, vertical: 10),
       child: SizedBox(
-        height: tv ? 500 : (MediaQuery.sizeOf(context).height * 0.46).clamp(280.0, 390.0).toDouble(),
+        height: tv ? 550 : (MediaQuery.sizeOf(context).height * 0.46).clamp(280.0, 390.0).toDouble(),
         child: Focus(
           onKeyEvent: (_, event) {
             if (event is KeyDownEvent) {
@@ -1271,7 +1276,7 @@ class _HeroState extends State<_Hero> {
                   child: Padding(
                     padding: EdgeInsets.all(tv ? 28 : 18),
                     child: SizedBox(
-                      width: tv ? 500 : (MediaQuery.sizeOf(context).width * 0.78).clamp(220.0, 360.0).toDouble(),
+                      width: tv ? 620 : (MediaQuery.sizeOf(context).width * 0.84).clamp(220.0, 380.0).toDouble(),
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1286,14 +1291,14 @@ class _HeroState extends State<_Hero> {
                             child: Text(item.title, key: ValueKey(item.id),
                               maxLines: 2, overflow: TextOverflow.ellipsis,
                               style: TextStyle(color: Colors.white,
-                                fontSize: tv ? 32 : 24, fontWeight: FontWeight.w900)),
+                                fontSize: tv ? 40 : 24, fontWeight: FontWeight.w900)),
                           ),
                           const SizedBox(height: 7),
                           Text([
                             item.year,
                             if (item.rating > 0) '★ ${item.rating.toStringAsFixed(1)}',
                           ].where((s) => s.isNotEmpty).join(' · '),
-                            style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                            style: TextStyle(color: Colors.white70, fontSize: tv ? 13 : 11)),
                           const SizedBox(height: 10),
                           Text(item.overview, maxLines: tv ? 3 : 2,
                             overflow: TextOverflow.ellipsis,
@@ -1340,7 +1345,7 @@ class _Episode extends StatelessWidget {
     final still = (e['still_path'] ?? '').toString();
     final enabled = onPlay != null;
     return SizedBox(
-      width: tv ? 340 : 280,
+      width: tv ? 380 : 280,
       child: Focus(
         canRequestFocus: enabled,
         onKeyEvent: (_, event) {
@@ -1484,7 +1489,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
   bool _forcedLandscape = false;
 
   KmMediaSubtitle? _preferredSubtitleFor(KmMediaStream stream) {
-    final subtitles = KmNuvioRules.prioritizePortuguese(stream.subtitles);
+    final subtitles = KmMediaRules.prioritizePortuguese(stream.subtitles);
     for (final subtitle in subtitles) {
       if (subtitle.isEuropeanPortuguese) return subtitle;
     }
@@ -1533,7 +1538,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
     String lastError = 'A fonte não respondeu a tempo.';
     for (var candidate = index; candidate < widget.streams.length; candidate++) {
       final stream = widget.streams[candidate];
-      if (!stream.isDirectHttp) continue;
+      if (!stream.isDirectHttp && !stream.isTorrent) continue;
       try {
         if (!mounted) { _switching = false; return; }
         setState(() {
@@ -1542,19 +1547,26 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
             _selectedSubtitle = _preferredSubtitleFor(stream);
           }
         });
-        final playbackUrl = stream.url!;
-        final mimeType = playbackUrl.toLowerCase().contains('.m3u8')
-            ? 'application/x-mpegURL'
-            : '';
-        final headers = stream.requestHeaders;
         final args = <String, dynamic>{
-          'videoUrl': playbackUrl,
-          'videoMimeType': mimeType,
-          'headers': headers,
-          'useYoutubeHeaders': false,
           'startPositionMs': startPositionMs,
           'playWhenReady': playWhenReady,
         };
+        if (stream.isTorrent) {
+          args.addAll({
+            'torrentUri': stream.torrentUri,
+            'fileIndex': stream.fileIndex ?? -1,
+          });
+        } else {
+          final playbackUrl = stream.url!;
+          args.addAll({
+            'videoUrl': playbackUrl,
+            'videoMimeType': playbackUrl.toLowerCase().contains('.m3u8')
+                ? 'application/x-mpegURL'
+                : '',
+            'headers': stream.requestHeaders,
+            'useYoutubeHeaders': false,
+          });
+        }
         final subtitle = _selectedSubtitle;
         if (subtitle != null) {
           args.addAll({
@@ -1564,8 +1576,15 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
             'subtitleLabel': subtitle.language,
           });
         }
-        await _channel.invokeMethod('playNative', args).timeout(const Duration(seconds: 12));
-        for (var attempt = 0; attempt < 30; attempt++) {
+        if (stream.isTorrent) {
+          await _channel.invokeMethod('playTorrentNative', args)
+              .timeout(const Duration(seconds: 12));
+        } else {
+          await _channel.invokeMethod('playNative', args)
+              .timeout(const Duration(seconds: 12));
+        }
+        final maxAttempts = stream.isTorrent ? 120 : 30;
+        for (var attempt = 0; attempt < maxAttempts; attempt++) {
           await Future.delayed(const Duration(milliseconds: 500));
           final state = await _channel.invokeMapMethod<String, dynamic>('nativeState');
           final error = (state?['error'] ?? '').toString();
@@ -1597,7 +1616,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
         _starting = false;
         _buffering = false;
         _playing = false;
-        _error = 'Não foi possível iniciar nenhuma fonte direta. $lastError';
+        _error = 'Não foi possível iniciar nenhuma fonte compatível. $lastError';
       });
     }
     _switching = false;
@@ -1940,7 +1959,14 @@ class _KmTrailerScreenState extends State<KmTrailerScreen> {
           .getManifest(widget.videoKey)
           .timeout(const Duration(seconds: 20));
       final stream = manifest.muxed.withHighestBitrate();
-      player = VideoPlayerController.networkUrl(stream.url);
+      player = VideoPlayerController.networkUrl(
+        stream.url,
+        httpHeaders: const {
+          'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36',
+          'Referer': 'https://www.youtube.com/',
+          'Origin': 'https://www.youtube.com',
+        },
+      );
       await player.initialize().timeout(const Duration(seconds: 25));
       if (!mounted) {
         await player.dispose();
