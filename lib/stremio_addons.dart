@@ -424,9 +424,23 @@ class KmStremioAddonClient {
           stream['audio_languages'],
         ].where((value) => value != null).join(' ').toLowerCase();
         final preferred = (preferredAudioLanguage ?? '').trim().toLowerCase();
+        const languageNames = <String, String>{
+          'en': 'english', 'es': 'spanish', 'fr': 'french', 'de': 'german',
+          'it': 'italian', 'pt': 'portuguese', 'ja': 'japanese',
+          'ko': 'korean', 'zh': 'chinese', 'ru': 'russian', 'hi': 'hindi',
+          'ar': 'arabic', 'nl': 'dutch', 'sv': 'swedish', 'no': 'norwegian',
+          'da': 'danish', 'pl': 'polish', 'tr': 'turkish', 'th': 'thai',
+          'vi': 'vietnamese', 'id': 'indonesian', 'cs': 'czech',
+          'hu': 'hungarian', 'ro': 'romanian', 'el': 'greek', 'he': 'hebrew',
+          'uk': 'ukrainian',
+        };
+        final preferredName = languageNames[preferred] ?? preferred;
         final originalAudio = RegExp(r'\boriginal(?: audio| language)?\b')
                 .hasMatch('$label $audioMetadata'.toLowerCase()) ||
-            (preferred.isNotEmpty && audioMetadata.contains(preferred));
+            (preferred.isNotEmpty &&
+                (audioMetadata.contains(preferred) ||
+                    (preferredName.length > 2 &&
+                        audioMetadata.contains(preferredName))));
         final headers = <String, String>{};
         final proxyHeaders = behavior is Map ? behavior['proxyHeaders'] : null;
         final rawHeaders = proxyHeaders is Map && proxyHeaders['request'] is Map
@@ -517,6 +531,7 @@ class KmStremioAddonClient {
             mediaType: mediaType,
             contentId: contentId,
             sourceOrder: entry.key,
+             preferredAudioLanguage: preferredAudioLanguage,
           )),
     );
 
