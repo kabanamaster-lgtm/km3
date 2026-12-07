@@ -2494,7 +2494,13 @@ class _HomeScreenState extends State<HomeScreen>
       }
     });
     if (idx != 3 && _cur != null && _nativeReady) _scheduleMiniPlayerControlsHide();
-    unawaited(_syncPlaybackForTab(idx, previousTab));
+    if (openRadios) {
+      // Switching to the radio view still pauses music, but must not briefly
+      // start CNN Portugal before Mega Hits is selected.
+      unawaited(_pauseMusicForTv());
+    } else {
+      unawaited(_syncPlaybackForTab(idx, previousTab));
+    }
     if (openRadios) WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _tab == 3) unawaited(_tvScreenKey.currentState?.showRadios());
     });
@@ -7629,7 +7635,9 @@ class _KMTvScreenState extends State<KMTvScreen> {
   Future<void> showTv() => _switchCatalogMode(false);
 
   Future<void> playSearchChannel(_KMTvChannel channel, {required bool radios}) async {
-    if (radios) { await showRadios(); } else { await showTv(); }
+    // Change catalog without autoplaying its default station; the selected
+    // search result should be the only channel that starts.
+    await _switchCatalogMode(radios);
     if (!mounted) return;
     final index = _channels.indexWhere((item) => item.url == channel.url || (channel.id.isNotEmpty && item.id == channel.id));
     if (index >= 0) {
@@ -7786,6 +7794,7 @@ Future<void> activateForTab() async {
     }
     final preferred = _preferredChannelIndex();
     if (_player != null &&
+        _selected == preferred &&
         _selected >= 0 &&
         _selected < _channels.length) {
       final controller = _player!;
