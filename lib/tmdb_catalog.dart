@@ -144,12 +144,13 @@ class KmTmdbService {
 }
 
 class KmMediaHubScreen extends StatefulWidget {
-  const KmMediaHubScreen({super.key, required this.kind, required this.isFavorite, required this.onToggleFavorite, this.wideLayout = false, this.onNavigate});
+  const KmMediaHubScreen({super.key, required this.kind, required this.isFavorite, required this.onToggleFavorite, this.wideLayout = false, this.onNavigate, this.onSettings});
   final KmMediaKind kind;
   final bool wideLayout;
   final bool Function(KmMediaItem) isFavorite;
   final ValueChanged<KmMediaItem> onToggleFavorite;
   final ValueChanged<int>? onNavigate;
+  final VoidCallback? onSettings;
   @override
   State<KmMediaHubScreen> createState() => _KmMediaHubScreenState();
 }
@@ -213,7 +214,7 @@ class _KmMediaHubScreenState extends State<KmMediaHubScreen> {
     await Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (_) => KmMediaDetailsScreen(item: item, api: _api, wideLayout: widget.wideLayout,
         isFavorite: widget.isFavorite, onToggleFavorite: widget.onToggleFavorite,
-        onNavigate: widget.onNavigate)));
+        onNavigate: widget.onNavigate, onSettings: widget.onSettings)));
     // Clear stale search state when returning from a movie or series.
     if (!mounted) return;
     setState(() {

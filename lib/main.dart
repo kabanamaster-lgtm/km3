@@ -7374,6 +7374,7 @@ class _HomeScreenState extends State<HomeScreen>
                                 isFavorite: _isFavMedia,
                                 onToggleFavorite: _toggleFavMedia,
                                 onNavigate: _navigateFromMediaDetail,
+                                onSettings: _showSettingsDialog,
                               ),
                               KmMediaHubScreen(
                                 key: const PageStorageKey('km-series-hub'),
@@ -7382,6 +7383,7 @@ class _HomeScreenState extends State<HomeScreen>
                                 isFavorite: _isFavMedia,
                                 onToggleFavorite: _toggleFavMedia,
                                 onNavigate: _navigateFromMediaDetail,
+                                onSettings: _showSettingsDialog,
                               ),
                             ]),
                   ),
