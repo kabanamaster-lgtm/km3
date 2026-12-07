@@ -2795,19 +2795,38 @@ class _HomeScreenState extends State<HomeScreen>
   bool _searchPrefersMusic() {
     final query = _searchTextWithoutFilters(_searchCtrl.text).toLowerCase().trim();
     if (query.isEmpty) return false;
+
     final exactMedia = [..._searchMovies, ..._searchSeries]
-        .any((item) => item.title.toLowerCase().trim() == query);
-    if (exactMedia) return false;
-    final exactArtist = _searchArtists.any((item) =>
+        .where((item) => item.title.toLowerCase().trim() == query)
+        .toList();
+    final exactArtists = _searchArtists.where((item) =>
         item.title.toLowerCase().trim() == query ||
-        item.subtitle.toLowerCase().trim() == query);
+        item.subtitle.toLowerCase().trim() == query).toList();
     final exactAlbum = _searchAlbums.any((item) =>
-        item.title.toLowerCase().trim() == query ||
-        item.subtitle.toLowerCase().trim() == query);
-    final exactTrack = _searchTracks.any((item) =>
-        item.title.toLowerCase().trim() == query ||
-        item.artist.toLowerCase().trim() == query);
-    return exactArtist || exactAlbum || exactTrack;
+        item.title.toLowerCase().trim() == query);
+    final exactTrackTitle = _searchTracks.any((item) =>
+        item.title.toLowerCase().trim() == query);
+
+    // A precise song or album title is a strong music intent, even if a film
+    // happens to share its name.
+    if (exactTrackTitle || exactAlbum) return true;
+
+    // An exact artist name should lead with music when the search actually
+    // returned a meaningful set of that artist's tracks. This avoids making
+    // an unrelated one-off artist match outrank a clear film such as Avatar.
+    final exactArtistNames = exactArtists
+        .map((artist) => artist.title.toLowerCase().trim())
+        .where((name) => name.isNotEmpty)
+        .toSet();
+    final tracksByExactArtist = _searchTracks.where((track) =>
+        exactArtistNames.contains(track.artist.toLowerCase().trim())).length;
+    final strongArtistIntent = exactArtists.isNotEmpty && tracksByExactArtist >= 3;
+
+    if (exactMedia.isNotEmpty) {
+      final highlyRatedExactMedia = exactMedia.any((item) => item.rating >= 7.4);
+      if (highlyRatedExactMedia || !strongArtistIntent) return false;
+    }
+    return strongArtistIntent || (exactMedia.isEmpty && exactArtists.isNotEmpty);
   }
 
   Widget _searchMusicResults(bool tv) => Column(
@@ -2837,18 +2856,10 @@ class _HomeScreenState extends State<HomeScreen>
   Widget _searchMediaResults(bool tv) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      if (_searchMovies.isNotEmpty || _searchSeries.isNotEmpty) ...[
-        const Padding(
-          padding: EdgeInsets.only(left: 4, top: 8, bottom: 8),
-          child: Text('Filmes e Séries',
-            style: TextStyle(color: Colors.white, fontSize: 20,
-              fontWeight: FontWeight.w800)),
-        ),
-        if (_searchMovies.isNotEmpty)
-          _searchMediaCarousel('Filmes', _searchMovies, tv),
-        if (_searchSeries.isNotEmpty)
-          _searchMediaCarousel('Séries', _searchSeries, tv),
-      ],
+      if (_searchMovies.isNotEmpty)
+        _searchMediaCarousel('Filmes', _searchMovies, tv),
+      if (_searchSeries.isNotEmpty)
+        _searchMediaCarousel('Séries', _searchSeries, tv),
     ],
   );
 
@@ -3825,7 +3836,10 @@ class _HomeScreenState extends State<HomeScreen>
         ));
       }
     } finally {
-      if (seq == _playSeq) _relatedQueuePreparing = false;
+      // _playAt changes _playSeq when a related track is started. Always
+      // release this preparation lock, otherwise a short queue can never
+      // request another batch of related songs after the next track ends.
+      _relatedQueuePreparing = false;
     }
   }
 

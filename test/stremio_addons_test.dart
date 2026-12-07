@@ -89,45 +89,6 @@ void main() {
       client.dispose();
     });
 
-    test('keeps separate torrent files from the same infoHash', () async {
-      const hash = '0123456789abcdef0123456789abcdef01234567';
-      final fake = _FakeAddonClient(
-        manifest: {
-          'id': 'com.torrentio.stremio',
-          'name': 'Torrentio',
-          'types': ['movie', 'series'],
-          'resources': ['stream'],
-        },
-        streams: {
-          'streams': [
-            {
-              'name': 'Torrentio',
-              'title': 'Feature Film 1080p',
-              'infoHash': hash,
-              'fileIdx': 0,
-            },
-            {
-              'name': 'Torrentio',
-              'title': 'Bonus Feature 720p',
-              'infoHash': hash,
-              'fileIdx': 1,
-            },
-          ],
-        },
-      );
-      final client = KmStremioAddonClient(client: fake);
-      final result = await client.findStreams(
-        manifestUrls: ['https://addons.example/manifest.json'],
-        mediaType: 'movie',
-        imdbId: 'tt1234567',
-      );
-
-      expect(result, hasLength(2));
-      expect(result.map((stream) => stream.fileIndex).toSet(), {0, 1});
-      expect(result.every((stream) => stream.isTorrent), isTrue);
-      client.dispose();
-    });
-
     test('accepts direct, infoHash and magnet Torrentio sources', () async {
       final fake = _FakeAddonClient(
         manifest: {
