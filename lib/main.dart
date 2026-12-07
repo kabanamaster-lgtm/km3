@@ -669,6 +669,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   final yt.YoutubeExplode _yt = yt.YoutubeExplode();
   final _cache = _Cache();
+  // A pesquisa única agrega música, televisão, rádios, filmes e séries.
   final KmTmdbService _globalMediaApi = KmTmdbService();
   final _searchCtrl = TextEditingController();
   final _searchFocus = FocusNode();
