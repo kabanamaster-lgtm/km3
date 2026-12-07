@@ -327,15 +327,11 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
       late List<KmAddonSubtitle> subtitles;
       try {
         final allStreams = await registry.findStreams(type: type, id: addonId);
-        directStreams = allStreams.where((stream) => stream.isDirectHttp).toList();
+        directStreams = allStreams
+            .where((stream) => stream.isDirectHttp || stream.needsTorrentEngine)
+            .toList();
         if (directStreams.isEmpty) {
-          if (allStreams.isEmpty) {
-            throw Exception('Não foram encontradas fontes para este título. Tenta novamente mais tarde.');
-          }
-          throw Exception(
-            'Foram encontradas ${allStreams.length} fontes, mas são ligações magnet/torrent. '
-            'O leitor ainda precisa de um motor torrent nativo para reproduzir estas fontes.',
-          );
+          throw Exception('Não foram encontradas fontes compatíveis para este título. Tenta novamente mais tarde.');
         }
         subtitles = await registry.findSubtitles(type: type, id: addonId);
       } finally {
@@ -549,6 +545,7 @@ class KmMediaPlayerScreen extends StatefulWidget {
 
 class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
   static const MethodChannel _channel = MethodChannel('km.newpipe/extractor');
+  static const MethodChannel _torrentChannel = MethodChannel('km.torrent/engine');
   Timer? _pollTimer;
   Timer? _hideTimer;
   int _sourceIndex = 0;
@@ -560,6 +557,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
   bool _controlsVisible = true;
   bool _switching = false;
   String? _error;
+  String? _torrentStreamId;
   KmAddonSubtitle? _selectedSubtitle;
 
   @override
@@ -597,6 +595,13 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
     return 'application/x-subrip';
   }
 
+  Future<void> _stopTorrentStream() async {
+    _torrentStreamId = null;
+    try {
+      await _torrentChannel.invokeMethod('stopStream').timeout(const Duration(seconds: 5));
+    } catch (_) {}
+  }
+
   Future<void> _startAt(int index, {int startPositionMs = 0, bool playWhenReady = true}) async {
     if (index < 0 || index >= widget.streams.length || _switching) return;
     if (!mounted) return;
@@ -608,17 +613,44 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
       _error = null;
     });
     String lastError = 'A fonte não respondeu a tempo.';
+    await _stopTorrentStream();
     for (var candidate = index; candidate < widget.streams.length; candidate++) {
       final stream = widget.streams[candidate];
-      final url = stream.url ?? '';
-      if (!url.startsWith('http://') && !url.startsWith('https://')) continue;
+      if (!stream.isDirectHttp && !stream.needsTorrentEngine) continue;
       try {
         if (!mounted) { _switching = false; return; }
         setState(() => _sourceIndex = candidate);
+        String playbackUrl;
+        String mimeType;
+        Map<String, String> headers = stream.requestHeaders;
+        if (stream.isDirectHttp) {
+          playbackUrl = stream.url!;
+          mimeType = playbackUrl.toLowerCase().contains('.m3u8')
+              ? 'application/x-mpegURL'
+              : '';
+        } else {
+          final magnet = stream.torrentUri;
+          if (magnet == null) throw Exception('A fonte torrent não tem uma ligação magnet válida.');
+          final torrent = await _torrentChannel.invokeMapMethod<String, dynamic>(
+            'startStream',
+            {
+              'uri': magnet,
+              'fileIndex': stream.fileIdx,
+              'allowMobileData': true,
+            },
+          ).timeout(const Duration(seconds: 95));
+          playbackUrl = (torrent?['localUrl'] ?? '').toString();
+          mimeType = (torrent?['mimeType'] ?? '').toString();
+          _torrentStreamId = (torrent?['id'] ?? '').toString();
+          if (!playbackUrl.startsWith('http://127.0.0.1:')) {
+            throw Exception('O motor torrent não disponibilizou o vídeo local.');
+          }
+          headers = const {};
+        }
         final args = <String, dynamic>{
-          'videoUrl': url,
-          'videoMimeType': url.toLowerCase().contains('.m3u8') ? 'application/x-mpegURL' : '',
-          'headers': stream.requestHeaders,
+          'videoUrl': playbackUrl,
+          'videoMimeType': mimeType,
+          'headers': headers,
           'useYoutubeHeaders': false,
           'startPositionMs': startPositionMs,
           'playWhenReady': playWhenReady,
@@ -655,6 +687,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
         }
         throw TimeoutException('Tempo de ligação excedido.');
       } catch (error) {
+        await _stopTorrentStream();
         if (!mounted) { _switching = false; return; }
         lastError = error.toString().replaceFirst('Exception: ', '');
       }
@@ -804,6 +837,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
   Future<void> _close() async {
     _pollTimer?.cancel();
     _hideTimer?.cancel();
+    await _stopTorrentStream();
     try { await _channel.invokeMethod('stopNative'); } catch (_) {}
     if (mounted) Navigator.of(context).pop();
   }
@@ -813,6 +847,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
     _pollTimer?.cancel();
     _hideTimer?.cancel();
     _channel.invokeMethod('stopNative').catchError((_) {});
+    _torrentChannel.invokeMethod('stopStream').catchError((_) {});
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     if (!widget.wideLayout) {
       SystemChrome.setPreferredOrientations([
