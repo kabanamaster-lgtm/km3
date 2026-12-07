@@ -199,6 +199,7 @@ class KmStremioAddonClient {
     required String mediaType,
     int? seasonNumber,
     int? episodeNumber,
+    String? preferredAudioLanguage,
   }) async {
     if (!imdbId.startsWith('tt') ||
         int.tryParse(imdbId.substring(2)) == null ||
@@ -311,6 +312,7 @@ class KmStremioAddonClient {
     required String mediaType,
     required String contentId,
     required int sourceOrder,
+    String? preferredAudioLanguage,
   }) async {
     try {
       final manifestUri = Uri.tryParse(rawUrl.trim());
@@ -412,6 +414,20 @@ class KmStremioAddonClient {
         if (KmMediaRules.isCamRelease(label)) continue;
 
         final quality = KmMediaRules.qualityFrom(label);
+        final seedCount = KmMediaRules.seedCountFrom(
+          stream['seeders'] ?? stream['seeds'] ?? stream['seedCount'],
+          label,
+        );
+        final audioMetadata = [
+          stream['audioLanguage'],
+          stream['audioLanguages'],
+          stream['audio_language'],
+          stream['audio_languages'],
+        ].where((value) => value != null).join(' ').toLowerCase();
+        final preferred = (preferredAudioLanguage ?? '').trim().toLowerCase();
+        final originalAudio = RegExp(r'\boriginal(?: audio| language)?\b')
+                .hasMatch('$label $audioMetadata'.toLowerCase()) ||
+            (preferred.isNotEmpty && audioMetadata.contains(preferred));
         final headers = <String, String>{};
         final proxyHeaders = behavior is Map ? behavior['proxyHeaders'] : null;
         final rawHeaders = proxyHeaders is Map && proxyHeaders['request'] is Map
@@ -434,6 +450,8 @@ class KmStremioAddonClient {
           torrentUri: torrentUri,
           infoHash: infoHash,
           fileIndex: fileIndex,
+          seedCount: seedCount,
+          originalAudio: originalAudio,
           quality: quality == 'Desconhecida' ? 'Auto' : quality,
           qualityHeight: KmMediaRules.heightFrom(quality, label),
           addon: addonName,
@@ -515,20 +533,8 @@ class KmStremioAddonClient {
 
     final sorted = unique.values.toList()
       ..sort((a, b) {
-        int qualityRank(KmMediaStream stream) {
-          final height = stream.qualityHeight;
-          if (height != null && height >= 4320) return 0;
-          if (height != null && height >= 2160) return 1;
-          if (height != null && height >= 1440) return 2;
-          if (height != null && height >= 1080) return 3;
-          if (height != null && height >= 720) return 4;
-          if (stream.quality == 'Auto') return 5;
-          if (height != null) return 6;
-          return 7;
-        }
-
-        final quality = qualityRank(a.stream).compareTo(qualityRank(b.stream));
-        if (quality != 0) return quality;
+        final playback = KmMediaRules.compareStreamsForPlayback(a.stream, b.stream);
+        if (playback != 0) return playback;
         final speed = a.responseTimeMs.compareTo(b.responseTimeMs);
         return speed != 0 ? speed : a.sourceOrder.compareTo(b.sourceOrder);
       });
