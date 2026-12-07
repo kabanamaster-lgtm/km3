@@ -319,40 +319,40 @@ Widget _logoBadge({double size = 42}) {
     width: size,
     height: size,
     decoration: BoxDecoration(
-      shape: BoxShape.circle,
-      color: kAmoledBlack,
-      border: Border.all(color: kBlueSoft.withOpacity(0.75), width: 1.5),
+      color: const Color(0xFF090909),
+      borderRadius: BorderRadius.circular(size * 0.27),
+      border: Border.all(color: kBluePrimary.withOpacity(0.78), width: 1.35),
       boxShadow: [
-        BoxShadow(
-          color: kBluePrimary.withOpacity(0.35),
-          blurRadius: 12,
-        ),
+        BoxShadow(color: kBluePrimary.withOpacity(0.20), blurRadius: 15, spreadRadius: 0.5),
+        const BoxShadow(color: Colors.black54, blurRadius: 8, offset: Offset(0, 3)),
       ],
     ),
-    child: Center(
-      child: ShaderMask(
-        shaderCallback: (bounds) => const LinearGradient(
-          colors: [Colors.white, Color(0xFFD9F3FF)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ).createShader(bounds),
-        child: Text(
-          'KM',
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: size * 0.38,
-            fontWeight: FontWeight.w900,
-            letterSpacing: -0.5,
-            shadows: [
-              Shadow(
-                color: kBluePrimary.withOpacity(0.85),
-                blurRadius: 8,
-                offset: Offset.zero,
-              ),
-            ],
+    child: Stack(
+      alignment: Alignment.center,
+      children: [
+        Positioned(
+          bottom: size * 0.15,
+          child: Container(
+            width: size * 0.42,
+            height: 2,
+            decoration: BoxDecoration(
+              color: kBluePrimary,
+              borderRadius: BorderRadius.circular(3),
+            ),
           ),
         ),
-      ),
+        ShaderMask(
+          shaderCallback: (bounds) => const LinearGradient(
+            colors: [Colors.white, Color(0xFFBFC4CC)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ).createShader(bounds),
+          child: Text('KM', style: TextStyle(
+            color: Colors.white, fontSize: size * 0.39,
+            fontWeight: FontWeight.w900, letterSpacing: -1.2,
+          )),
+        ),
+      ],
     ),
   );
 }
@@ -2256,7 +2256,7 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   void _selectTab(int idx) {
-    if (idx < 0 || idx > 6) return;
+    if (idx < 0 || idx > 7) return;
     final previousTab = _tab;
     setState(() {
       _tab = idx;
@@ -2276,9 +2276,9 @@ class _HomeScreenState extends State<HomeScreen>
         if (mounted && _tab == 1) _searchFocus.requestFocus();
       });
     }
-    if (idx == 2 && _favAlbums.isNotEmpty) {
+    if (idx == 7 && _favAlbums.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _tab == 2) _favAlbumFocus.requestFocus();
+        if (mounted && _tab == 7) _favAlbumFocus.requestFocus();
       });
     }
   }
@@ -5030,203 +5030,96 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Widget _homeView(bool tv) {
-    // Página inicial focada exclusivamente nas seis playlists escolhidas.
-    // Mantém a linguagem visual KM e o mesmo leitor/fila de reprodução.
+    final hasContent = _portugalTracks.isNotEmpty || _worldTracks.isNotEmpty ||
+        _portugalArtists.isNotEmpty || _worldArtists.isNotEmpty ||
+        _portugalAlbums.isNotEmpty || _worldAlbums.isNotEmpty ||
+        _portugalPlaylists.isNotEmpty || _worldPlaylists.isNotEmpty ||
+        _newReleaseAlbums.isNotEmpty ||
+        _explorePlaylistSections.any((s) => s.collections.isNotEmpty);
+    Widget trackRow(String title, List<KMTrack> tracks, String queue) =>
+        _carouselTracks(title: title, tracks: tracks, tv: tv, queueTitle: queue);
+    Widget collectionRow(String title, List<KMCollectionItem> items,
+        {bool artists = false, bool albums = false}) =>
+        _carouselItems(title: title, items: items, tv: tv,
+            circle: artists, favAlbum: albums);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _spotifyDiscoveryView(tv),
-      ],
-    );
-  }
-
-  Widget _spotifyDiscoveryView(bool tv) {
-    final horizontal = tv ? 22.0 : 14.0;
-    const playlistIds = <String>[
-      '37i9dQZEVXbMDoHDwVN2tF',
-      '37i9dQZF1DX4JAvHpjipBk',
-      '37i9dQZF1DX3rxVfibe1L0',
-      '37i9dQZF1DXcBWIGoYBM5M',
-      '37i9dQZF1DX4UtSsGT1Sbe',
-      '37i9dQZF1DXbTxeAdrVG2l',
-    ];
-    final sectionsById = {for (final section in _spotifySections) section.id: section};
-    final sections = playlistIds.map((id) => sectionsById[id] ??
-      _SpotifyDiscoverySection(
-        id: id,
-        title: id == '37i9dQZEVXbMDoHDwVN2tF'
-            ? 'Top 50 Portugal'
-            : id == '37i9dQZF1DXcBWIGoYBM5M'
-                ? "Today's Top Hits"
-                : 'Playlist Spotify',
-        group: 'As minhas playlists',
-        coverUrl: '',
-        spotifyUrl: 'https://open.spotify.com/playlist/$id',
-        tracks: const <KMTrack>[],
-      )).toList();
-    final allTracks = <KMTrack>[];
-    final seen = <String>{};
-    for (final section in sections) {
-      for (final track in section.tracks) {
-        final key = (track.youtubeVideoId ?? track.favKey).trim();
-        if (key.isNotEmpty && seen.add(key)) allTracks.add(track);
-      }
-    }
-
-    Widget artwork(_SpotifyDiscoverySection section, double size) =>
-      ClipRRect(
-        borderRadius: BorderRadius.circular(13),
-        child: SizedBox(
-          width: size, height: size,
-          child: section.coverUrl.isEmpty
-            ? Container(
-                color: const Color(0xFF241018),
-                child: const Icon(Icons.music_note_rounded,
-                  color: kBlueSoft, size: 36))
-            : CachedNetworkImage(
-                imageUrl: section.coverUrl,
-                fit: BoxFit.cover,
-                errorWidget: (_, __, ___) => Container(
-                  color: const Color(0xFF241018),
-                  child: const Icon(Icons.music_note_rounded,
-                    color: kBlueSoft, size: 36)),
-              ),
-        ),
-      );
-
-    Widget playlistCard(_SpotifyDiscoverySection section) {
-      final canPlay = section.tracks.isNotEmpty;
-      return SizedBox(
-        width: tv ? 190 : 154,
-        child: _CardBtn(
-          radius: 15,
-          onTap: canPlay
-            ? () => _playAt(section.tracks, 0,
-                title: 'Spotify · ${section.title}')
-            : () {
-                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                  content: Text('A lista de músicas desta playlist ainda não foi sincronizada.'),
-                ));
-              },
-          child: Container(
-            padding: EdgeInsets.all(tv ? 11 : 9),
-            decoration: BoxDecoration(
-              color: const Color(0xFF151515),
-              borderRadius: BorderRadius.circular(15),
-              border: Border.all(color: Colors.white10),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(child: artwork(section, tv ? 150 : 126)),
-                const SizedBox(height: 10),
-                Text(section.title,
-                  maxLines: 2, overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: Colors.white,
-                    fontSize: tv ? 14 : 12, fontWeight: FontWeight.w800)),
-                const SizedBox(height: 5),
-                Text(canPlay ? '${section.tracks.length} músicas' : 'Spotify playlist',
-                  style: const TextStyle(color: Colors.white54, fontSize: 10)),
-                const SizedBox(height: 9),
-                Container(
-                  width: double.infinity,
-                  alignment: Alignment.center,
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  decoration: BoxDecoration(
-                    color: canPlay ? kBluePrimary : Colors.white10,
-                    borderRadius: BorderRadius.circular(18)),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const Icon(Icons.play_arrow_rounded,
-                        color: Colors.white, size: 17),
-                      const SizedBox(width: 4),
-                      Text('Reproduzir tudo',
-                        style: TextStyle(color: Colors.white,
-                          fontSize: tv ? 10 : 9, fontWeight: FontWeight.w800)),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
-
-    return Padding(
-      padding: EdgeInsets.fromLTRB(horizontal, 26, horizontal, 18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+        _spotlightPlaylistCard(tv),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(3, 0, 3, 8),
+          child: Row(
             children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('As minhas playlists',
-                      style: TextStyle(color: Colors.white,
-                        fontSize: tv ? 25 : 21, fontWeight: FontWeight.w900)),
-                    const SizedBox(height: 4),
-                    const Text('A tua seleção Spotify no KM',
-                      style: TextStyle(color: Colors.white54, fontSize: 11)),
-                  ],
+              Expanded(child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Descobrir música',
+                    style: TextStyle(color: Colors.white,
+                      fontSize: tv ? 25 : 22, fontWeight: FontWeight.w900)),
+                  const SizedBox(height: 4),
+                  const Text('Seleção global, novidades e descobertas',
+                    style: TextStyle(color: Colors.white54, fontSize: 11)),
+                ],
+              )),
+              _CardBtn(
+                radius: 18,
+                onTap: () { unawaited(_fetchCharts()); unawaited(_fetchExplorePlaylists()); },
+                child: Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(color: kCardDark,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: Colors.white10)),
+                  child: Icon(Icons.refresh_rounded,
+                    color: _refreshing ? Colors.white30 : Colors.white70, size: 19),
                 ),
               ),
-              if (allTracks.isNotEmpty)
-                _CardBtn(
-                  radius: 20,
-                  onTap: () => _playAt(allTracks, 0,
-                    title: 'As minhas playlists · Spotify'),
-                  child: Container(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: tv ? 16 : 11, vertical: tv ? 12 : 9),
-                    decoration: BoxDecoration(
-                      color: kBluePrimary,
-                      borderRadius: BorderRadius.circular(20)),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.play_arrow_rounded,
-                          color: Colors.white, size: 17),
-                        const SizedBox(width: 4),
-                        Text('Reproduzir todas',
-                          style: TextStyle(color: Colors.white,
-                            fontSize: tv ? 11 : 10,
-                            fontWeight: FontWeight.w800)),
-                      ],
-                    ),
-                  ),
-                ),
             ],
           ),
-          const SizedBox(height: 18),
-          if (_spotifySections.isEmpty)
-            Container(
-              width: double.infinity,
-              margin: const EdgeInsets.only(bottom: 15),
-              padding: const EdgeInsets.all(13),
-              decoration: BoxDecoration(
-                color: kCardDark,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: Colors.white10),
-              ),
-              child: const Text(
-                'As seis playlists já estão selecionadas. Falta sincronizar os nomes, capas e músicas do Spotify para ativar a reprodução completa.',
-                style: TextStyle(color: Colors.white70, fontSize: 11),
-              ),
-            ),
-          SizedBox(
-            height: tv ? 278 : 248,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: sections.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 11),
-              itemBuilder: (_, index) => playlistCard(sections[index]),
-            ),
-          ),
+        ),
+        if (_worldArtists.isNotEmpty) ...[
+          const SizedBox(height: 27),
+          collectionRow('Artistas populares no mundo', _worldArtists, artists: true),
         ],
-      ),
+        if (_worldAlbums.isNotEmpty) ...[
+          const SizedBox(height: 27),
+          collectionRow('Álbuns mais ouvidos no mundo', _worldAlbums, albums: true),
+        ],
+        if (_worldPlaylists.isNotEmpty) ...[
+          const SizedBox(height: 27),
+          collectionRow('Playlists em destaque · Mundo', _worldPlaylists),
+        ],
+        if (_newReleaseAlbums.isNotEmpty) ...[
+          const SizedBox(height: 27),
+          collectionRow('Lançamentos recentes', _newReleaseAlbums, albums: true),
+        ],
+        // Mostrar apenas coleções ainda não apresentadas noutras secções,
+        // evitando que a última faixa de Explorar repita artistas/álbuns/playlists.
+        for (final section in _uniqueExploreSections())
+          if (section.collections.isNotEmpty) ...[
+            const SizedBox(height: 27),
+            collectionRow(section.name, section.collections,
+              artists: section.id.startsWith('genre-artists-'),
+              albums: section.id.startsWith('genre-albums-')),
+          ],
+        if (_worldTracks.isNotEmpty) ...[
+          const SizedBox(height: 27),
+          trackRow('Top mundial · Músicas', _worldTracks, 'Top mundial · Deezer'),
+        ],
+        if (!hasContent)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 38),
+            child: Center(child: Column(children: [
+              const CircularProgressIndicator(color: kBluePrimary),
+              const SizedBox(height: 12),
+              const Text('A carregar os tops e novidades do Deezer...',
+                style: TextStyle(color: Colors.white54, fontSize: 12)),
+              const SizedBox(height: 12),
+              TextButton(onPressed: () {
+                unawaited(_fetchCharts()); unawaited(_fetchExplorePlaylists());
+              }, child: const Text('Tentar novamente')),
+            ])),
+          ),
+      ],
     );
   }
 
@@ -6745,11 +6638,11 @@ class _HomeScreenState extends State<HomeScreen>
                   children: [
                     _mobileNavItem(Icons.home_rounded, 'Início', 0),
                     _mobileNavItem(Icons.search_rounded, 'Pesquisa', 1),
-                    _mobileNavItem(Icons.favorite_rounded, 'Favoritos', 2),
                     _mobileNavItem(Icons.live_tv_rounded, 'TV', 3),
                     _mobileNavItem(Icons.radio_rounded, 'Rádios', 4),
                     _mobileNavItem(Icons.movie_rounded, 'Filmes', 5),
                     _mobileNavItem(Icons.tv_rounded, 'Séries', 6),
+                    _mobileNavItem(Icons.favorite_rounded, 'Favoritos', 7),
                   ],
                 ),
               ),
@@ -6796,11 +6689,11 @@ class _HomeScreenState extends State<HomeScreen>
                                       children: [
                                         for (final e in const [
                                           MapEntry('Início', 0),
-                                          MapEntry('Favoritos', 2),
                                           MapEntry('TV', 3),
                                           MapEntry('Rádios', 4),
                                           MapEntry('Filmes', 5),
                                           MapEntry('Séries', 6),
+                                          MapEntry('Favoritos', 7),
                                         ])
                                           Padding(
                                             padding: const EdgeInsets.symmetric(
@@ -7074,7 +6967,7 @@ class _HomeScreenState extends State<HomeScreen>
                                                 ],
                                               ),
                                             ),
-                                          if (_tab == 2) _favoritesView(wideLayout),
+                                          if (_tab == 7) _favoritesView(wideLayout),
                                         ],
                                       ),
                                     ),
@@ -7291,6 +7184,7 @@ class _KMTvScreenState extends State<KMTvScreen> {
   int _tvSection = 0;
   String? _message;
   String _filter = '';
+  final Set<String> _radioFavorites = <String>{};
   Timer? _hideTimer;
   Timer? _epgRefreshTimer;
   bool get _isRadio => widget.radioMode;
@@ -7454,6 +7348,7 @@ Future<void> activateForTab() async {
       return KeyEventResult.ignored;
     };
     _loadChannels();
+    if (_isRadio) unawaited(_loadRadioFavorites());
     _epgRefreshTimer = Timer.periodic(const Duration(minutes: 30), (_) {
       if (mounted) _loadChannels();
     });
@@ -7490,6 +7385,105 @@ Future<void> activateForTab() async {
           RegExp(r'\b(fm|am)\b').hasMatch(n)));
   }
 
+
+  String _radioFavoriteKey(_KMTvChannel channel) {
+    final id = channel.id.trim();
+    return id.isNotEmpty ? id : channel.name.trim().toLowerCase();
+  }
+
+  Future<void> _loadRadioFavorites() async {
+    try {
+      final saved = await _Cache().read();
+      final values = (saved['radioFavorites'] as List? ?? const [])
+          .map((value) => value.toString())
+          .where((value) => value.isNotEmpty);
+      if (mounted) setState(() {
+        _radioFavorites
+          ..clear()
+          ..addAll(values);
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _toggleRadioFavorite(_KMTvChannel channel) async {
+    final key = _radioFavoriteKey(channel);
+    if (key.isEmpty) return;
+    setState(() {
+      if (!_radioFavorites.add(key)) _radioFavorites.remove(key);
+    });
+    await _Cache().write({'radioFavorites': _radioFavorites.toList()});
+  }
+
+  Widget _radioFavoritesStrip(bool tv) {
+    final favorites = _channels
+        .where((channel) => _radioFavorites.contains(_radioFavoriteKey(channel)))
+        .toList();
+    if (favorites.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: EdgeInsets.fromLTRB(tv ? 30 : 4, 0, tv ? 30 : 4, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            const Icon(Icons.favorite_rounded, color: kBlueSoft, size: 15),
+            const SizedBox(width: 7),
+            const Text('AS MINHAS RÁDIOS', style: TextStyle(
+              color: Colors.white, fontSize: 10, fontWeight: FontWeight.w900,
+              letterSpacing: 1.15,
+            )),
+            const Spacer(),
+            Text('${favorites.length} guardadas', style: const TextStyle(
+              color: Colors.white38, fontSize: 9,
+            )),
+          ]),
+          const SizedBox(height: 8),
+          SizedBox(
+            height: tv ? 76 : 68,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: favorites.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 8),
+              itemBuilder: (context, index) {
+                final channel = favorites[index];
+                final channelIndex = _channels.indexOf(channel);
+                final selected = channelIndex == _selected;
+                return InkWell(
+                  onTap: channelIndex < 0 ? null : () => _playChannel(channelIndex),
+                  borderRadius: BorderRadius.circular(13),
+                  child: Container(
+                    width: tv ? 178 : 154,
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+                    decoration: BoxDecoration(
+                      color: selected ? kBluePrimary.withOpacity(.18) : Colors.white.withOpacity(.055),
+                      borderRadius: BorderRadius.circular(13),
+                      border: Border.all(color: selected ? kBlueSoft.withOpacity(.8) : Colors.white12),
+                    ),
+                    child: Row(children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: Container(
+                          width: tv ? 46 : 40, height: tv ? 46 : 40,
+                          color: Colors.black26, padding: const EdgeInsets.all(4),
+                          child: channel.logo.isEmpty
+                              ? const Icon(Icons.radio_rounded, color: Colors.white60)
+                              : CachedNetworkImage(imageUrl: channel.logo, fit: BoxFit.contain,
+                                  errorWidget: (_, __, ___) => const Icon(Icons.radio_rounded, color: Colors.white60)),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(channel.name, maxLines: 2, overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w800))),
+                      Icon(Icons.play_circle_fill_rounded, color: selected ? kBlueSoft : Colors.white54, size: 18),
+                    ]),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   Future<bool> _isPlayableStream(_KMTvChannel channel) async {
     try {
@@ -8091,6 +8085,7 @@ Future<void> activateForTab() async {
           ),
         ),
         const SizedBox(height: 10),
+        if (_isRadio && _radioFavorites.isNotEmpty) _radioFavoritesStrip(tv),
         Expanded(
           child: _loading
             ? const Center(child: CircularProgressIndicator(color: kBluePrimary))
@@ -8244,8 +8239,22 @@ Future<void> activateForTab() async {
                     ],
                   )),
                   const SizedBox(width: 5),
-                  Icon(selected ? Icons.graphic_eq_rounded : (_isRadio ? Icons.radio_rounded : Icons.play_arrow_rounded),
-                    color: selected ? kBlueSoft : Colors.white38, size: 20),
+                  if (_isRadio)
+                    IconButton(
+                      tooltip: _radioFavorites.contains(_radioFavoriteKey(channel))
+                          ? 'Remover dos favoritos' : 'Adicionar aos favoritos',
+                      onPressed: () => _toggleRadioFavorite(channel),
+                      icon: Icon(
+                        _radioFavorites.contains(_radioFavoriteKey(channel))
+                            ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                        color: _radioFavorites.contains(_radioFavoriteKey(channel))
+                            ? kBlueSoft : Colors.white54,
+                        size: 19,
+                      ),
+                    )
+                  else
+                    Icon(selected ? Icons.graphic_eq_rounded : Icons.play_arrow_rounded,
+                      color: selected ? kBlueSoft : Colors.white38, size: 20),
                 ]),
               ),
             );
