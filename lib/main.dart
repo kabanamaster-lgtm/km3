@@ -2798,6 +2798,19 @@ class _HomeScreenState extends State<HomeScreen>
       isFavorite: _isFavMedia, onToggleFavorite: _toggleFavMedia,
       onNavigate: _navigateFromMediaDetail,
     )));
+    // Do not leave an old global query and stale results behind after the
+    // user returns from a movie or series detail page.
+    if (!mounted) return;
+    setState(() {
+      _searchCtrl.clear();
+      _searchTracks = [];
+      _searchArtists = [];
+      _searchAlbums = [];
+      _searchMovies = [];
+      _searchSeries = [];
+      _searching = false;
+      _mediaSearchLoading = false;
+    });
   }
 
   Widget _searchMediaCarousel(String title, List<KmMediaItem> items, bool tv) {
