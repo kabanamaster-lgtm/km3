@@ -20,6 +20,22 @@ class KmMediaItem {
   String get year => date.length >= 4 ? date.substring(0, 4) : '';
   String get poster => posterPath == null ? '' : 'https://image.tmdb.org/t/p/w500' + posterPath!;
   String get backdrop => backdropPath == null ? '' : 'https://image.tmdb.org/t/p/w1280' + backdropPath!;
+  String get favoriteKey => '${kind.name}:$id';
+  Map<String, dynamic> toStoredJson() => {
+    'id': id, 'kind': kind.name, 'title': title, 'overview': overview,
+    'posterPath': posterPath, 'backdropPath': backdropPath, 'date': date,
+    'rating': rating,
+  };
+  factory KmMediaItem.fromStoredJson(Map j) => KmMediaItem(
+    id: (j['id'] as num?)?.toInt() ?? 0,
+    kind: j['kind'] == 'series' ? KmMediaKind.series : KmMediaKind.movie,
+    title: (j['title'] ?? '').toString(),
+    overview: (j['overview'] ?? '').toString(),
+    posterPath: j['posterPath']?.toString(),
+    backdropPath: j['backdropPath']?.toString(),
+    date: (j['date'] ?? '').toString(),
+    rating: (j['rating'] as num?)?.toDouble() ?? 0,
+  );
   factory KmMediaItem.fromJson(Map j, KmMediaKind kind) => KmMediaItem(
     id: (j['id'] as num?)?.toInt() ?? 0, kind: kind,
     title: (j[kind == KmMediaKind.movie ? 'title' : 'name'] ?? '').toString(),
@@ -53,14 +69,41 @@ class KmTmdbService {
 
   Future<List<KmMediaItem>> catalogue(KmMediaKind kind, String category) async {
     final type = kind == KmMediaKind.movie ? 'movie' : 'tv';
-    final path = switch (category) {
-      'Em destaque' => '/trending/' + type + '/week',
-      'A estrear' => kind == KmMediaKind.movie ? '/movie/upcoming' : '/tv/on_the_air',
-      'Mais vistos' => '/' + type + '/popular',
-      'Melhores avaliados' => '/' + type + '/top_rated',
-      _ => '/' + type + '/popular',
+    const providers = <String, String>{
+      'Netflix': '8',
+      'Max': '1899',
+      'Prime Video': '119',
+      'Disney+': '337',
+      'Apple TV+': '350',
+      'SkyShowtime': '1773',
+      'Filmin': '63',
     };
-    final data = await get(path, {'region': 'PT'});
+    final provider = providers[category];
+    String path;
+    Map<String, String> params = {'region': 'PT'};
+    if (category == 'Em destaque') {
+      path = '/trending/' + type + '/week';
+    } else if (category == 'A passar agora') {
+      path = kind == KmMediaKind.movie ? '/movie/now_playing' : '/tv/on_the_air';
+    } else if (category == 'A estrear') {
+      path = kind == KmMediaKind.movie ? '/movie/upcoming' : '/tv/on_the_air';
+    } else if (category == 'Mais vistos' || category == 'Populares') {
+      path = '/' + type + '/popular';
+    } else if (category == 'Melhores avaliados') {
+      path = '/' + type + '/top_rated';
+    } else if (category == 'Streaming' || provider != null) {
+      path = '/discover/' + type;
+      params.addAll({
+        'watch_region': 'PT',
+        'with_watch_monetization_types': 'flatrate',
+        'sort_by': 'popularity.desc',
+        'vote_count.gte': '10',
+      });
+      if (provider != null) params['with_watch_providers'] = provider;
+    } else {
+      path = '/' + type + '/popular';
+    }
+    final data = await get(path, params);
     return (data['results'] as List? ?? const []).whereType<Map>()
       .map((j) => KmMediaItem.fromJson(j, kind))
       .where((m) => m.id > 0 && m.title.isNotEmpty).toList();
@@ -95,9 +138,11 @@ class KmTmdbService {
 }
 
 class KmMediaHubScreen extends StatefulWidget {
-  const KmMediaHubScreen({super.key, required this.kind, this.wideLayout = false});
+  const KmMediaHubScreen({super.key, required this.kind, required this.isFavorite, required this.onToggleFavorite, this.wideLayout = false});
   final KmMediaKind kind;
   final bool wideLayout;
+  final bool Function(KmMediaItem) isFavorite;
+  final ValueChanged<KmMediaItem> onToggleFavorite;
   @override
   State<KmMediaHubScreen> createState() => _KmMediaHubScreenState();
 }
@@ -110,7 +155,7 @@ class _KmMediaHubScreenState extends State<KmMediaHubScreen> {
   bool _loading = true, _searching = false;
   String? _error;
   String _category = 'Em destaque';
-  static const _categories = ['Em destaque', 'Mais vistos', 'A estrear', 'Melhores avaliados'];
+  static const _categories = ['Em destaque', 'Populares', 'A passar agora', 'Streaming', 'Netflix', 'Max', 'Prime Video', 'Disney+', 'Apple TV+', 'SkyShowtime', 'Filmin', 'Melhores avaliados', 'A estrear'];
   String get _label => widget.kind == KmMediaKind.movie ? 'Filmes' : 'Séries';
 
   @override
@@ -121,12 +166,13 @@ class _KmMediaHubScreenState extends State<KmMediaHubScreen> {
   Future<void> _load() async {
     if (!_api.configured) { setState(() { _loading = false; _error = 'O catálogo TMDb precisa da chave de API configurada na compilação. Não é necessária qualquer configuração dentro da KM.'; }); return; }
     setState(() { _loading = true; _error = null; });
+    String? firstError;
     final values = await Future.wait(_categories.map((c) async {
       try { return MapEntry(c, await _api.catalogue(widget.kind, c)); }
-      catch (_) { return MapEntry(c, <KmMediaItem>[]); }
+      catch (error) { firstError ??= error.toString(); return MapEntry(c, <KmMediaItem>[]); }
     }));
     if (!mounted) return;
-    setState(() { for (final v in values) { _sections[v.key] = v.value; } _loading = false; if (_sections.values.every((v) => v.isEmpty)) _error = 'Não foi possível carregar o catálogo. Verifica a ligação e tenta novamente.'; });
+    setState(() { for (final v in values) { _sections[v.key] = v.value; } _loading = false; if (_sections.values.every((v) => v.isEmpty)) _error = 'Não foi possível carregar o catálogo TMDb. ' + (firstError ?? 'Verifica a ligação e a chave configurada no GitHub Actions.'); });
   }
 
   Future<void> _doSearch(String value) async {
@@ -140,7 +186,8 @@ class _KmMediaHubScreenState extends State<KmMediaHubScreen> {
   }
 
   void _details(KmMediaItem item) => Navigator.of(context).push(MaterialPageRoute<void>(
-    builder: (_) => KmMediaDetailsScreen(item: item, api: _api, wideLayout: widget.wideLayout)));
+    builder: (_) => KmMediaDetailsScreen(item: item, api: _api, wideLayout: widget.wideLayout,
+      isFavorite: widget.isFavorite, onToggleFavorite: widget.onToggleFavorite)));
 
   @override
   Widget build(BuildContext context) {
@@ -156,7 +203,7 @@ class _KmMediaHubScreenState extends State<KmMediaHubScreen> {
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(_label, style: TextStyle(color: Colors.white, fontSize: tv ? 30 : 25, fontWeight: FontWeight.w900)),
                 const SizedBox(height: 4),
-                const Text('Descobre o que ver a seguir', style: TextStyle(color: Colors.white54, fontSize: 12)),
+                const Text('Catálogo TMDb · disponibilidade de streaming em Portugal', style: TextStyle(color: Colors.white54, fontSize: 12)),
               ])),
               SizedBox(width: tv ? 340 : 185, child: TextField(
                 controller: _search, style: const TextStyle(color: Colors.white, fontSize: 13),
@@ -184,7 +231,7 @@ class _KmMediaHubScreenState extends State<KmMediaHubScreen> {
           if (_searching) const SliverToBoxAdapter(child: LinearProgressIndicator(color: _accent, backgroundColor: _surface)),
           SliverPadding(padding: EdgeInsets.symmetric(horizontal: tv ? 34 : 18), sliver: SliverGrid(
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: tv ? 7 : 3, childAspectRatio: .62, crossAxisSpacing: 12, mainAxisSpacing: 14),
-            delegate: SliverChildBuilderDelegate((_, i) => _Poster(item: _results[i], tv: tv, onTap: () => _details(_results[i])), childCount: _results.length))),
+            delegate: SliverChildBuilderDelegate((_, i) => KmMediaPoster(item: _results[i], tv: tv, onTap: () => _details(_results[i]), isFavorite: widget.isFavorite(_results[i]), onToggleFavorite: () => widget.onToggleFavorite(_results[i])), childCount: _results.length))),
         ] else ...[
           SliverToBoxAdapter(child: _Hero(item: (_sections[_category] ?? const []).isEmpty ? null : _sections[_category]!.first, tv: tv, onTap: () { final l = _sections[_category] ?? []; if (l.isNotEmpty) _details(l.first); })),
           for (final c in _categories) if ((_sections[c] ?? const []).isNotEmpty) ...[
@@ -192,7 +239,7 @@ class _KmMediaHubScreenState extends State<KmMediaHubScreen> {
             SliverToBoxAdapter(child: SizedBox(height: tv ? 250 : 205, child: ListView.separated(
               padding: EdgeInsets.symmetric(horizontal: tv ? 34 : 18, vertical: 8), scrollDirection: Axis.horizontal,
               itemCount: _sections[c]!.length, separatorBuilder: (_, __) => const SizedBox(width: 12),
-              itemBuilder: (_, i) => _Poster(item: _sections[c]![i], tv: tv, onTap: () => _details(_sections[c]![i]))))),
+              itemBuilder: (_, i) => KmMediaPoster(item: _sections[c]![i], tv: tv, onTap: () => _details(_sections[c]![i]), isFavorite: widget.isFavorite(_sections[c]![i]), onToggleFavorite: () => widget.onToggleFavorite(_sections[c]![i]))))),
           ],
         ],
         const SliverToBoxAdapter(child: Padding(
@@ -206,10 +253,12 @@ class _KmMediaHubScreenState extends State<KmMediaHubScreen> {
 }
 
 class KmMediaDetailsScreen extends StatefulWidget {
-  const KmMediaDetailsScreen({super.key, required this.item, required this.api, this.wideLayout = false});
+  const KmMediaDetailsScreen({super.key, required this.item, required this.api, required this.isFavorite, required this.onToggleFavorite, this.wideLayout = false});
   final KmMediaItem item;
   final KmTmdbService api;
   final bool wideLayout;
+  final bool Function(KmMediaItem) isFavorite;
+  final ValueChanged<KmMediaItem> onToggleFavorite;
   @override
   State<KmMediaDetailsScreen> createState() => _KmMediaDetailsScreenState();
 }
@@ -264,6 +313,8 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
           const SizedBox(height: 12),
           Wrap(spacing: 9, children: [
             _Action(label: 'Trailer', icon: Icons.play_circle_outline, onTap: _trailer, disabled: _videos.isEmpty, autofocus: true),
+            _Action(label: isFavorite(widget.item) ? 'Guardado' : 'Guardar', icon: isFavorite(widget.item) ? Icons.favorite : Icons.favorite_border,
+              onTap: () { widget.onToggleFavorite(widget.item); setState(() {}); }),
             _Action(label: 'Voltar', icon: Icons.arrow_back, onTap: () => Navigator.pop(context)),
           ]),
         ])),
@@ -296,9 +347,9 @@ class _Pill extends StatelessWidget {
   }));
 }
 
-class _Poster extends StatelessWidget {
-  const _Poster({required this.item, required this.tv, required this.onTap});
-  final KmMediaItem item; final bool tv; final VoidCallback onTap;
+class KmMediaPoster extends StatelessWidget {
+  const KmMediaPoster({required this.item, required this.tv, required this.onTap, required this.isFavorite, required this.onToggleFavorite});
+  final KmMediaItem item; final bool tv; final VoidCallback onTap; final bool isFavorite; final VoidCallback onToggleFavorite;
   @override Widget build(BuildContext context) => SizedBox(width: tv ? 145 : 112, child: Focus(canRequestFocus: true, onKeyEvent: (_, event) {
     if (event is KeyDownEvent && (event.logicalKey == LogicalKeyboardKey.select || event.logicalKey == LogicalKeyboardKey.enter || event.logicalKey == LogicalKeyboardKey.numpadEnter || event.logicalKey == LogicalKeyboardKey.gameButtonA || event.logicalKey == LogicalKeyboardKey.space)) {
       onTap();
@@ -314,6 +365,17 @@ class _Poster extends StatelessWidget {
         Align(alignment: Alignment.bottomCenter, child: Container(height: 70, decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Colors.black87])))),
         Positioned(left: 7, right: 7, bottom: 8, child: Text(item.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800))),
         if (item.rating > 0) Positioned(left: 7, top: 7, child: Container(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4), decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(7)), child: Text('★ ' + item.rating.toStringAsFixed(1), style: const TextStyle(color: Colors.white, fontSize: 9)))),
+        Positioned(right: 3, top: 2, child: Material(
+          color: Colors.black.withOpacity(.62), shape: const CircleBorder(),
+          child: IconButton(
+            tooltip: isFavorite ? 'Remover dos favoritos' : 'Guardar',
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+            onPressed: onToggleFavorite,
+            icon: Icon(isFavorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+              color: isFavorite ? _accent : Colors.white, size: 17),
+          ),
+        )),
       ]))));
   })));
   Widget _fallback() => Container(color: _surface, child: const Icon(Icons.movie_outlined, color: Colors.white24, size: 38));
