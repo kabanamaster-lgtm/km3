@@ -358,10 +358,10 @@ class KmMediaPoster extends StatelessWidget {
     return KeyEventResult.ignored;
   }, child: Builder(builder: (context) {
     final focused = Focus.of(context).hasFocus;
+    final imageUrl = landscape && item.backdrop.isNotEmpty ? item.backdrop : item.poster;
     return GestureDetector(onTap: onTap, child: AnimatedContainer(duration: const Duration(milliseconds: 130), transform: Matrix4.identity()..scale(focused ? 1.045 : 1.0), transformAlignment: Alignment.center,
       decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: focused ? _accent : Colors.white10, width: focused ? 2 : 1)),
       child: ClipRRect(borderRadius: BorderRadius.circular(11), child: Stack(fit: StackFit.expand, children: [
-        final imageUrl = landscape && item.backdrop.isNotEmpty ? item.backdrop : item.poster;
         if (imageUrl.isNotEmpty) CachedNetworkImage(imageUrl: imageUrl, fit: BoxFit.cover, errorWidget: (_, __, ___) => _fallback()) else _fallback(),
         Align(alignment: Alignment.bottomCenter, child: Container(height: landscape ? 58 : 70, decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Colors.black87])))),
         Positioned(left: 7, right: 7, bottom: 8, child: Text(item.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800))),
