@@ -271,28 +271,47 @@ class _KmMediaHubScreenState extends State<KmMediaHubScreen> {
                 const Text('Experimenta outro título ou nome original.', textAlign: TextAlign.center, style: TextStyle(color: Colors.white38, fontSize: 13)),
               ]),
             )),
-          SliverPadding(
-            padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-            sliver: SliverGrid(
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: columns,
-                childAspectRatio: .62,
-                crossAxisSpacing: tv ? 18 : 12,
-                mainAxisSpacing: tv ? 22 : 14,
-              ),
-              delegate: SliverChildBuilderDelegate(
-                (_, i) => KmMediaPoster(
+          if (tv)
+            SliverToBoxAdapter(child: SizedBox(
+              height: 174,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+                itemCount: _results.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 14),
+                itemBuilder: (_, i) => KmMediaPoster(
                   item: _results[i],
-                  tv: tv,
-                  expand: true,
+                  tv: true,
+                  landscape: true,
                   onTap: () => _details(_results[i]),
                   isFavorite: widget.isFavorite(_results[i]),
                   onToggleFavorite: () => widget.onToggleFavorite(_results[i]),
                 ),
-                childCount: _results.length,
+              ),
+            ))
+          else
+            SliverPadding(
+              padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+              sliver: SliverGrid(
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: columns,
+                  childAspectRatio: .62,
+                  crossAxisSpacing: 12,
+                  mainAxisSpacing: 14,
+                ),
+                delegate: SliverChildBuilderDelegate(
+                  (_, i) => KmMediaPoster(
+                    item: _results[i],
+                    tv: false,
+                    expand: true,
+                    onTap: () => _details(_results[i]),
+                    isFavorite: widget.isFavorite(_results[i]),
+                    onToggleFavorite: () => widget.onToggleFavorite(_results[i]),
+                  ),
+                  childCount: _results.length,
+                ),
               ),
             ),
-          ),
         ] else ...[
           SliverToBoxAdapter(child: _Hero(
             item: (_sections['Em destaque'] ?? const []).isEmpty
@@ -313,28 +332,47 @@ class _KmMediaHubScreenState extends State<KmMediaHubScreen> {
                   fontWeight: FontWeight.w900,
                 )),
               )),
-              SliverPadding(
-                padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-                sliver: SliverGrid(
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: columns,
-                    childAspectRatio: .62,
-                    crossAxisSpacing: tv ? 18 : 12,
-                    mainAxisSpacing: tv ? 22 : 14,
-                  ),
-                  delegate: SliverChildBuilderDelegate(
-                    (_, i) => KmMediaPoster(
+              if (tv)
+                SliverToBoxAdapter(child: SizedBox(
+                  height: 174,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+                    itemCount: _sections[category]!.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 14),
+                    itemBuilder: (_, i) => KmMediaPoster(
                       item: _sections[category]![i],
-                      tv: tv,
-                      expand: true,
+                      tv: true,
+                      landscape: true,
                       onTap: () => _details(_sections[category]![i]),
                       isFavorite: widget.isFavorite(_sections[category]![i]),
                       onToggleFavorite: () => widget.onToggleFavorite(_sections[category]![i]),
                     ),
-                    childCount: _sections[category]!.length,
+                  ),
+                ))
+              else
+                SliverPadding(
+                  padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+                  sliver: SliverGrid(
+                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 3,
+                      childAspectRatio: .62,
+                      crossAxisSpacing: 12,
+                      mainAxisSpacing: 14,
+                    ),
+                    delegate: SliverChildBuilderDelegate(
+                      (_, i) => KmMediaPoster(
+                        item: _sections[category]![i],
+                        tv: false,
+                        expand: true,
+                        onTap: () => _details(_sections[category]![i]),
+                        isFavorite: widget.isFavorite(_sections[category]![i]),
+                        onToggleFavorite: () => widget.onToggleFavorite(_sections[category]![i]),
+                      ),
+                      childCount: _sections[category]!.length,
+                    ),
                   ),
                 ),
-              ),
             ],
         ],
         const SliverToBoxAdapter(child: Padding(
