@@ -174,7 +174,7 @@ class KmStremioAddon {
       if (effectiveHeight == null || effectiveHeight > 1080) continue;
 
       final seedText = '$combined ${stream['seeders'] ?? ''} ${stream['peers'] ?? ''}';
-      final seedMatch = RegExp(r'(?:seeders?|seeds?|s)\\s*[:=]?\\s*(\\d+)', caseSensitive: false).firstMatch(seedText);
+      final seedMatch = RegExp(r'(?:seeders?|seeds?|s)\s*[:=]?\s*(\d+)', caseSensitive: false).firstMatch(seedText);
       final seeders = (stream['seeders'] is num)
           ? (stream['seeders'] as num).toInt()
           : int.tryParse(seedMatch?.group(1) ?? '');
