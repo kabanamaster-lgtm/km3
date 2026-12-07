@@ -1873,7 +1873,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
                 leading: Icon(item['selected'] == true ? Icons.radio_button_checked : Icons.radio_button_off,
                     color: item['selected'] == true ? _accent : Colors.white54),
                 title: Text('${item['language']} · ${item['label']}', style: const TextStyle(color: Colors.white)),
-                subtitle: Text((item['channels'] as num? ?? 0) > 0 ? '${item['channels']} canais' : 'Faixa de áudio',
+                subtitle: Text(((item['channels'] as num?) ?? 0) > 0 ? '${item['channels']} canais' : 'Faixa de áudio',
                     style: const TextStyle(color: Colors.white54)),
                 onTap: () => Navigator.pop(context, Map<String, dynamic>.from(item as Map)),
               ),
