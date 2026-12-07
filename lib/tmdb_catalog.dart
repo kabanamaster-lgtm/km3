@@ -826,6 +826,16 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
       ),
       body: Stack(children: [
       CustomScrollView(slivers: [
+      if (tv)
+        SliverPersistentHeader(
+          pinned: true,
+          delegate: _KmDetailNavigationDelegate(
+            tv: true,
+            currentTab: widget.item.kind == KmMediaKind.movie ? 5 : 6,
+            onNavigate: widget.onNavigate,
+            onSettings: widget.onSettings,
+          ),
+        ),
       if (_loading)
         const SliverFillRemaining(child: Center(child: CircularProgressIndicator(color: _accent)))
       else ...[
