@@ -210,40 +210,54 @@ class _KmMediaHubScreenState extends State<KmMediaHubScreen> {
       policy: ReadingOrderTraversalPolicy(),
       child: CustomScrollView(slivers: [
         SliverToBoxAdapter(child: Padding(
-          padding: EdgeInsets.fromLTRB(tv ? 34 : 18, 18, tv ? 34 : 18, 10),
+          padding: EdgeInsets.fromLTRB(tv ? 42 : 20, tv ? 26 : 20, tv ? 42 : 20, 12),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(_label, style: TextStyle(color: Colors.white, fontSize: tv ? 30 : 25, fontWeight: FontWeight.w900)),
-                const SizedBox(height: 4),
-                const Text('Catálogo TMDb · disponibilidade de streaming em Portugal', style: TextStyle(color: Colors.white54, fontSize: 12)),
-              ])),
-              SizedBox(width: tv ? 340 : 185, child: TextField(
-                controller: _search, style: const TextStyle(color: Colors.white, fontSize: 13),
-                textInputAction: TextInputAction.search, onSubmitted: _doSearch,
-                onChanged: (v) { if (v.isEmpty) _doSearch(''); },
-                decoration: InputDecoration(hintText: 'Pesquisar ' + _label, hintStyle: const TextStyle(color: Colors.white38, fontSize: 12),
-                  prefixIcon: const Icon(Icons.search_rounded, color: Colors.white54, size: 19), filled: true, fillColor: _surface,
-                  contentPadding: const EdgeInsets.symmetric(vertical: 12), border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none)),
-              )),
-            ]),
-            const SizedBox(height: 16),
-            if (tv)
-              Wrap(spacing: 8, runSpacing: 8, children: _categories.map((c) => _Pill(label: c, active: _category == c, onTap: () => setState(() => _category = c))).toList())
-            else
-              PopupMenuButton<String>(
-                onSelected: (value) => setState(() => _category = value),
-                color: const Color(0xFF171717),
-                itemBuilder: (_) => _categories.map((c) => PopupMenuItem<String>(value: c, child: Text(c, style: const TextStyle(color: Colors.white)))).toList(),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  decoration: BoxDecoration(color: _surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.white12)),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [const Icon(Icons.filter_list_rounded, color: Colors.white70, size: 18), const SizedBox(width: 8), Text(_category, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 12)), const SizedBox(width: 8), const Icon(Icons.expand_more_rounded, color: Colors.white54, size: 18)]),
+            Text(_label, style: TextStyle(color: Colors.white, fontSize: tv ? 36 : 29, fontWeight: FontWeight.w900, letterSpacing: -0.7)),
+            const SizedBox(height: 5),
+            Text('Descobre o que ver a seguir', style: TextStyle(color: Colors.white.withOpacity(0.58), fontSize: tv ? 15 : 13)),
+            const SizedBox(height: 20),
+            TextField(
+              controller: _search,
+              style: TextStyle(color: Colors.white, fontSize: tv ? 18 : 16, fontWeight: FontWeight.w500),
+              textInputAction: TextInputAction.search,
+              onSubmitted: _doSearch,
+              onChanged: (value) => _scheduleSearch(value),
+              decoration: InputDecoration(
+                hintText: 'Pesquisar em ' + _label,
+                hintStyle: TextStyle(color: Colors.white38, fontSize: tv ? 17 : 15),
+                prefixIcon: Icon(Icons.search_rounded, color: Colors.white70, size: tv ? 27 : 24),
+                suffixIcon: _search.text.isEmpty ? null : IconButton(
+                  tooltip: 'Limpar pesquisa', icon: const Icon(Icons.close_rounded, color: Colors.white70, size: 23),
+                  onPressed: () { _search.clear(); _searchTimer?.cancel(); _searchRequestId++; setState(() { _results = []; _searching = false; }); FocusScope.of(context).unfocus(); },
                 ),
+                filled: true, fillColor: const Color(0xFF171717),
+                contentPadding: EdgeInsets.symmetric(horizontal: 20, vertical: tv ? 21 : 18),
+                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: BorderSide(color: Colors.white.withOpacity(0.10))),
+                focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: const BorderSide(color: Colors.white70, width: 1.5)),
               ),
+            ),
+            const SizedBox(height: 18),
+            if (tv)
+              Wrap(spacing: 10, runSpacing: 10, children: _categories.map((c) => _Pill(label: c, active: _category == c, onTap: () => setState(() => _category = c))).toList())
+            else
+              SizedBox(height: 46, child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: _categories.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 9),
+                itemBuilder: (_, i) {
+                  final c = _categories[i]; final active = _category == c;
+                  return ChoiceChip(
+                    label: Text(c, style: TextStyle(color: active ? Colors.black : Colors.white70, fontWeight: FontWeight.w700, fontSize: 13)),
+                    selected: active, onSelected: (_) => setState(() => _category = c),
+                    selectedColor: Colors.white, backgroundColor: const Color(0xFF171717),
+                    side: BorderSide(color: active ? Colors.white : Colors.white12),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                  );
+                },
+              )),
           ]),
-        )),
-        if (_loading) const SliverFillRemaining(child: Center(child: CircularProgressIndicator(color: _accent)))
+        )),        if (_loading) const SliverFillRemaining(child: Center(child: CircularProgressIndicator(color: _accent)))
         else if (_error != null) SliverFillRemaining(child: Center(child: Padding(
           padding: const EdgeInsets.all(28), child: Column(mainAxisSize: MainAxisSize.min, children: [
             const Icon(Icons.movie_filter_outlined, color: Colors.white38, size: 42),
@@ -255,7 +269,7 @@ class _KmMediaHubScreenState extends State<KmMediaHubScreen> {
           SliverToBoxAdapter(child: Padding(padding: EdgeInsets.fromLTRB(tv ? 34 : 18, 18, 18, 10), child: const Text('Resultados', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w800)))),
           if (_searching) const SliverToBoxAdapter(child: LinearProgressIndicator(color: _accent, backgroundColor: _surface)),
           SliverPadding(padding: EdgeInsets.symmetric(horizontal: tv ? 34 : 18), sliver: SliverGrid(
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: tv ? 7 : 3, childAspectRatio: .62, crossAxisSpacing: 12, mainAxisSpacing: 14),
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: tv ? 6 : (MediaQuery.sizeOf(context).width >= 600 ? 4 : 2), childAspectRatio: .62, crossAxisSpacing: tv ? 18 : 14, mainAxisSpacing: tv ? 22 : 18),
             delegate: SliverChildBuilderDelegate((_, i) => KmMediaPoster(item: _results[i], tv: tv, onTap: () => _details(_results[i]), isFavorite: widget.isFavorite(_results[i]), onToggleFavorite: () => widget.onToggleFavorite(_results[i])), childCount: _results.length))),
         ] else ...[
           SliverToBoxAdapter(child: _Hero(item: (_sections[_category] ?? const []).isEmpty ? null : _sections[_category]!.first, tv: tv, onTap: () { final l = _sections[_category] ?? []; if (l.isNotEmpty) _details(l.first); })),
