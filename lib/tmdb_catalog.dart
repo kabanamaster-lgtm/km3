@@ -236,10 +236,10 @@ class _KmMediaHubScreenState extends State<KmMediaHubScreen> {
           SliverToBoxAdapter(child: _Hero(item: (_sections[_category] ?? const []).isEmpty ? null : _sections[_category]!.first, tv: tv, onTap: () { final l = _sections[_category] ?? []; if (l.isNotEmpty) _details(l.first); })),
           for (final c in _categories) if ((_sections[c] ?? const []).isNotEmpty) ...[
             SliverToBoxAdapter(child: Padding(padding: EdgeInsets.fromLTRB(tv ? 34 : 18, 20, 18, 8), child: Text(c, style: TextStyle(color: Colors.white, fontSize: tv ? 21 : 18, fontWeight: FontWeight.w900)))),
-            SliverToBoxAdapter(child: SizedBox(height: tv ? 250 : 205, child: ListView.separated(
-              padding: EdgeInsets.symmetric(horizontal: tv ? 34 : 18, vertical: 8), scrollDirection: Axis.horizontal,
+            SliverToBoxAdapter(child: SizedBox(height: tv ? 172 : 132, child: ListView.separated(
+              padding: EdgeInsets.symmetric(horizontal: tv ? 34 : 18, vertical: 5), scrollDirection: Axis.horizontal,
               itemCount: _sections[c]!.length, separatorBuilder: (_, __) => const SizedBox(width: 12),
-              itemBuilder: (_, i) => KmMediaPoster(item: _sections[c]![i], tv: tv, onTap: () => _details(_sections[c]![i]), isFavorite: widget.isFavorite(_sections[c]![i]), onToggleFavorite: () => widget.onToggleFavorite(_sections[c]![i]))))),
+              itemBuilder: (_, i) => KmMediaPoster(item: _sections[c]![i], tv: tv, landscape: true, onTap: () => _details(_sections[c]![i]), isFavorite: widget.isFavorite(_sections[c]![i]), onToggleFavorite: () => widget.onToggleFavorite(_sections[c]![i]))))),
           ],
         ],
         const SliverToBoxAdapter(child: Padding(
@@ -348,9 +348,9 @@ class _Pill extends StatelessWidget {
 }
 
 class KmMediaPoster extends StatelessWidget {
-  const KmMediaPoster({required this.item, required this.tv, required this.onTap, required this.isFavorite, required this.onToggleFavorite});
-  final KmMediaItem item; final bool tv; final VoidCallback onTap; final bool isFavorite; final VoidCallback onToggleFavorite;
-  @override Widget build(BuildContext context) => SizedBox(width: tv ? 145 : 112, child: Focus(canRequestFocus: true, onKeyEvent: (_, event) {
+  const KmMediaPoster({required this.item, required this.tv, required this.onTap, required this.isFavorite, required this.onToggleFavorite, this.landscape = false});
+  final KmMediaItem item; final bool tv; final VoidCallback onTap; final bool isFavorite; final VoidCallback onToggleFavorite; final bool landscape;
+  @override Widget build(BuildContext context) => SizedBox(width: landscape ? (tv ? 250 : 190) : (tv ? 145 : 112), height: landscape ? (tv ? 150 : 112) : null, child: Focus(canRequestFocus: true, onKeyEvent: (_, event) {
     if (event is KeyDownEvent && (event.logicalKey == LogicalKeyboardKey.select || event.logicalKey == LogicalKeyboardKey.enter || event.logicalKey == LogicalKeyboardKey.numpadEnter || event.logicalKey == LogicalKeyboardKey.gameButtonA || event.logicalKey == LogicalKeyboardKey.space)) {
       onTap();
       return KeyEventResult.handled;
@@ -361,8 +361,9 @@ class KmMediaPoster extends StatelessWidget {
     return GestureDetector(onTap: onTap, child: AnimatedContainer(duration: const Duration(milliseconds: 130), transform: Matrix4.identity()..scale(focused ? 1.045 : 1.0), transformAlignment: Alignment.center,
       decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: focused ? _accent : Colors.white10, width: focused ? 2 : 1)),
       child: ClipRRect(borderRadius: BorderRadius.circular(11), child: Stack(fit: StackFit.expand, children: [
-        if (item.poster.isNotEmpty) CachedNetworkImage(imageUrl: item.poster, fit: BoxFit.cover, errorWidget: (_, __, ___) => _fallback()) else _fallback(),
-        Align(alignment: Alignment.bottomCenter, child: Container(height: 70, decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Colors.black87])))),
+        final imageUrl = landscape && item.backdrop.isNotEmpty ? item.backdrop : item.poster;
+        if (imageUrl.isNotEmpty) CachedNetworkImage(imageUrl: imageUrl, fit: BoxFit.cover, errorWidget: (_, __, ___) => _fallback()) else _fallback(),
+        Align(alignment: Alignment.bottomCenter, child: Container(height: landscape ? 58 : 70, decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Colors.black87])))),
         Positioned(left: 7, right: 7, bottom: 8, child: Text(item.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800))),
         if (item.rating > 0) Positioned(left: 7, top: 7, child: Container(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4), decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(7)), child: Text('★ ' + item.rating.toStringAsFixed(1), style: const TextStyle(color: Colors.white, fontSize: 9)))),
         Positioned(right: 3, top: 2, child: Material(
