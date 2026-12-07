@@ -15,6 +15,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:xml/xml.dart';
+import 'tmdb_catalog.dart';
 
 const Color kBluePrimary = Color(0xFFE50935);
 const Color kBlueSoft = Color(0xFFFF526B);
@@ -2255,7 +2256,7 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   void _selectTab(int idx) {
-    if (idx < 0 || idx > 4) return;
+    if (idx < 0 || idx > 6) return;
     final previousTab = _tab;
     setState(() {
       _tab = idx;
@@ -6747,6 +6748,8 @@ class _HomeScreenState extends State<HomeScreen>
                     _mobileNavItem(Icons.favorite_rounded, 'Favoritos', 2),
                     _mobileNavItem(Icons.live_tv_rounded, 'TV', 3),
                     _mobileNavItem(Icons.radio_rounded, 'Rádios', 4),
+                    _mobileNavItem(Icons.movie_rounded, 'Filmes', 5),
+                    _mobileNavItem(Icons.tv_rounded, 'Séries', 6),
                   ],
                 ),
               ),
@@ -6791,20 +6794,22 @@ class _HomeScreenState extends State<HomeScreen>
                                     child: Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        for (final e in [
-                                          'Início',
-                                          'Favoritos',
-                                          'TV',
-                                          'Rádios',
-                                        ].asMap().entries)
+                                        for (final e in const [
+                                          MapEntry('Início', 0),
+                                          MapEntry('Favoritos', 2),
+                                          MapEntry('TV', 3),
+                                          MapEntry('Rádios', 4),
+                                          MapEntry('Filmes', 5),
+                                          MapEntry('Séries', 6),
+                                        ])
                                           Padding(
                                             padding: const EdgeInsets.symmetric(
                                                 horizontal: 3),
                                             child: _CardBtn(
                                               radius: 22,
-                                              active: _tab == (e.key == 0 ? 0 : e.key == 1 ? 2 : e.key == 2 ? 3 : 4),
+                                              active: _tab == e.value,
                                               autofocus: e.key == 0 && _tab == 0,
-                                              onTap: () => _selectTab(e.key == 0 ? 0 : e.key == 1 ? 2 : e.key == 2 ? 3 : 4),
+                                              onTap: () => _selectTab(e.value),
                                               child: Container(
                                                 padding:
                                                     const EdgeInsets.symmetric(
@@ -6815,14 +6820,14 @@ class _HomeScreenState extends State<HomeScreen>
                                                   borderRadius:
                                                       BorderRadius.circular(22),
                                                 ),
-                                                child: Text(e.value,
+                                                child: Text(e.key,
                                                     style: TextStyle(
-                                                        color: _tab == (e.key == 0 ? 0 : e.key == 1 ? 2 : e.key == 2 ? 3 : 4)
+                                                        color: _tab == e.value
                                                             ? Colors.white
                                                             : Colors.white.withOpacity(0.72),
                                                         fontSize: 12,
                                                         fontWeight:
-                                                            _tab == (e.key == 0 ? 0 : e.key == 1 ? 2 : e.key == 2 ? 3 : 4)
+                                                            _tab == e.value
                                                                 ? FontWeight
                                                                     .w700
                                                                 : FontWeight
@@ -6909,7 +6914,7 @@ class _HomeScreenState extends State<HomeScreen>
                             child: CircularProgressIndicator(
                                 color: kBluePrimary))
                         : IndexedStack(
-                            index: _tab == 3 ? 1 : _tab == 4 ? 2 : 0,
+                            index: _tab == 3 ? 1 : _tab == 4 ? 2 : _tab == 5 ? 3 : _tab == 6 ? 4 : 0,
                             children: [
                               Center(
                             child: ConstrainedBox(
@@ -7121,6 +7126,16 @@ class _HomeScreenState extends State<HomeScreen>
                                   });
                                 },
                                 isTvDevice: tv,
+                                wideLayout: wideLayout,
+                              ),
+                              KmMediaHubScreen(
+                                key: const PageStorageKey('km-films-hub'),
+                                kind: KmMediaKind.movie,
+                                wideLayout: wideLayout,
+                              ),
+                              KmMediaHubScreen(
+                                key: const PageStorageKey('km-series-hub'),
+                                kind: KmMediaKind.series,
                                 wideLayout: wideLayout,
                               ),
                             ]),
