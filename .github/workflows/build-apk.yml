@@ -15,7 +15,7 @@ on:
 
 concurrency:
   group: km3-android-apk-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 permissions:
   contents: read
