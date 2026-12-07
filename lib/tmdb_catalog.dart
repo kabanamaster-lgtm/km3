@@ -348,28 +348,22 @@ class _KmMediaHubScreenState extends State<KmMediaHubScreen> {
                   ),
                 ))
               else
-                SliverPadding(
-                  padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-                  sliver: SliverGrid(
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 3,
-                      childAspectRatio: .62,
-                      crossAxisSpacing: 12,
-                      mainAxisSpacing: 14,
-                    ),
-                    delegate: SliverChildBuilderDelegate(
-                      (_, i) => KmMediaPoster(
-                        item: _sections[category]![i],
-                        tv: false,
-                        expand: true,
-                        onTap: () => _details(_sections[category]![i]),
-                        isFavorite: widget.isFavorite(_sections[category]![i]),
-                        onToggleFavorite: () => widget.onToggleFavorite(_sections[category]![i]),
-                      ),
-                      childCount: _sections[category]!.length,
+                SliverToBoxAdapter(child: SizedBox(
+                  height: 210,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+                    itemCount: _sections[category]!.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 12),
+                    itemBuilder: (_, i) => KmMediaPoster(
+                      item: _sections[category]![i],
+                      tv: false,
+                      onTap: () => _details(_sections[category]![i]),
+                      isFavorite: widget.isFavorite(_sections[category]![i]),
+                      onToggleFavorite: () => widget.onToggleFavorite(_sections[category]![i]),
                     ),
                   ),
-                ),
+                )),
             ],
         ],
         const SliverToBoxAdapter(child: Padding(
@@ -1127,7 +1121,7 @@ class _HeroState extends State<_Hero> {
   void _startAutoAdvance() {
     _advance?.cancel();
     if (widget.items.length < 2) return;
-    _advance = Timer.periodic(const Duration(seconds: 9), (_) {
+    _advance = Timer.periodic(Duration(seconds: widget.tv ? 7 : 9), (_) {
       if (mounted) setState(() => _index = (_index + 1) % widget.items.length);
     });
   }
