@@ -11,6 +11,7 @@ on:
       - km-responsive-tv-rebuild-20261206
       - km-mobile-final-tv-home-20261206
       - km-next-development
+      - km-next-development-20261206
 
 concurrency:
   group: km3-android-apk-${{ github.ref }}
