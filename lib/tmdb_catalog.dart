@@ -1,0 +1,354 @@
+import 'dart:convert';
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:url_launcher/url_launcher.dart';
+
+const _accent = Color(0xFFE50935);
+const _surface = Color(0xFF111111);
+
+enum KmMediaKind { movie, series }
+
+class KmMediaItem {
+  const KmMediaItem({required this.id, required this.kind, required this.title, required this.overview, this.posterPath, this.backdropPath, this.date = '', this.rating = 0});
+  final int id;
+  final KmMediaKind kind;
+  final String title, overview, date;
+  final String? posterPath, backdropPath;
+  final double rating;
+  String get year => date.length >= 4 ? date.substring(0, 4) : '';
+  String get poster => posterPath == null ? '' : 'https://image.tmdb.org/t/p/w500' + posterPath!;
+  String get backdrop => backdropPath == null ? '' : 'https://image.tmdb.org/t/p/w1280' + backdropPath!;
+  factory KmMediaItem.fromJson(Map j, KmMediaKind kind) => KmMediaItem(
+    id: (j['id'] as num?)?.toInt() ?? 0, kind: kind,
+    title: (j[kind == KmMediaKind.movie ? 'title' : 'name'] ?? '').toString(),
+    overview: (j['overview'] ?? '').toString(),
+    posterPath: j['poster_path']?.toString(), backdropPath: j['backdrop_path']?.toString(),
+    date: (j[kind == KmMediaKind.movie ? 'release_date' : 'first_air_date'] ?? '').toString(),
+    rating: (j['vote_average'] as num?)?.toDouble() ?? 0,
+  );
+}
+
+class KmTmdbService {
+  KmTmdbService({http.Client? client}) : _client = client ?? http.Client();
+  static const _apiKey = String.fromEnvironment('TMDB_API_KEY');
+  static const _readToken = String.fromEnvironment('TMDB_READ_ACCESS_TOKEN');
+  static const _base = 'https://api.themoviedb.org/3';
+  final http.Client _client;
+  bool get configured => _apiKey.isNotEmpty || _readToken.isNotEmpty;
+
+  Future<Map<String, dynamic>> get(String path, [Map<String, String> extra = const {}]) async {
+    if (!configured) throw Exception('Falta configurar a chave TMDb na compilação.');
+    final params = <String, String>{'language': 'pt-PT', ...extra};
+    if (_apiKey.isNotEmpty) params['api_key'] = _apiKey;
+    final headers = <String, String>{'Accept': 'application/json'};
+    if (_readToken.isNotEmpty) headers['Authorization'] = 'Bearer ' + _readToken;
+    final response = await _client.get(Uri.parse(_base + path).replace(queryParameters: params), headers: headers).timeout(const Duration(seconds: 18));
+    if (response.statusCode != 200) throw Exception('TMDb HTTP ' + response.statusCode.toString());
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map) throw Exception('Resposta inválida do TMDb.');
+    return Map<String, dynamic>.from(decoded);
+  }
+
+  Future<List<KmMediaItem>> catalogue(KmMediaKind kind, String category) async {
+    final type = kind == KmMediaKind.movie ? 'movie' : 'tv';
+    final path = switch (category) {
+      'Em destaque' => '/trending/' + type + '/week',
+      'A estrear' => kind == KmMediaKind.movie ? '/movie/upcoming' : '/tv/on_the_air',
+      'Mais vistos' => '/' + type + '/popular',
+      'Melhores avaliados' => '/' + type + '/top_rated',
+      _ => '/' + type + '/popular',
+    };
+    final data = await get(path, {'region': 'PT'});
+    return (data['results'] as List? ?? const []).whereType<Map>()
+      .map((j) => KmMediaItem.fromJson(j, kind))
+      .where((m) => m.id > 0 && m.title.isNotEmpty).toList();
+  }
+
+  Future<List<KmMediaItem>> search(KmMediaKind kind, String query) async {
+    final type = kind == KmMediaKind.movie ? 'movie' : 'tv';
+    final data = await get('/search/' + type, {'query': query, 'region': 'PT', 'include_adult': 'false'});
+    return (data['results'] as List? ?? const []).whereType<Map>()
+      .map((j) => KmMediaItem.fromJson(j, kind))
+      .where((m) => m.id > 0 && m.title.isNotEmpty).toList();
+  }
+
+  Future<Map<String, dynamic>> details(KmMediaItem item) async {
+    final type = item.kind == KmMediaKind.movie ? 'movie' : 'tv';
+    var data = await get('/' + type + '/' + item.id.toString(), {'append_to_response': 'videos,credits'});
+    if ((data['overview'] ?? '').toString().trim().isEmpty) {
+      try {
+        final ptbr = await get('/' + type + '/' + item.id.toString(), {'language': 'pt-BR', 'append_to_response': 'videos,credits'});
+        if ((ptbr['overview'] ?? '').toString().trim().isNotEmpty) data = {...data, ...ptbr};
+      } catch (_) {}
+    }
+    return data;
+  }
+
+  Future<List<Map<String, dynamic>>> episodes(int id, int season) async {
+    final data = await get('/tv/' + id.toString() + '/season/' + season.toString());
+    return (data['episodes'] as List? ?? const []).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+  }
+
+  void dispose() => _client.close();
+}
+
+class KmMediaHubScreen extends StatefulWidget {
+  const KmMediaHubScreen({super.key, required this.kind, this.wideLayout = false});
+  final KmMediaKind kind;
+  final bool wideLayout;
+  @override
+  State<KmMediaHubScreen> createState() => _KmMediaHubScreenState();
+}
+
+class _KmMediaHubScreenState extends State<KmMediaHubScreen> {
+  late final KmTmdbService _api;
+  final _search = TextEditingController();
+  final _sections = <String, List<KmMediaItem>>{};
+  List<KmMediaItem> _results = [];
+  bool _loading = true, _searching = false;
+  String? _error;
+  String _category = 'Em destaque';
+  static const _categories = ['Em destaque', 'Mais vistos', 'A estrear', 'Melhores avaliados'];
+  String get _label => widget.kind == KmMediaKind.movie ? 'Filmes' : 'Séries';
+
+  @override
+  void initState() { super.initState(); _api = KmTmdbService(); _load(); }
+  @override
+  void dispose() { _search.dispose(); _api.dispose(); super.dispose(); }
+
+  Future<void> _load() async {
+    if (!_api.configured) { setState(() { _loading = false; _error = 'O catálogo TMDb precisa da chave de API configurada na compilação. Não é necessária qualquer configuração dentro da KM.'; }); return; }
+    setState(() { _loading = true; _error = null; });
+    final values = await Future.wait(_categories.map((c) async {
+      try { return MapEntry(c, await _api.catalogue(widget.kind, c)); }
+      catch (_) { return MapEntry(c, <KmMediaItem>[]); }
+    }));
+    if (!mounted) return;
+    setState(() { for (final v in values) { _sections[v.key] = v.value; } _loading = false; if (_sections.values.every((v) => v.isEmpty)) _error = 'Não foi possível carregar o catálogo. Verifica a ligação e tenta novamente.'; });
+  }
+
+  Future<void> _doSearch(String value) async {
+    final q = value.trim();
+    if (q.isEmpty) { setState(() { _results = []; _searching = false; }); return; }
+    setState(() => _searching = true);
+    try {
+      final result = await _api.search(widget.kind, q);
+      if (mounted && _search.text.trim() == q) setState(() { _results = result; _searching = false; });
+    } catch (_) { if (mounted) setState(() => _searching = false); }
+  }
+
+  void _details(KmMediaItem item) => Navigator.of(context).push(MaterialPageRoute<void>(
+    builder: (_) => KmMediaDetailsScreen(item: item, api: _api, wideLayout: widget.wideLayout)));
+
+  @override
+  Widget build(BuildContext context) {
+    final tv = widget.wideLayout;
+    final searching = _search.text.trim().isNotEmpty;
+    return FocusTraversalGroup(
+      policy: ReadingOrderTraversalPolicy(),
+      child: CustomScrollView(slivers: [
+        SliverToBoxAdapter(child: Padding(
+          padding: EdgeInsets.fromLTRB(tv ? 34 : 18, 18, tv ? 34 : 18, 10),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(_label, style: TextStyle(color: Colors.white, fontSize: tv ? 30 : 25, fontWeight: FontWeight.w900)),
+                const SizedBox(height: 4),
+                const Text('Descobre o que ver a seguir', style: TextStyle(color: Colors.white54, fontSize: 12)),
+              ])),
+              SizedBox(width: tv ? 340 : 185, child: TextField(
+                controller: _search, style: const TextStyle(color: Colors.white, fontSize: 13),
+                textInputAction: TextInputAction.search, onSubmitted: _doSearch,
+                onChanged: (v) { if (v.isEmpty) _doSearch(''); },
+                decoration: InputDecoration(hintText: 'Pesquisar ' + _label, hintStyle: const TextStyle(color: Colors.white38, fontSize: 12),
+                  prefixIcon: const Icon(Icons.search_rounded, color: Colors.white54, size: 19), filled: true, fillColor: _surface,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 12), border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none)),
+              )),
+            ]),
+            const SizedBox(height: 16),
+            Wrap(spacing: 8, runSpacing: 8, children: _categories.map((c) => _Pill(label: c, active: _category == c, onTap: () => setState(() => _category = c))).toList()),
+          ]),
+        )),
+        if (_loading) const SliverFillRemaining(child: Center(child: CircularProgressIndicator(color: _accent)))
+        else if (_error != null) SliverFillRemaining(child: Center(child: Padding(
+          padding: const EdgeInsets.all(28), child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.movie_filter_outlined, color: Colors.white38, size: 42),
+            const SizedBox(height: 12), Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70, height: 1.5)),
+            TextButton.icon(onPressed: _load, icon: const Icon(Icons.refresh), label: const Text('Tentar novamente')),
+          ]),
+        )))
+        else if (searching) ...[
+          SliverToBoxAdapter(child: Padding(padding: EdgeInsets.fromLTRB(tv ? 34 : 18, 18, 18, 10), child: const Text('Resultados', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w800)))),
+          if (_searching) const SliverToBoxAdapter(child: LinearProgressIndicator(color: _accent, backgroundColor: _surface)),
+          SliverPadding(padding: EdgeInsets.symmetric(horizontal: tv ? 34 : 18), sliver: SliverGrid(
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: tv ? 7 : 3, childAspectRatio: .62, crossAxisSpacing: 12, mainAxisSpacing: 14),
+            delegate: SliverChildBuilderDelegate((_, i) => _Poster(item: _results[i], tv: tv, onTap: () => _details(_results[i])), childCount: _results.length))),
+        ] else ...[
+          SliverToBoxAdapter(child: _Hero(item: (_sections[_category] ?? const []).isEmpty ? null : _sections[_category]!.first, tv: tv, onTap: () { final l = _sections[_category] ?? []; if (l.isNotEmpty) _details(l.first); })),
+          for (final c in _categories) if ((_sections[c] ?? const []).isNotEmpty) ...[
+            SliverToBoxAdapter(child: Padding(padding: EdgeInsets.fromLTRB(tv ? 34 : 18, 20, 18, 8), child: Text(c, style: TextStyle(color: Colors.white, fontSize: tv ? 21 : 18, fontWeight: FontWeight.w900)))),
+            SliverToBoxAdapter(child: SizedBox(height: tv ? 250 : 205, child: ListView.separated(
+              padding: EdgeInsets.symmetric(horizontal: tv ? 34 : 18, vertical: 8), scrollDirection: Axis.horizontal,
+              itemCount: _sections[c]!.length, separatorBuilder: (_, __) => const SizedBox(width: 12),
+              itemBuilder: (_, i) => _Poster(item: _sections[c]![i], tv: tv, onTap: () => _details(_sections[c]![i]))))),
+          ],
+        ],
+        const SliverToBoxAdapter(child: SizedBox(height: 36)),
+      ]),
+    );
+  }
+}
+
+class KmMediaDetailsScreen extends StatefulWidget {
+  const KmMediaDetailsScreen({super.key, required this.item, required this.api, this.wideLayout = false});
+  final KmMediaItem item;
+  final KmTmdbService api;
+  final bool wideLayout;
+  @override
+  State<KmMediaDetailsScreen> createState() => _KmMediaDetailsScreenState();
+}
+
+class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
+  Map<String, dynamic>? _data;
+  List<Map<String, dynamic>> _videos = [], _seasons = [], _episodes = [];
+  bool _loading = true;
+  int? _season;
+
+  @override
+  void initState() { super.initState(); _load(); }
+  Future<void> _load() async {
+    try {
+      final d = await widget.api.details(widget.item);
+      final videos = ((d['videos'] as Map?)?['results'] as List? ?? const []).whereType<Map>().map((e) => Map<String, dynamic>.from(e))
+        .where((e) => (e['site'] ?? '').toString().toLowerCase() == 'youtube' && (e['key'] ?? '').toString().isNotEmpty).toList();
+      videos.sort((a, b) => ((a['type'] == 'Trailer') ? 0 : 1).compareTo((b['type'] == 'Trailer') ? 0 : 1));
+      final seasons = (d['seasons'] as List? ?? const []).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).where((e) => (e['season_number'] as num? ?? 0) > 0).toList();
+      if (mounted) setState(() { _data = d; _videos = videos; _seasons = seasons; _loading = false; });
+    } catch (_) { if (mounted) setState(() => _loading = false); }
+  }
+
+  Future<void> _selectSeason(int number) async {
+    setState(() { _season = number; _episodes = []; });
+    try { final e = await widget.api.episodes(widget.item.id, number); if (mounted && _season == number) setState(() => _episodes = e); } catch (_) {}
+  }
+
+  Future<void> _trailer() async {
+    if (_videos.isEmpty) return;
+    await launchUrl(Uri.parse('https://www.youtube.com/watch?v=' + _videos.first['key'].toString()), mode: LaunchMode.externalApplication);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tv = widget.wideLayout;
+    final title = (_data?[widget.item.kind == KmMediaKind.movie ? 'title' : 'name'] ?? widget.item.title).toString();
+    final overview = (_data?['overview'] ?? widget.item.overview).toString();
+    final backdrop = (_data?['backdrop_path'] ?? widget.item.backdropPath)?.toString();
+    final genres = (_data?['genres'] as List? ?? const []).whereType<Map>().map((e) => e['name'].toString()).join(' · ');
+    final date = (_data?[widget.item.kind == KmMediaKind.movie ? 'release_date' : 'first_air_date'] ?? widget.item.date).toString();
+    return Scaffold(backgroundColor: Colors.black, body: _loading ? const Center(child: CircularProgressIndicator(color: _accent)) : CustomScrollView(slivers: [
+      SliverToBoxAdapter(child: SizedBox(height: tv ? 410 : 300, child: Stack(fit: StackFit.expand, children: [
+        if (backdrop != null && backdrop.isNotEmpty) CachedNetworkImage(imageUrl: 'https://image.tmdb.org/t/p/original' + backdrop, fit: BoxFit.cover),
+        const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x55000000), Colors.black]))),
+        Positioned(left: tv ? 42 : 18, right: 18, bottom: 24, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(title, style: TextStyle(color: Colors.white, fontSize: tv ? 34 : 25, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 8),
+          Text([if (date.length >= 4) date.substring(0, 4), if (((_data?['vote_average'] as num?)?.toDouble() ?? 0) > 0) '★ ' + ((_data?['vote_average'] as num).toDouble()).toStringAsFixed(1), if (genres.isNotEmpty) genres].join('  ·  '), style: const TextStyle(color: Colors.white70, fontSize: 12)),
+          const SizedBox(height: 12),
+          Wrap(spacing: 9, children: [
+            _Action(label: 'Trailer', icon: Icons.play_circle_outline, onTap: _trailer, disabled: _videos.isEmpty, autofocus: true),
+            _Action(label: 'Voltar', icon: Icons.arrow_back, onTap: () => Navigator.pop(context)),
+          ]),
+        ])),
+      ]))),
+      SliverToBoxAdapter(child: Padding(padding: EdgeInsets.fromLTRB(tv ? 42 : 20, 22, tv ? 42 : 20, 12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('Sinopse', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900)),
+        const SizedBox(height: 8),
+        Text(overview.isEmpty ? 'Sinopse indisponível em português.' : overview, style: const TextStyle(color: Colors.white70, height: 1.55, fontSize: 13)),
+        if (_seasons.isNotEmpty) ...[
+          const SizedBox(height: 26), const Text('Temporadas e episódios', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 10),
+          Wrap(spacing: 8, runSpacing: 8, children: _seasons.map((s) => _Pill(label: s['name'].toString(), active: _season == (s['season_number'] as num).toInt(), onTap: () => _selectSeason((s['season_number'] as num).toInt()))).toList()),
+          const SizedBox(height: 12),
+          for (final e in _episodes) _Episode(e: e, tv: tv),
+        ],
+      ]))),
+      const SliverToBoxAdapter(child: SizedBox(height: 40)),
+    ]));
+  }
+}
+
+class _Pill extends StatelessWidget {
+  const _Pill({required this.label, required this.active, required this.onTap});
+  final String label; final bool active; final VoidCallback onTap;
+  @override Widget build(BuildContext context) => Focus(canRequestFocus: true, child: Builder(builder: (context) {
+    final focused = Focus.of(context).hasFocus;
+    return InkWell(onTap: onTap, borderRadius: BorderRadius.circular(24), child: AnimatedContainer(duration: const Duration(milliseconds: 130), padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+      decoration: BoxDecoration(color: active ? _accent.withOpacity(.17) : Colors.white.withOpacity(.045), borderRadius: BorderRadius.circular(24), border: Border.all(color: focused ? _accent : active ? _accent.withOpacity(.6) : Colors.white12, width: focused ? 2 : 1)),
+      child: Text(label, style: TextStyle(color: active ? Colors.white : Colors.white70, fontSize: 11, fontWeight: FontWeight.w800))));
+  }));
+}
+
+class _Poster extends StatelessWidget {
+  const _Poster({required this.item, required this.tv, required this.onTap});
+  final KmMediaItem item; final bool tv; final VoidCallback onTap;
+  @override Widget build(BuildContext context) => SizedBox(width: tv ? 145 : 112, child: Focus(canRequestFocus: true, child: Builder(builder: (context) {
+    final focused = Focus.of(context).hasFocus;
+    return GestureDetector(onTap: onTap, child: AnimatedContainer(duration: const Duration(milliseconds: 130), transform: Matrix4.identity()..scale(focused ? 1.045 : 1.0), transformAlignment: Alignment.center,
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: focused ? _accent : Colors.white10, width: focused ? 2 : 1)),
+      child: ClipRRect(borderRadius: BorderRadius.circular(11), child: Stack(fit: StackFit.expand, children: [
+        if (item.poster.isNotEmpty) CachedNetworkImage(imageUrl: item.poster, fit: BoxFit.cover, errorWidget: (_, __, ___) => _fallback()) else _fallback(),
+        Align(alignment: Alignment.bottomCenter, child: Container(height: 70, decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Colors.black87])))),
+        Positioned(left: 7, right: 7, bottom: 8, child: Text(item.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800))),
+        if (item.rating > 0) Positioned(left: 7, top: 7, child: Container(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4), decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(7)), child: Text('★ ' + item.rating.toStringAsFixed(1), style: const TextStyle(color: Colors.white, fontSize: 9)))),
+      ]))));
+  })));
+  Widget _fallback() => Container(color: _surface, child: const Icon(Icons.movie_outlined, color: Colors.white24, size: 38));
+}
+
+class _Hero extends StatelessWidget {
+  const _Hero({required this.item, required this.tv, required this.onTap});
+  final KmMediaItem? item; final bool tv; final VoidCallback onTap;
+  @override Widget build(BuildContext context) {
+    if (item == null) return const SizedBox.shrink();
+    return Padding(padding: EdgeInsets.symmetric(horizontal: tv ? 34 : 18, vertical: 10), child: SizedBox(height: tv ? 330 : 225, child: ClipRRect(borderRadius: BorderRadius.circular(20), child: Stack(fit: StackFit.expand, children: [
+      if (item!.backdrop.isNotEmpty) CachedNetworkImage(imageUrl: item!.backdrop, fit: BoxFit.cover) else Container(color: _surface),
+      const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.centerRight, end: Alignment.centerLeft, colors: [Colors.transparent, Colors.black87], stops: [0.05, 1]))),
+      Align(alignment: Alignment.centerLeft, child: Padding(padding: EdgeInsets.all(tv ? 28 : 18), child: SizedBox(width: tv ? 470 : 250, child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('EM DESTAQUE', style: TextStyle(color: _accent, fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 1.4)),
+        const SizedBox(height: 8), Text(item!.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.white, fontSize: tv ? 29 : 21, fontWeight: FontWeight.w900)),
+        const SizedBox(height: 7), Text([item!.year, if (item!.rating > 0) '★ ' + item!.rating.toStringAsFixed(1)].where((s) => s.isNotEmpty).join(' · '), style: const TextStyle(color: Colors.white70, fontSize: 11)),
+        const SizedBox(height: 10), Text(item!.overview, maxLines: tv ? 3 : 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 11, height: 1.35)),
+        const SizedBox(height: 14), _Action(label: 'Ver detalhes', icon: Icons.play_arrow_rounded, onTap: onTap, autofocus: true),
+      ])))),
+    ]))));
+  }
+}
+
+class _Action extends StatelessWidget {
+  const _Action({required this.label, required this.icon, required this.onTap, this.disabled = false, this.autofocus = false});
+  final String label; final IconData icon; final VoidCallback onTap; final bool disabled, autofocus;
+  @override Widget build(BuildContext context) => Focus(autofocus: autofocus, canRequestFocus: !disabled, child: Builder(builder: (context) {
+    final focused = Focus.of(context).hasFocus;
+    return InkWell(onTap: disabled ? null : onTap, borderRadius: BorderRadius.circular(24), child: AnimatedContainer(duration: const Duration(milliseconds: 120), padding: const EdgeInsets.symmetric(horizontal: 17, vertical: 10),
+      decoration: BoxDecoration(color: focused ? _accent : Colors.white.withOpacity(.08), borderRadius: BorderRadius.circular(24), border: Border.all(color: focused ? Colors.white : Colors.white24, width: focused ? 2 : 1)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(icon, size: 17, color: disabled ? Colors.white24 : Colors.white), const SizedBox(width: 7), Text(label, style: TextStyle(color: disabled ? Colors.white30 : Colors.white, fontWeight: FontWeight.w800, fontSize: 11))])));
+  }));
+}
+
+class _Episode extends StatelessWidget {
+  const _Episode({required this.e, required this.tv});
+  final Map<String, dynamic> e; final bool tv;
+  @override Widget build(BuildContext context) {
+    final still = (e['still_path'] ?? '').toString();
+    return Container(margin: const EdgeInsets.only(bottom: 10), padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: _surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.white10)),
+      child: Row(children: [
+        ClipRRect(borderRadius: BorderRadius.circular(8), child: SizedBox(width: tv ? 150 : 105, height: tv ? 84 : 62,
+          child: still.isEmpty ? const ColoredBox(color: Colors.black26, child: Icon(Icons.live_tv, color: Colors.white30)) : CachedNetworkImage(imageUrl: 'https://image.tmdb.org/t/p/w500' + still, fit: BoxFit.cover))),
+        const SizedBox(width: 12), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text((e['episode_number'] ?? '').toString() + '. ' + (e['name'] ?? 'Episódio').toString(), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12)),
+          if ((e['overview'] ?? '').toString().isNotEmpty) ...[const SizedBox(height: 4), Text(e['overview'].toString(), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white54, fontSize: 10, height: 1.3))],
+        ])),
+      ]));
+  }
+}
