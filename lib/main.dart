@@ -3690,7 +3690,7 @@ class _HomeScreenState extends State<HomeScreen>
         }
 
         if (ready && durationMs > 0 &&
-            durationMs - positionMs <= 30000 &&
+            durationMs - positionMs <= 60000 &&
             !_nextPrefetchNearEndTriggered) {
           _nextPrefetchNearEndTriggered = true;
           if (_qIdx >= 0 && _qIdx + 1 < _queue.length) {
