@@ -2,11 +2,9 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
-/// Minimal Stremio-compatible addon client used by KM's Films and Series module.
-///
-/// It deliberately keeps addon discovery separate from playback: a stream returned
-/// as a magnet is not an HTTP video URL and must be handed to a torrent/debrid
-/// playback engine before the existing video_player can play it.
+/// Stremio-compatible addon client used by KM's Films and Series module.
+/// Direct HTTP streams are passed to ExoPlayer; magnet sources are converted
+/// into native libtorrent sessions and loopback HTTP streams by KM's Android bridge.
 class KmAddonStream {
   const KmAddonStream({
     required this.name,
