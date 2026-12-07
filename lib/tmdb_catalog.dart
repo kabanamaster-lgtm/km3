@@ -3,7 +3,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
-import 'package:url_launcher/url_launcher.dart';
+import 'package:webview_flutter/webview_flutter.dart';
 
 const _accent = Color(0xFFE50935);
 const _surface = Color(0xFF111111);
@@ -240,7 +240,9 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
 
   Future<void> _trailer() async {
     if (_videos.isEmpty) return;
-    await launchUrl(Uri.parse('https://www.youtube.com/watch?v=' + _videos.first['key'].toString()), mode: LaunchMode.externalApplication);
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => KmTrailerScreen(videoKey: _videos.first['key'].toString()),
+    ));
   }
 
   @override
@@ -362,4 +364,41 @@ class _Episode extends StatelessWidget {
         ])),
       ]));
   }
+}
+
+
+class KmTrailerScreen extends StatefulWidget {
+  const KmTrailerScreen({super.key, required this.videoKey});
+  final String videoKey;
+  @override
+  State<KmTrailerScreen> createState() => _KmTrailerScreenState();
+}
+
+class _KmTrailerScreenState extends State<KmTrailerScreen> {
+  late final WebViewController _controller;
+  bool _loading = true;
+  @override
+  void initState() {
+    super.initState();
+    _controller = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setBackgroundColor(Colors.black)
+      ..setNavigationDelegate(NavigationDelegate(
+        onPageFinished: (_) { if (mounted) setState(() => _loading = false); },
+      ))
+      ..loadRequest(Uri.parse('https://www.youtube-nocookie.com/embed/' + widget.videoKey + '?autoplay=1&rel=0'));
+  }
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: Colors.black,
+    appBar: AppBar(
+      backgroundColor: Colors.black,
+      foregroundColor: Colors.white,
+      title: const Text('Trailer', style: TextStyle(fontWeight: FontWeight.w800)),
+    ),
+    body: Stack(children: [
+      Positioned.fill(child: WebViewWidget(controller: _controller)),
+      if (_loading) const Center(child: CircularProgressIndicator(color: _accent)),
+    ]),
+  );
 }
