@@ -4,7 +4,6 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:webview_flutter/webview_flutter.dart';
 import 'streaming_addons.dart';
@@ -154,6 +153,8 @@ class KmMediaHubScreen extends StatefulWidget {
 class _KmMediaHubScreenState extends State<KmMediaHubScreen> {
   late final KmTmdbService _api;
   final _search = TextEditingController();
+  Timer? _searchTimer;
+  int _searchRequestId = 0;
   final _sections = <String, List<KmMediaItem>>{};
   List<KmMediaItem> _results = [];
   bool _loading = true, _searching = false;
@@ -165,7 +166,7 @@ class _KmMediaHubScreenState extends State<KmMediaHubScreen> {
   @override
   void initState() { super.initState(); _api = KmTmdbService(); _load(); }
   @override
-  void dispose() { _search.dispose(); _api.dispose(); super.dispose(); }
+  void dispose() { _searchTimer?.cancel(); _search.dispose(); _api.dispose(); super.dispose(); }
 
   Future<void> _load() async {
     if (!_api.configured) { setState(() { _loading = false; _error = 'O catálogo TMDb precisa da chave de API configurada na compilação. Não é necessária qualquer configuração dentro da KM.'; }); return; }
@@ -179,15 +180,31 @@ class _KmMediaHubScreenState extends State<KmMediaHubScreen> {
     setState(() { for (final v in values) { _sections[v.key] = v.value; } _loading = false; if (_sections.values.every((v) => v.isEmpty)) _error = 'Não foi possível carregar o catálogo TMDb. ' + (firstError ?? 'Verifica a ligação e a chave configurada no GitHub Actions.'); });
   }
 
-  Future<void> _doSearch(String value) async {
+  void _scheduleSearch(String value, {bool immediate = false}) {
+    _searchTimer?.cancel();
     final q = value.trim();
-    if (q.isEmpty) { setState(() { _results = []; _searching = false; }); return; }
-    setState(() => _searching = true);
-    try {
-      final result = await _api.search(widget.kind, q);
-      if (mounted && _search.text.trim() == q) setState(() { _results = result; _searching = false; });
-    } catch (_) { if (mounted) setState(() => _searching = false); }
+    final requestId = ++_searchRequestId;
+    if (q.isEmpty) {
+      setState(() { _results = []; _searching = false; });
+      return;
+    }
+    _searchTimer = Timer(immediate ? Duration.zero : const Duration(milliseconds: 300), () async {
+      if (!mounted || requestId != _searchRequestId) return;
+      setState(() => _searching = true);
+      try {
+        final result = await _api.search(widget.kind, q);
+        if (mounted && requestId == _searchRequestId && _search.text.trim() == q) {
+          setState(() { _results = result; _searching = false; });
+        }
+      } catch (_) {
+        if (mounted && requestId == _searchRequestId) {
+          setState(() { _results = []; _searching = false; });
+        }
+      }
+    });
   }
+
+  Future<void> _doSearch(String value) async => _scheduleSearch(value, immediate: true);
 
   Future<void> _details(KmMediaItem item) async {
     await Navigator.of(context).push(MaterialPageRoute<void>(
