@@ -103,6 +103,39 @@ def fetch_playlist(playlist, token):
         "tracks": tracks,
     }
 
+def fetch_new_releases(token):
+    headers = {"Authorization": f"Bearer {token}"}
+    query = urllib.parse.urlencode({"country": "PT", "limit": 20})
+    data = request_json(
+        f"https://api.spotify.com/v1/browse/new-releases?{query}",
+        headers,
+    )
+    albums = ((data.get("albums") or {}).get("items") or [])
+    releases = []
+    for album in albums:
+        if not isinstance(album, dict) or not album.get("id"):
+            continue
+        artists = album.get("artists") or []
+        images = album.get("images") or []
+        external = album.get("external_urls") or {}
+        releases.append({
+            "id": album["id"],
+            "title": str(album.get("name") or "").strip(),
+            "artist": ", ".join(
+                str(item.get("name", "")).strip()
+                for item in artists
+                if isinstance(item, dict) and item.get("name")
+            ),
+            "coverUrl": next(
+                (image.get("url") for image in images
+                 if isinstance(image, dict) and image.get("url")), ""
+            ),
+            "releaseDate": album.get("release_date", ""),
+            "albumType": album.get("album_type", "album"),
+            "spotifyUrl": external.get("spotify", ""),
+        })
+    return releases
+
 def main():
     client_id = os.environ.get("SPOTIFY_CLIENT_ID", "").strip()
     client_secret = os.environ.get("SPOTIFY_CLIENT_SECRET", "").strip()
@@ -115,6 +148,11 @@ def main():
         return 0
     token = spotify_token(client_id, client_secret)
     sections, errors = [], []
+    try:
+        new_releases = fetch_new_releases(token)
+    except Exception as exc:
+        new_releases = []
+        errors.append(f"Novos lançamentos: {type(exc).__name__}: {exc}")
     for playlist in PLAYLISTS:
         try:
             section = fetch_playlist(playlist, token)
@@ -134,6 +172,7 @@ def main():
         "generatedAt": datetime.now(timezone.utc).isoformat(),
         "status": "partial" if errors else "ok",
         "sections": sections,
+        "newReleases": new_releases,
         "errors": errors,
     }
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
