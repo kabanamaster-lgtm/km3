@@ -1,7 +1,117 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:km_app/stremio_addons.dart';
 import 'package:km_app/nuvio_providers.dart';
 
+class _FakeAddonClient extends http.BaseClient {
+  _FakeAddonClient({required this.manifest, required this.streams});
+
+  final Map<String, dynamic> manifest;
+  final Map<String, dynamic> streams;
+  final List<Uri> requests = [];
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    requests.add(request.url);
+    final body = request.url.path.endsWith('/manifest.json')
+        ? manifest
+        : streams;
+    return http.StreamedResponse(
+      Stream.value(utf8.encode(jsonEncode(body))),
+      200,
+      headers: const {'content-type': 'application/json'},
+    );
+  }
+}
+
 void main() {
+  group('KM Stremio addon protocol', () {
+    test('keeps all direct streams and prioritizes 1080p before 720p', () async {
+      final fake = _FakeAddonClient(
+        manifest: {
+          'id': 'example.legal.addon',
+          'name': 'Legal catalogue',
+          'types': ['movie', 'series'],
+          'resources': ['stream'],
+        },
+        streams: {
+          'streams': [
+            {'name': '720p WEB-DL', 'url': 'https://media.example/720.m3u8'},
+            {'name': '1080p WEB-DL', 'url': 'https://media.example/1080.m3u8'},
+            {'name': 'CAM 1080p', 'url': 'https://media.example/cam.mp4'},
+            {'infoHash': 'abc123', 'name': '1080p torrent'},
+          ],
+        },
+      );
+      final client = KmStremioAddonClient(client: fake);
+      final result = await client.findStreams(
+        manifestUrls: ['https://addons.example/manifest.json'],
+        mediaType: 'movie',
+        imdbId: 'tt1234567',
+      );
+
+      expect(result.map((stream) => stream.quality), ['1080p', '720p']);
+      expect(result.map((stream) => stream.url), [
+        'https://media.example/1080.m3u8',
+        'https://media.example/720.m3u8',
+      ]);
+      client.dispose();
+    });
+
+    test('uses the exact season and episode and preserves addon token', () async {
+      final fake = _FakeAddonClient(
+        manifest: {
+          'id': 'example.series.addon',
+          'name': 'Series catalogue',
+          'types': ['series'],
+          'resources': [{'name': 'stream'}],
+        },
+        streams: {
+          'streams': [
+            {'name': '1080p', 'url': 'https://media.example/episode.m3u8'},
+          ],
+        },
+      );
+      final client = KmStremioAddonClient(client: fake);
+      await client.findStreams(
+        manifestUrls: ['https://addons.example/manifest.json?token=private'],
+        mediaType: 'series',
+        imdbId: 'tt7654321',
+        seasonNumber: 2,
+        episodeNumber: 3,
+      );
+
+      final streamRequest = fake.requests.last;
+      expect(streamRequest.path, '/stream/series/tt7654321:2:3.json');
+      expect(streamRequest.queryParameters['token'], 'private');
+      client.dispose();
+    });
+
+    test('does not query Torrentio manifests', () async {
+      final fake = _FakeAddonClient(
+        manifest: {
+          'id': 'com.torrentio.stremio',
+          'name': 'Torrentio',
+          'types': ['movie', 'series'],
+          'resources': ['stream'],
+        },
+        streams: {'streams': []},
+      );
+      final client = KmStremioAddonClient(client: fake);
+      final result = await client.findStreams(
+        manifestUrls: ['https://addons.example/manifest.json'],
+        mediaType: 'movie',
+        imdbId: 'tt1234567',
+      );
+
+      expect(result, isEmpty);
+      expect(fake.requests, hasLength(1));
+      client.dispose();
+    });
+  });
+
   group('KM direct streaming rules', () {
     test('rejects CAM and equivalent cinema recordings', () {
       for (final release in [
