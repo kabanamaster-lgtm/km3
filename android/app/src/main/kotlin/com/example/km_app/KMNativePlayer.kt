@@ -102,6 +102,16 @@ internal object KMNativePlayer {
         v.player = null
     }
 
+    private fun applyPreferredAudioLanguage(player: ExoPlayer, args: Map<*, *>?) {
+        val language = args?.get("preferredAudioLanguage")?.toString()?.trim().orEmpty()
+        if (language.isNotEmpty()) {
+            player.trackSelectionParameters = player.trackSelectionParameters
+                .buildUpon()
+                .setPreferredAudioLanguage(language)
+                .build()
+        }
+    }
+
     private fun mediaFactory(
         ctx: Context,
         requestHeaders: Map<String, String> = emptyMap(),
@@ -126,6 +136,7 @@ internal object KMNativePlayer {
         val audioUrl = args["audioUrl"]?.toString().orEmpty()
         require(audioUrl.startsWith("http")) { "URL de áudio inválido." }
         val p = getOrCreate(ctx)
+        applyPreferredAudioLanguage(p, args)
         val requestHeaders = (args["headers"] as? Map<*, *>)?.entries
             ?.mapNotNull { entry ->
                 val key = entry.key?.toString()?.trim().orEmpty()
@@ -212,6 +223,7 @@ internal object KMNativePlayer {
 
     @Synchronized fun playTorrent(ctx: Context, torrent: Torrent, args: Map<*, *>?): Boolean {
         val p = getOrCreate(ctx)
+        applyPreferredAudioLanguage(p, args)
         val file = torrent.videoFile
         val uri = Uri.parse("km-torrent://stream/${Uri.encode(file.name)}")
         val itemBuilder = MediaItem.Builder().setUri(uri)
