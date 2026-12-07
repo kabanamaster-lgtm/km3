@@ -361,12 +361,12 @@ class KmStreamingAddonRegistry {
     results.removeWhere((stream) =>
         KmStreamingRules.isCamRelease('${stream.name} ${stream.title}'));
     results.sort((a, b) {
-      // Torrent is the default one-tap route; HTTP sources are retained for fallback.
-      if (a.needsTorrentEngine != b.needsTorrentEngine) {
-        return a.needsTorrentEngine ? -1 : 1;
-      }
+      // Rank the best 1080p options first, then the largest advertised swarm.
       final quality = (b.qualityHeight ?? 0).compareTo(a.qualityHeight ?? 0);
       if (quality != 0) return quality;
+      final seeds = (b.seeders ?? -1).compareTo(a.seeders ?? -1);
+      if (seeds != 0) return seeds;
+      if (a.isDirectHttp != b.isDirectHttp) return a.isDirectHttp ? -1 : 1;
       return a.addon.compareTo(b.addon);
     });
     return results;
