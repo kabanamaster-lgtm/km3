@@ -480,6 +480,7 @@ class KmStremioAddonClient {
     required String imdbId,
     int? seasonNumber,
     int? episodeNumber,
+    String? preferredAudioLanguage,
   }) async {
     if (mediaType != 'movie' && mediaType != 'series') {
       return <KmMediaStream>[];
