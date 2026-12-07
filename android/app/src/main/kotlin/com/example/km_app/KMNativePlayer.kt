@@ -167,6 +167,7 @@ internal object KMNativePlayer {
         val audioUrl = args["audioUrl"]?.toString().orEmpty()
         require(videoUrl.startsWith("http")) { "URL de vídeo inválido." }
         val p = getOrCreate(ctx)
+        applyPreferredAudioLanguage(p, args)
         val requestHeaders = (args["headers"] as? Map<*, *>)?.entries
             ?.mapNotNull { entry ->
                 val key = entry.key?.toString()?.trim().orEmpty()
