@@ -5002,7 +5002,7 @@ class _HomeScreenState extends State<HomeScreen>
         _portugalArtists.isNotEmpty || _worldArtists.isNotEmpty ||
         _portugalAlbums.isNotEmpty || _worldAlbums.isNotEmpty ||
         _portugalPlaylists.isNotEmpty || _worldPlaylists.isNotEmpty ||
-        _newReleaseAlbums.isNotEmpty ||
+        _newReleaseAlbums.isNotEmpty || _spotifySections.isNotEmpty ||
         _explorePlaylistSections.any((s) => s.collections.isNotEmpty);
     Widget trackRow(String title, List<KMTrack> tracks, String queue) =>
         _carouselTracks(title: title, tracks: tracks, tv: tv, queueTitle: queue);
@@ -5080,7 +5080,7 @@ class _HomeScreenState extends State<HomeScreen>
             child: Center(child: Column(children: [
               const CircularProgressIndicator(color: kBluePrimary),
               const SizedBox(height: 12),
-              const Text('A carregar os tops e novidades do Deezer...',
+              const Text('A carregar os tops e novidades musicais...',
                 style: TextStyle(color: Colors.white54, fontSize: 12)),
               const SizedBox(height: 12),
               TextButton(onPressed: () {
