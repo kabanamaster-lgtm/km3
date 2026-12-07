@@ -2540,7 +2540,7 @@ class _HomeScreenState extends State<HomeScreen>
         if (mounted && _tab == 1) _searchFocus.requestFocus();
       });
     }
-    if (idx == 7 && _favAlbums.isNotEmpty) {
+    if (idx == 7 && (_favAlbums.isNotEmpty || _favPlaylists.isNotEmpty)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _tab == 7) _favAlbumFocus.requestFocus();
       });
