@@ -89,7 +89,7 @@ void main() {
       client.dispose();
     });
 
-    test('does not query Torrentio manifests', () async {
+    test('accepts Torrentio direct debrid URLs and ignores magnet-only results', () async {
       final fake = _FakeAddonClient(
         manifest: {
           'id': 'com.torrentio.stremio',
@@ -97,7 +97,27 @@ void main() {
           'types': ['movie', 'series'],
           'resources': ['stream'],
         },
-        streams: {'streams': []},
+        streams: {
+          'streams': [
+            {
+              'name': 'Torrentio',
+              'title': '1080p WEB-DL',
+              'infoHash': 'abcdef123456',
+              'url': 'https://debrid.example/video-1080.mp4',
+            },
+            {
+              'name': 'Torrentio',
+              'title': '720p WEB-DL',
+              'infoHash': '123456abcdef',
+              'fileIdx': 0,
+            },
+            {
+              'name': 'Torrentio',
+              'title': 'Magnet only 1080p',
+              'url': 'magnet:?xt=urn:btih:abcdef123456',
+            },
+          ],
+        },
       );
       final client = KmStremioAddonClient(client: fake);
       final result = await client.findStreams(
@@ -106,8 +126,10 @@ void main() {
         imdbId: 'tt1234567',
       );
 
-      expect(result, isEmpty);
-      expect(fake.requests, hasLength(1));
+      expect(result, hasLength(1));
+      expect(result.single.url, 'https://debrid.example/video-1080.mp4');
+      expect(result.single.qualityHeight, 1080);
+      expect(fake.requests, hasLength(2));
       client.dispose();
     });
   });
