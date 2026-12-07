@@ -1764,71 +1764,151 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _showStremioAddonSettings() async {
-    final controller = TextEditingController(
-      text: (await KmStremioAddonSettings.load()).join('\n'),
-    );
+    final urls = (await KmStremioAddonSettings.load()).toList();
+    final controller = TextEditingController();
     if (!mounted) { controller.dispose(); return; }
+    var installing = false;
+    String? message;
+    bool messageIsError = false;
     await showDialog<void>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: const Color(0xFF111111),
-        title: const Text('Addons de vídeo', style: TextStyle(color: Colors.white)),
-        content: SizedBox(
-          width: 420,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Descobre addons no catálogo Stremio. Abre a página, escolhe um addon e cola aqui o URL do manifesto para o instalar na KM. A KM valida os recursos declarados e só ativa os que consegue suportar.',
-                style: TextStyle(color: Colors.white70, height: 1.4, fontSize: 12)),
-              const SizedBox(height: 8),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  onPressed: () => launchUrl(
-                    Uri.parse('https://stremio-addons.net/addons?sort=popular'),
-                    mode: LaunchMode.externalApplication,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          backgroundColor: const Color(0xFF111111),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          title: const Row(children: [
+            Icon(Icons.extension_rounded, color: kBlueSoft),
+            SizedBox(width: 10),
+            Text('Addons Stremio', style: TextStyle(color: Colors.white)),
+          ]),
+          content: SizedBox(
+            width: 520,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 520),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Adiciona o endereço manifest.json do addon. A KM verifica o manifesto antes de o guardar. Os addons instalados ficam disponíveis para filmes e séries quando disponibilizam fontes compatíveis.',
+                    style: TextStyle(color: Colors.white70, fontSize: 12, height: 1.4),
                   ),
-                  icon: const Icon(Icons.storefront_outlined, color: kBlueSoft),
-                  label: const Text('Explorar catálogo de addons', style: TextStyle(color: kBlueSoft)),
-                ),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: () => launchUrl(
+                        Uri.parse('https://stremio-addons.net/addons?sort=popular'),
+                        mode: LaunchMode.externalApplication,
+                      ),
+                      icon: const Icon(Icons.storefront_outlined, color: kBlueSoft),
+                      label: const Text('Explorar catálogo de addons', style: TextStyle(color: kBlueSoft)),
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  TextField(
+                    controller: controller,
+                    keyboardType: TextInputType.url,
+                    style: const TextStyle(color: Colors.white, fontSize: 13),
+                    decoration: InputDecoration(
+                      hintText: 'https://servidor-do-addon/manifest.json',
+                      hintStyle: const TextStyle(color: Colors.white30),
+                      filled: true,
+                      fillColor: const Color(0xFF202020),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                      suffixIcon: IconButton(
+                        tooltip: 'Validar e instalar',
+                        onPressed: installing ? null : () async {
+                          final url = controller.text.trim();
+                          if (url.isEmpty) return;
+                          setDialogState(() { installing = true; message = null; });
+                          final client = KmStremioAddonClient();
+                          try {
+                            final manifest = await client.inspectManifest(url);
+                            if (!manifest.supportsStreams) {
+                              throw Exception('O manifesto não declara suporte a streams de filmes ou séries.');
+                            }
+                            if (!urls.contains(url)) {
+                              urls.add(url);
+                              await KmStremioAddonSettings.save(urls);
+                            }
+                            controller.clear();
+                            setDialogState(() {
+                              message = 'Addon validado e instalado: ${manifest.name}';
+                              messageIsError = false;
+                            });
+                          } catch (error) {
+                            setDialogState(() {
+                              message = error.toString().replaceFirst('Exception: ', '');
+                              messageIsError = true;
+                            });
+                          } finally {
+                            client.dispose();
+                            setDialogState(() => installing = false);
+                          }
+                        },
+                        icon: installing
+                            ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: kBlueSoft))
+                            : const Icon(Icons.add_circle_rounded, color: kBlueSoft),
+                      ),
+                    ),
+                    onSubmitted: (_) {},
+                  ),
+                  if (message != null) ...[
+                    const SizedBox(height: 7),
+                    Text(message!, style: TextStyle(
+                      color: messageIsError ? Colors.orangeAccent : Colors.greenAccent,
+                      fontSize: 11,
+                    )),
+                  ],
+                  const SizedBox(height: 14),
+                  const Text('Instalados', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 6),
+                  Expanded(
+                    child: urls.isEmpty
+                        ? const Center(child: Text('Ainda não instalaste addons.', style: TextStyle(color: Colors.white38, fontSize: 12)))
+                        : ListView.separated(
+                            shrinkWrap: true,
+                            itemCount: urls.length,
+                            separatorBuilder: (_, __) => const Divider(color: Colors.white10, height: 1),
+                            itemBuilder: (_, index) => ListTile(
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              leading: const Icon(Icons.extension_outlined, color: kBlueSoft, size: 20),
+                              title: Text(Uri.tryParse(urls[index])?.host ?? urls[index],
+                                style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
+                              subtitle: Text(urls[index], maxLines: 1, overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(color: Colors.white38, fontSize: 10)),
+                              trailing: IconButton(
+                                tooltip: 'Remover addon',
+                                onPressed: () async {
+                                  urls.removeAt(index);
+                                  await KmStremioAddonSettings.save(urls);
+                                  setDialogState(() {});
+                                },
+                                icon: const Icon(Icons.delete_outline_rounded, color: Colors.white54),
+                              ),
+                            ),
+                          ),
+                  ),
+                  const SizedBox(height: 6),
+                  const Row(children: [
+                    Icon(Icons.closed_caption_rounded, color: Colors.greenAccent, size: 17),
+                    SizedBox(width: 7),
+                    Expanded(child: Text('OpenSubtitles incluído · Português prioritário · sempre ativo',
+                      style: TextStyle(color: Colors.white70, fontSize: 11))),
+                  ]),
+                ],
               ),
-              const SizedBox(height: 4),
-              const Row(children: [
-                Icon(Icons.closed_caption_rounded, color: Colors.greenAccent, size: 17),
-                SizedBox(width: 7),
-                Expanded(child: Text('OpenSubtitles incluído · Português prioritário · sempre ativo',
-                  style: TextStyle(color: Colors.white70, fontSize: 11))),
-              ]),
-              const SizedBox(height: 12),
-              TextField(
-                controller: controller, minLines: 2, maxLines: 6,
-                style: const TextStyle(color: Colors.white, fontSize: 13),
-                decoration: InputDecoration(
-                  hintText: 'https://servidor-do-addon/manifest.json',
-                  hintStyle: const TextStyle(color: Colors.white30),
-                  filled: true, fillColor: const Color(0xFF202020),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                ),
-              ),
-            ],
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Fechar', style: TextStyle(color: Colors.white54)),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('Cancelar', style: TextStyle(color: Colors.white54))),
-          TextButton(
-            onPressed: () async {
-              final urls = controller.text.split(RegExp(r'\\s+'))
-                .map((v) => v.trim())
-                .where((v) => v.startsWith('https://') || v.startsWith('http://'))
-                .toSet();
-              await KmStremioAddonSettings.save(urls);
-              if (dialogContext.mounted) Navigator.of(dialogContext).pop();
-            },
-            child: const Text('Guardar', style: TextStyle(color: kBlueSoft)),
-          ),
-        ],
       ),
     );
     controller.dispose();

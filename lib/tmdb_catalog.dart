@@ -314,13 +314,9 @@ class _KmMediaHubScreenState extends State<KmMediaHubScreen> {
             ),
         ] else ...[
           SliverToBoxAdapter(child: _Hero(
-            item: (_sections['Em destaque'] ?? const []).isEmpty
-                ? null : _sections['Em destaque']!.first,
+            items: (_sections['Em destaque'] ?? const <KmMediaItem>[]).take(8).toList(),
             tv: tv,
-            onTap: () {
-              final items = _sections['Em destaque'] ?? const <KmMediaItem>[];
-              if (items.isNotEmpty) _details(items.first);
-            },
+            onTap: _details,
           )),
           for (final category in _categories.where((value) => value != 'Em destaque'))
             if ((_sections[category] ?? const []).isNotEmpty) ...[
@@ -966,22 +962,172 @@ class KmMediaPoster extends StatelessWidget {
   Widget _fallback() => Container(color: _surface, child: const Icon(Icons.movie_outlined, color: Colors.white24, size: 38));
 }
 
-class _Hero extends StatelessWidget {
-  const _Hero({required this.item, required this.tv, required this.onTap});
-  final KmMediaItem? item; final bool tv; final VoidCallback onTap;
-  @override Widget build(BuildContext context) {
-    if (item == null) return const SizedBox.shrink();
-    return Padding(padding: EdgeInsets.symmetric(horizontal: tv ? 34 : 18, vertical: 10), child: SizedBox(height: tv ? 350 : 250, child: ClipRRect(borderRadius: BorderRadius.circular(20), child: Stack(fit: StackFit.expand, children: [
-      if (item!.backdrop.isNotEmpty) CachedNetworkImage(imageUrl: item!.backdrop, fit: BoxFit.cover) else Container(color: _surface),
-      const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.centerRight, end: Alignment.centerLeft, colors: [Colors.transparent, Colors.black87], stops: [0.05, 1]))),
-      Align(alignment: Alignment.centerLeft, child: Padding(padding: EdgeInsets.all(tv ? 28 : 18), child: SizedBox(width: tv ? 500 : 285, child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('EM DESTAQUE', style: TextStyle(color: _accent, fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 1.4)),
-        const SizedBox(height: 8), Text(item!.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.white, fontSize: tv ? 32 : 24, fontWeight: FontWeight.w900)),
-        const SizedBox(height: 7), Text([item!.year, if (item!.rating > 0) '★ ' + item!.rating.toStringAsFixed(1)].where((s) => s.isNotEmpty).join(' · '), style: const TextStyle(color: Colors.white70, fontSize: 11)),
-        const SizedBox(height: 10), Text(item!.overview, maxLines: tv ? 3 : 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 11, height: 1.35)),
-        const SizedBox(height: 14), _Action(label: 'Ver detalhes', icon: Icons.play_arrow_rounded, onTap: onTap, autofocus: true),
-      ])))),
-    ]))));
+class _Hero extends StatefulWidget {
+  const _Hero({required this.items, required this.tv, required this.onTap});
+  final List<KmMediaItem> items;
+  final bool tv;
+  final ValueChanged<KmMediaItem> onTap;
+
+  @override
+  State<_Hero> createState() => _HeroState();
+}
+
+class _HeroState extends State<_Hero> {
+  int _index = 0;
+  Timer? _advance;
+
+  @override
+  void initState() {
+    super.initState();
+    _startAutoAdvance();
+  }
+
+  @override
+  void didUpdateWidget(covariant _Hero oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_index >= widget.items.length) _index = 0;
+    if (oldWidget.items.length != widget.items.length) _startAutoAdvance();
+  }
+
+  void _startAutoAdvance() {
+    _advance?.cancel();
+    if (widget.items.length < 2) return;
+    _advance = Timer.periodic(const Duration(seconds: 9), (_) {
+      if (mounted) setState(() => _index = (_index + 1) % widget.items.length);
+    });
+  }
+
+  void _move(int delta) {
+    if (widget.items.length < 2) return;
+    setState(() => _index = (_index + delta + widget.items.length) % widget.items.length);
+    _startAutoAdvance();
+  }
+
+  @override
+  void dispose() {
+    _advance?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.items.isEmpty) return const SizedBox.shrink();
+    final item = widget.items[_index];
+    final tv = widget.tv;
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: tv ? 34 : 18, vertical: 10),
+      child: SizedBox(
+        height: tv ? 350 : 250,
+        child: Focus(
+          onKeyEvent: (_, event) {
+            if (event is KeyDownEvent) {
+              if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+                _move(-1);
+                return KeyEventResult.handled;
+              }
+              if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
+                _move(1);
+                return KeyEventResult.handled;
+              }
+              if (event.logicalKey == LogicalKeyboardKey.select ||
+                  event.logicalKey == LogicalKeyboardKey.enter ||
+                  event.logicalKey == LogicalKeyboardKey.numpadEnter) {
+                widget.onTap(item);
+                return KeyEventResult.handled;
+              }
+            }
+            return KeyEventResult.ignored;
+          },
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(20),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 450),
+                  child: item.backdrop.isNotEmpty
+                      ? CachedNetworkImage(
+                          key: ValueKey(item.backdrop),
+                          imageUrl: item.backdrop,
+                          fit: BoxFit.cover,
+                        )
+                      : Container(key: ValueKey(item.id), color: _surface),
+                ),
+                const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.centerRight,
+                      end: Alignment.centerLeft,
+                      colors: [Colors.transparent, Colors.black87],
+                      stops: [0.05, 1],
+                    ),
+                  ),
+                ),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Padding(
+                    padding: EdgeInsets.all(tv ? 28 : 18),
+                    child: SizedBox(
+                      width: tv ? 500 : 285,
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('EM DESTAQUE', style: TextStyle(
+                            color: _accent, fontSize: 10,
+                            fontWeight: FontWeight.w900, letterSpacing: 1.4,
+                          )),
+                          const SizedBox(height: 8),
+                          AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 250),
+                            child: Text(item.title, key: ValueKey(item.id),
+                              maxLines: 2, overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: Colors.white,
+                                fontSize: tv ? 32 : 24, fontWeight: FontWeight.w900)),
+                          ),
+                          const SizedBox(height: 7),
+                          Text([
+                            item.year,
+                            if (item.rating > 0) '★ ${item.rating.toStringAsFixed(1)}',
+                          ].where((s) => s.isNotEmpty).join(' · '),
+                            style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                          const SizedBox(height: 10),
+                          Text(item.overview, maxLines: tv ? 3 : 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Colors.white70, fontSize: 11, height: 1.35)),
+                          const SizedBox(height: 14),
+                          _Action(label: 'Ver detalhes', icon: Icons.play_arrow_rounded,
+                            onTap: () => widget.onTap(item), autofocus: true),
+                          if (widget.items.length > 1) ...[
+                            const SizedBox(height: 12),
+                            Row(mainAxisSize: MainAxisSize.min, children: [
+                              IconButton(
+                                tooltip: 'Destaque anterior',
+                                onPressed: () => _move(-1),
+                                visualDensity: VisualDensity.compact,
+                                icon: const Icon(Icons.chevron_left_rounded, color: Colors.white),
+                              ),
+                              Text('${_index + 1} / ${widget.items.length}',
+                                style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                              IconButton(
+                                tooltip: 'Próximo destaque',
+                                onPressed: () => _move(1),
+                                visualDensity: VisualDensity.compact,
+                                icon: const Icon(Icons.chevron_right_rounded, color: Colors.white),
+                              ),
+                            ]),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 

@@ -22,6 +22,34 @@ class KmStremioAddonSettings {
         uri.userInfo.isEmpty;
   }
 
+  Future<KmStremioAddonManifest> inspectManifest(String rawUrl) async {
+    final uri = Uri.tryParse(rawUrl.trim());
+    if (!_isHttpUri(uri) || uri!.userInfo.isNotEmpty) {
+      throw Exception('Introduz um URL HTTP ou HTTPS válido, sem credenciais.');
+    }
+    final response = await _client.get(uri, headers: const {'Accept': 'application/json'})
+        .timeout(_manifestTimeout);
+    if (response.statusCode != HttpStatus.ok) {
+      throw Exception('O servidor do addon respondeu HTTP ${response.statusCode}.');
+    }
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map) throw Exception('O manifesto não contém JSON válido.');
+    final manifest = Map<String, dynamic>.from(decoded);
+    final name = (manifest['name'] ?? manifest['id'] ?? uri.host).toString().trim();
+    final types = (manifest['types'] as List? ?? const []).map((v) => v.toString()).toList();
+    final resources = manifest['resources'];
+    final supportsStreams = _supportsStreamResource(resources) &&
+        (types.contains('movie') || types.contains('series'));
+    if (name.isEmpty) throw Exception('O manifesto não identifica o addon.');
+    return KmStremioAddonManifest(
+      name: name,
+      description: (manifest['description'] ?? '').toString(),
+      version: (manifest['version'] ?? '').toString(),
+      types: types,
+      supportsStreams: supportsStreams,
+    );
+  }
+
   static Future<List<String>> load() async {
     try {
       final file = await _file();
@@ -48,6 +76,21 @@ class KmStremioAddonSettings {
     await file.parent.create(recursive: true);
     await file.writeAsString(jsonEncode(values), flush: true);
   }
+}
+
+class KmStremioAddonManifest {
+  const KmStremioAddonManifest({
+    required this.name,
+    required this.description,
+    required this.version,
+    required this.types,
+    required this.supportsStreams,
+  });
+  final String name;
+  final String description;
+  final String version;
+  final List<String> types;
+  final bool supportsStreams;
 }
 
 class _KmStremioCandidate {
