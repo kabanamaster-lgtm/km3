@@ -658,7 +658,7 @@ class _HomeScreenState extends State<HomeScreen>
   // Charts carregados dos endpoints oficiais /chart da API pública Deezer.
   // O ID 174 identifica Portugal na API do Deezer.
 
-  // Aba Início: playlists do YouTube Music por pesquisa
+  // Aba Música: playlists do YouTube Music por pesquisa
   static const _homeSections = [
     {'id': 'new', 'name': 'Novos Lançamentos', 'q': 'new releases US United States'},
     {'id': 'pop', 'name': 'Êxitos Pop', 'q': 'US pop hits United States'},
@@ -2689,10 +2689,10 @@ class _HomeScreenState extends State<HomeScreen>
           year: filters['year'], genre: filters['genre']),
       ]);
       if (!mounted || requestId != _searchRequestId || _searchCtrl.text.trim() != query) return;
-      results[0].sort((a, b) => _searchMatchScore(query, a.title)
-          .compareTo(_searchMatchScore(query, b.title)));
-      results[1].sort((a, b) => _searchMatchScore(query, a.title)
-          .compareTo(_searchMatchScore(query, b.title)));
+      results[0].sort((a, b) => _searchMatchScore(textQuery, a.title)
+          .compareTo(_searchMatchScore(textQuery, b.title)));
+      results[1].sort((a, b) => _searchMatchScore(textQuery, a.title)
+          .compareTo(_searchMatchScore(textQuery, b.title)));
       setState(() { _searchMovies = results[0]; _searchSeries = results[1]; _mediaSearchLoading = false; });
     } catch (_) {
       if (mounted && requestId == _searchRequestId) setState(() { _searchMovies = []; _searchSeries = []; _mediaSearchLoading = false; });
