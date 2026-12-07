@@ -8366,7 +8366,6 @@ Future<void> activateForTab() async {
               ],
             ),
           ),
-        if (_isRadio) _radioFavoritesStrip(tv),
         Expanded(
           child: _loading
             ? const Center(child: CircularProgressIndicator(color: kBluePrimary))
@@ -8603,67 +8602,143 @@ Future<void> activateForTab() async {
     final ready = controller?.value.isInitialized == true;
     final playing = ready && controller!.value.isPlaying;
     final logo = channel.logo;
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      AspectRatio(
-        aspectRatio: 16 / 9,
-        child: Container(
-          clipBehavior: Clip.antiAlias,
-          decoration: BoxDecoration(
-            color: const Color(0xFF080808),
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: kBluePrimary.withOpacity(0.48), width: 1.3),
-            gradient: const LinearGradient(
-              begin: Alignment.topLeft, end: Alignment.bottomRight,
-              colors: [Color(0xFF241018), Color(0xFF090909), Color(0xFF120B0E)],
-            ),
-          ),
-          child: Stack(fit: StackFit.expand, children: [
-            Positioned(top: 16, left: 18, child: Row(children: [
-              Container(width: 7, height: 7,
-                decoration: BoxDecoration(color: playing ? const Color(0xFF35D07F) : Colors.white38,
-                  shape: BoxShape.circle)),
-              const SizedBox(width: 7),
-              Text(playing ? 'EM EMISSÃO' : 'RÁDIO KM',
-                style: const TextStyle(color: Colors.white70, fontSize: 9,
-                  fontWeight: FontWeight.w900, letterSpacing: 1.2)),
-            ])),
-            Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Container(
-                width: 180, height: 116, padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(color: Colors.black.withOpacity(0.36),
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: Colors.white.withOpacity(0.12))),
-                child: logo.isNotEmpty
-                  ? CachedNetworkImage(imageUrl: logo, fit: BoxFit.contain,
-                      errorWidget: (_, __, ___) => const Icon(Icons.radio_rounded, color: Colors.white70, size: 52))
-                  : const Icon(Icons.radio_rounded, color: Colors.white70, size: 52),
-              ),
-              const SizedBox(height: 17),
-              _RadioWaveform(active: playing),
-            ])),
-            if (_starting) const Center(child: CircularProgressIndicator(color: kBluePrimary)),
-            Positioned(right: 16, bottom: 13, child: IconButton(
-              tooltip: playing ? 'Pausar rádio' : 'Retomar rádio',
-              onPressed: !ready ? null : () async {
-                if (playing) { await controller!.pause(); } else { await controller!.play(); }
-                if (mounted) setState(() {});
-              },
-              icon: Icon(playing ? Icons.pause_circle_filled_rounded : Icons.play_circle_fill_rounded,
-                color: Colors.white, size: tv ? 34 : 30),
-            )),
-          ]),
-        ),
-      ),
-      const SizedBox(height: 10),
-      Text(channel.name, maxLines: 1, overflow: TextOverflow.ellipsis,
-        style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: tv ? 17 : 14)),
-      const SizedBox(height: 3),
-      const Text('RÁDIO EM DIRETO · KM',
-        style: TextStyle(color: Colors.white54, fontSize: 9,
-          fontWeight: FontWeight.w800, letterSpacing: 0.8)),
-    ]);
-  }
 
+    // A rádio ocupa a mesma coluna e proporção do preview TV.
+    // Como é áudio, OK/toque pausa ou retoma em vez de abrir fullscreen.
+    return InkWell(
+      focusNode: tv ? _tvPreviewFocus : null,
+      autofocus: tv,
+      onTap: !ready ? null : () async {
+        if (playing) {
+          await controller!.pause();
+        } else {
+          await controller!.play();
+        }
+        if (mounted) setState(() {});
+        widget.onStateChanged?.call();
+      },
+      borderRadius: BorderRadius.circular(16),
+      child: Builder(builder: (focusContext) {
+        final focused = Focus.of(focusContext).hasFocus;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AspectRatio(
+              aspectRatio: 16 / 9,
+              child: Container(
+                clipBehavior: Clip.antiAlias,
+                decoration: BoxDecoration(
+                  color: const Color(0xFF080808),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: focused ? kBlueSoft : kBluePrimary.withOpacity(0.42),
+                    width: focused ? 2.4 : 1.2,
+                  ),
+                  gradient: const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [Color(0xFF241018), Color(0xFF090909), Color(0xFF120B0E)],
+                  ),
+                ),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Positioned(
+                      top: 16,
+                      left: 18,
+                      child: Row(children: [
+                        Container(
+                          width: 7,
+                          height: 7,
+                          decoration: BoxDecoration(
+                            color: playing ? const Color(0xFF35D07F) : Colors.white38,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 7),
+                        Text(
+                          playing ? 'EM EMISSÃO' : 'RÁDIO KM',
+                          style: const TextStyle(
+                            color: Colors.white70,
+                            fontSize: 9,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 1.2,
+                          ),
+                        ),
+                      ]),
+                    ),
+                    Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: tv ? 180 : 150,
+                            height: tv ? 116 : 96,
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withOpacity(0.36),
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(color: Colors.white.withOpacity(0.12)),
+                            ),
+                            child: logo.isNotEmpty
+                                ? CachedNetworkImage(
+                                    imageUrl: logo,
+                                    fit: BoxFit.contain,
+                                    errorWidget: (_, __, ___) => Icon(
+                                      Icons.radio_rounded,
+                                      color: Colors.white70,
+                                      size: tv ? 52 : 44,
+                                    ),
+                                  )
+                                : Icon(
+                                    Icons.radio_rounded,
+                                    color: Colors.white70,
+                                    size: tv ? 52 : 44,
+                                  ),
+                          ),
+                          const SizedBox(height: 17),
+                          _RadioWaveform(active: playing),
+                        ],
+                      ),
+                    ),
+                    if (_starting)
+                      const Center(child: CircularProgressIndicator(color: kBluePrimary)),
+                    Positioned(
+                      right: 16,
+                      bottom: 13,
+                      child: Icon(
+                        playing ? Icons.pause_circle_filled_rounded : Icons.play_circle_fill_rounded,
+                        color: ready ? Colors.white : Colors.white38,
+                        size: tv ? 38 : 32,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 9),
+            Text(
+              channel.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w900,
+                fontSize: tv ? 16 : 14,
+              ),
+            ),
+            const SizedBox(height: 3),
+            const Text(
+              'Emissão em direto',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: Colors.white60, fontSize: 10),
+            ),
+          ],
+        );
+      }),
+    );
+  }
   Widget _miniChannelPlayer(bool tv) {
     if (_isRadio) return _radioPlayerPanel(tv);
     final touchFullscreen = tv || widget.wideLayout ||
