@@ -499,8 +499,11 @@ class KmStremioAddonClient {
     final unique = <String, _KmStremioCandidate>{};
     for (final batch in batches) {
       for (final candidate in batch) {
-        final url = candidate.stream.url;
-        if (url != null) unique.putIfAbsent(url, () => candidate);
+        final stream = candidate.stream;
+        final key = stream.url != null
+            ? 'http:${stream.url}'
+            : 'torrent:${stream.infoHash ?? stream.torrentUri ?? ''}';
+        if (key != 'torrent:') unique.putIfAbsent(key, () => candidate);
       }
     }
 
