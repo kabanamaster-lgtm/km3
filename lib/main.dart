@@ -1387,36 +1387,66 @@ class _HomeScreenState extends State<HomeScreen>
   Future<List<KMTrack>> _searchYtMusicTracks(
     String query, {
     int limit = 12,
+    bool strictSearch = false,
   }) async {
     final cleanQuery = query.trim();
     if (cleanQuery.isEmpty) return [];
     try {
-      final res = await _yt.search
-          .search(cleanQuery)
+      final res = await _yt.search.search(cleanQuery)
           .timeout(const Duration(seconds: 5));
-      final out = <KMTrack>[];
+      final ranked = <MapEntry<int, KMTrack>>[];
+      final queryCore = _normaliseVideoText(cleanQuery)
+          .replaceAll(RegExp(r'\\b(official|audio|video|music|song|songs|track|tracks)\\b'), ' ')
+          .replaceAll(RegExp(r'\\s+'), ' ').trim();
+      final wantedWords = queryCore.split(' ')
+          .where((word) => word.length > 1).toSet();
+      var order = 0;
       for (final v in res) {
         final vid = v.id.value.trim();
         final rawTitle = v.title.trim();
-        if (!_isAllowedMusicVideoDuration(v.duration)) continue;
-        if (vid.length != 11 || rawTitle.isEmpty ||
-            RegExp(r'\b(lyrics?|lyric video|karaoke|reaction|fan.?made|cover|nightcore|slowed|reverb|sped up|live concert)\b',
-                caseSensitive: false).hasMatch(rawTitle)) continue;
+        final rawAuthor = v.author.trim();
+        if (!_isAllowedMusicVideoDuration(v.duration) ||
+            vid.length != 11 || rawTitle.isEmpty ||
+            RegExp(r'\\b(lyrics?|lyric video|karaoke|reaction|fan.?made|cover|nightcore|slowed|reverb|sped up|live concert|compilation|remix)\\b',
+                caseSensitive: false).hasMatch(rawTitle)) {
+          order++;
+          continue;
+        }
+        final candidateTitle = _normaliseVideoText(rawTitle);
+        final candidateWords = candidateTitle.split(' ')
+            .where((word) => word.length > 1).toSet();
+        final overlap = wantedWords.isEmpty ? 1.0 :
+            wantedWords.intersection(candidateWords).length / wantedWords.length;
+        // A pesquisa global não deve misturar faixas com títulos apenas vagamente relacionados.
+        if (strictSearch && wantedWords.length >= 2 && overlap < 0.60) {
+          order++;
+          continue;
+        }
+        final author = _normaliseVideoText(rawAuthor);
+        final officialArtistChannel =
+            RegExp(r'\\b(official|vevo)\\b', caseSensitive: false).hasMatch(rawAuthor) ||
+            author.endsWith(' topic') ||
+            (author.length > 3 && candidateTitle.contains(author));
+        var score = (overlap * 100).round();
+        if (officialArtistChannel) score += 45;
+        if (RegExp(r'\\b(official audio|official music video|audio oficial|video oficial)\\b',
+            caseSensitive: false).hasMatch(rawTitle)) score += 25;
         final cover = v.thumbnails.highResUrl.isNotEmpty
             ? v.thumbnails.highResUrl
             : (v.thumbnails.mediumResUrl.isNotEmpty
                 ? v.thumbnails.mediumResUrl
                 : 'https://i.ytimg.com/vi/$vid/hqdefault.jpg');
-        out.add(KMTrack(
+        ranked.add(MapEntry(score * 1000 - order, KMTrack(
           title: _cleanVideoTitle(rawTitle),
-          artist: _splitArtistFromTitle(rawTitle, v.author),
+          artist: _splitArtistFromTitle(rawTitle, rawAuthor),
           coverUrl: cover,
           category: 'YouTube Music',
           youtubeVideoId: vid,
-        ));
-        if (out.length >= limit) break;
+        )));
+        order++;
       }
-      return out;
+      ranked.sort((a, b) => b.key.compareTo(a.key));
+      return ranked.take(limit).map((entry) => entry.value).toList();
     } catch (_) {
       return [];
     }
@@ -2581,8 +2611,8 @@ class _HomeScreenState extends State<HomeScreen>
 
       try {
         final res = await Future.wait([
-          _searchYtMusicTracks('$clean official audio', limit: 14),
-          _searchYtMusicTracks('$clean official music video', limit: 14),
+          _searchYtMusicTracks('$clean official audio', limit: 14, strictSearch: true),
+          _searchYtMusicTracks('$clean official music video', limit: 14, strictSearch: true),
           _searchYtMusicCollections(clean, KMCollectionType.album, limit: 12),
           _searchDeezerAlbums(clean, limit: 12),
           _searchYtMusicCollections(clean, KMCollectionType.artist, limit: 12),
