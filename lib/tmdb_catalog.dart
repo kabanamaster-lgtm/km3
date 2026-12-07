@@ -1901,7 +1901,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
     final selected = await showModalBottomSheet<double>(
       context: context,
       backgroundColor: const Color(0xFF151515),
-      builder: (context) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+      builder: (context) => SafeArea(child: FocusTraversalGroup(child: Column(mainAxisSize: MainAxisSize.min, children: [
         const ListTile(title: Text('Velocidade de reprodução', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900))),
         for (final speed in speeds)
           ListTile(
@@ -1911,7 +1911,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
             trailing: speed == _playbackSpeed ? const Icon(Icons.check, color: _accent) : null,
             onTap: () => Navigator.pop(context, speed),
           ),
-      ])),
+      ]))),
     );
     if (selected == null) return;
     await _channel.invokeMethod('setPlaybackSpeedNative', {'speed': selected});
@@ -1964,7 +1964,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
     final selected = await showModalBottomSheet<String>(
       context: context,
       backgroundColor: const Color(0xFF151515),
-      builder: (context) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+      builder: (context) => SafeArea(child: FocusTraversalGroup(child: Column(mainAxisSize: MainAxisSize.min, children: [
         const ListTile(title: Text('Tamanho da imagem', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900))),
         for (final entry in modes.entries)
           ListTile(
@@ -1973,7 +1973,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
             trailing: entry.key == _videoResizeMode ? const Icon(Icons.check, color: _accent) : null,
             onTap: () => Navigator.pop(context, entry.key),
           ),
-      ])),
+      ]))),
     );
     if (selected == null) return;
     await _channel.invokeMethod('setVideoResizeModeNative', {'mode': selected});
@@ -2118,6 +2118,31 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
             _close();
             return KeyEventResult.handled;
           }
+          if (key == LogicalKeyboardKey.mediaPlayPause) {
+            _togglePlayback();
+            _revealControls();
+            return KeyEventResult.handled;
+          }
+          if (key == LogicalKeyboardKey.mediaPlay) {
+            if (!_playing) _togglePlayback();
+            _revealControls();
+            return KeyEventResult.handled;
+          }
+          if (key == LogicalKeyboardKey.mediaPause) {
+            if (_playing) _togglePlayback();
+            _revealControls();
+            return KeyEventResult.handled;
+          }
+          if (key == LogicalKeyboardKey.mediaFastForward) {
+            _seekTo(_positionMs + 30000);
+            _revealControls();
+            return KeyEventResult.handled;
+          }
+          if (key == LogicalKeyboardKey.mediaRewind) {
+            _seekTo(_positionMs - 10000);
+            _revealControls();
+            return KeyEventResult.handled;
+          }
           if (key == LogicalKeyboardKey.select ||
               key == LogicalKeyboardKey.enter ||
               key == LogicalKeyboardKey.numpadEnter ||
@@ -2142,7 +2167,14 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
           }
           return KeyEventResult.ignored;
         },
-        child: FocusTraversalGroup(
+        child: Theme(
+          data: Theme.of(context).copyWith(
+            focusColor: _accent.withOpacity(0.28),
+            hoverColor: _accent.withOpacity(0.18),
+            splashColor: _accent.withOpacity(0.16),
+            highlightColor: _accent.withOpacity(0.10),
+          ),
+          child: FocusTraversalGroup(
           policy: ReadingOrderTraversalPolicy(),
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
@@ -2223,6 +2255,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
               ),
             ])),
             ]),
+          ),
           ),
         ),
       ),
