@@ -7008,6 +7008,10 @@ class _HomeScreenState extends State<HomeScreen>
                                         child: _CardBtn(
                                           radius: 18,
                                           active: _tab == item.$2,
+                                          // Give the Android TV top navigation the
+                                          // initial remote focus so it is immediately
+                                          // usable with the D-pad after launch.
+                                          autofocus: tv && item.$2 == 0,
                                           onTap: () {
                                             _selectTab(item.$2);
                                             if (item.$2 == 1) {
