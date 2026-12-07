@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:webview_flutter/webview_flutter.dart';
+import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 import 'nuvio_providers.dart';
 
 const _accent = Color(0xFFE50935);
@@ -513,9 +514,6 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
         seasonNumber: seasonNumber,
         episodeNumber: episodeNumber,
       );
-      final subtitles = KmNuvioRules.prioritizePortuguese(
-        directStreams.expand((stream) => stream.subtitles),
-      );
       if (!mounted) return;
       final playableStreams = directStreams.where((stream) => stream.isDirectHttp).toList();
       if (playableStreams.isEmpty) throw Exception('Os plugins não devolveram ligações HTTP reproduzíveis.');
@@ -526,7 +524,6 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
         builder: (_) => KmMediaPlayerScreen(
           title: playbackTitle,
           streams: playableStreams,
-          subtitles: subtitles,
           wideLayout: widget.wideLayout,
         ),
       ));
@@ -565,11 +562,37 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
     );
   }
 
+  bool _trailerBusy = false;
+
   Future<void> _trailer() async {
-    if (_videos.isEmpty) return;
-    Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => KmTrailerScreen(videoKey: _videos.first['key'].toString()),
-    ));
+    if (_trailerBusy) return;
+    setState(() => _trailerBusy = true);
+    try {
+      String? videoKey = _videos.isNotEmpty ? _videos.first['key']?.toString() : null;
+      if (videoKey == null || videoKey.isEmpty) {
+        final yt = YoutubeExplode();
+        try {
+          final query = '${widget.item.title} ${widget.item.year} official trailer';
+          final results = await yt.search.search(query);
+          if (results.isNotEmpty) videoKey = results.first.id.value;
+        } finally {
+          yt.close();
+        }
+      }
+      if (!mounted) return;
+      if (videoKey == null || videoKey.isEmpty) {
+        throw Exception('Não foi encontrado um trailer no YouTube.');
+      }
+      await Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => KmTrailerScreen(videoKey: videoKey!, wideLayout: widget.wideLayout),
+      ));
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(error.toString().replaceFirst('Exception: ', '')),
+      ));
+    } finally {
+      if (mounted) setState(() => _trailerBusy = false);
+    }
   }
 
   @override
@@ -626,7 +649,8 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
               disabled: _playbackBusy,
               autofocus: true,
             ),
-            _Action(label: 'Trailer', icon: Icons.play_circle_outline, onTap: _trailer, disabled: _videos.isEmpty),
+            _Action(label: _trailerBusy ? 'A procurar...' : 'Trailer',
+        icon: Icons.play_circle_outline, onTap: _trailer, disabled: _trailerBusy),
             _Action(label: widget.isFavorite(widget.item) ? 'Adicionado' : 'Adicionar à minha lista', icon: widget.isFavorite(widget.item) ? Icons.check_rounded : Icons.add_rounded,
               onTap: () { widget.onToggleFavorite(widget.item); setState(() {}); }),
             if (tv) _Action(label: 'Voltar', icon: Icons.arrow_back, onTap: () => Navigator.pop(context)),
@@ -883,12 +907,10 @@ class KmMediaPlayerScreen extends StatefulWidget {
     super.key,
     required this.title,
     required this.streams,
-    required this.subtitles,
     this.wideLayout = false,
   });
   final String title;
   final List<KmMediaStream> streams;
-  final List<KmMediaSubtitle> subtitles;
   final bool wideLayout;
 
   @override
@@ -917,7 +939,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
   @override
   void initState() {
     super.initState();
-    _selectedSubtitle = _preferredSubtitle();
+    _selectedSubtitle = _preferredSubtitleFor(widget.streams.first);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -938,11 +960,12 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
 
   bool _forcedLandscape = false;
 
-  KmMediaSubtitle? _preferredSubtitle() {
-    for (final subtitle in widget.subtitles) {
+  KmMediaSubtitle? _preferredSubtitleFor(KmMediaStream stream) {
+    final subtitles = KmNuvioRules.prioritizePortuguese(stream.subtitles);
+    for (final subtitle in subtitles) {
       if (subtitle.isEuropeanPortuguese) return subtitle;
     }
-    for (final subtitle in widget.subtitles) {
+    for (final subtitle in subtitles) {
       if (subtitle.isBrazilianPortuguese) return subtitle;
     }
     return null;
@@ -989,7 +1012,10 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
       if (!stream.isDirectHttp) continue;
       try {
         if (!mounted) { _switching = false; return; }
-        setState(() => _sourceIndex = candidate);
+        setState(() {
+          _sourceIndex = candidate;
+          _selectedSubtitle = _preferredSubtitleFor(stream);
+        });
         final playbackUrl = stream.url!;
         final mimeType = playbackUrl.toLowerCase().contains('.m3u8')
             ? 'application/x-mpegURL'
@@ -1133,6 +1159,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
 
   Future<void> _showSubtitles() async {
     var sheetSubtitleSize = _subtitleSize;
+    final availableSubtitles = widget.streams[_sourceIndex].subtitles;
     final selected = await showModalBottomSheet<String>(
       context: context,
       backgroundColor: const Color(0xFF151515),
@@ -1149,7 +1176,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
             title: const Text('Sem legendas', style: TextStyle(color: Colors.white)),
             onTap: () => Navigator.pop(context, ''),
           ),
-          for (final subtitle in widget.subtitles)
+          for (final subtitle in availableSubtitles)
             ListTile(
               leading: Icon(subtitle.url == _selectedSubtitle?.url ? Icons.radio_button_checked : Icons.radio_button_off, color: subtitle.url == _selectedSubtitle?.url ? _accent : Colors.white54),
               title: Text(subtitle.language, style: const TextStyle(color: Colors.white)),
@@ -1219,7 +1246,9 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
     _bufferingTimer?.cancel();
     _channel.invokeMethod('stopNative').catchError((_) {});
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-    if (_forcedLandscape) SystemChrome.setPreferredOrientations(const []);
+    if (_forcedLandscape) {
+      SystemChrome.setPreferredOrientations(const [DeviceOrientation.portraitUp]);
+    }
     super.dispose();
   }
 
@@ -1342,8 +1371,9 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
 }
 
 class KmTrailerScreen extends StatefulWidget {
-  const KmTrailerScreen({super.key, required this.videoKey});
+  const KmTrailerScreen({super.key, required this.videoKey, this.wideLayout = false});
   final String videoKey;
+  final bool wideLayout;
   @override
   State<KmTrailerScreen> createState() => _KmTrailerScreenState();
 }
@@ -1351,28 +1381,51 @@ class KmTrailerScreen extends StatefulWidget {
 class _KmTrailerScreenState extends State<KmTrailerScreen> {
   late final WebViewController _controller;
   bool _loading = true;
+  bool _forcedLandscape = false;
   @override
   void initState() {
     super.initState();
+    if (defaultTargetPlatform == TargetPlatform.android && !widget.wideLayout) {
+      _forcedLandscape = true;
+      SystemChrome.setPreferredOrientations(const [
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
+    }
     _controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setMediaPlaybackRequiresUserGesture(false)
       ..setBackgroundColor(Colors.black)
       ..setNavigationDelegate(NavigationDelegate(
         onPageFinished: (_) { if (mounted) setState(() => _loading = false); },
       ))
-      ..loadRequest(Uri.parse('https://www.youtube-nocookie.com/embed/' + widget.videoKey + '?autoplay=1&rel=0&cc_load_policy=0&hl=en&cc_lang_pref=en&iv_load_policy=3&playsinline=1'));
+      ..loadRequest(Uri.parse('https://www.youtube-nocookie.com/embed/' + widget.videoKey +
+        '?autoplay=1&rel=0&cc_load_policy=0&hl=pt-PT&cc_lang_pref=pt&iv_load_policy=3&playsinline=0'));
   }
+
+  @override
+  void dispose() {
+    if (_forcedLandscape) {
+      SystemChrome.setPreferredOrientations(const [DeviceOrientation.portraitUp]);
+    }
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: Colors.black,
-    appBar: AppBar(
-      backgroundColor: Colors.black,
-      foregroundColor: Colors.white,
-      title: const Text('Trailer', style: TextStyle(fontWeight: FontWeight.w800)),
-    ),
     body: Stack(children: [
       Positioned.fill(child: WebViewWidget(controller: _controller)),
       if (_loading) const Center(child: CircularProgressIndicator(color: _accent)),
+      Positioned(
+        top: MediaQuery.paddingOf(context).top + 8,
+        left: 8,
+        child: IconButton(
+          tooltip: 'Voltar',
+          onPressed: () => Navigator.of(context).pop(),
+          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+        ),
+      ),
     ]),
   );
 }

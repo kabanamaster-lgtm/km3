@@ -611,8 +611,6 @@ void main() {
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setPreferredOrientations([
     DeviceOrientation.portraitUp,
-    DeviceOrientation.landscapeLeft,
-    DeviceOrientation.landscapeRight,
   ]);
   runApp(const KMApp());
 }
@@ -738,6 +736,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   final List<KMTrack> _favTracks = [];
   final List<KMCollectionItem> _favAlbums = [];
+  final List<KMCollectionItem> _favArtists = [];
   final List<KmMediaItem> _favMovies = [];
   final List<KmMediaItem> _favSeries = [];
 
@@ -836,12 +835,28 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _detectTvDevice() async {
+    var isTv = false;
     try {
-      final isTv = await _newPipeChannel.invokeMethod<bool>('isTvDevice') ?? false;
-      if (mounted) setState(() => _isTvDevice = isTv);
-    } catch (_) {
-      if (mounted) setState(() => _isTvDevice = false);
+      isTv = await _newPipeChannel.invokeMethod<bool>('isTvDevice') ?? false;
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() => _isTvDevice = isTv);
+    if (isTv) {
+      await SystemChrome.setPreferredOrientations(const []);
+      return;
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (MediaQuery.sizeOf(context).shortestSide < 600) {
+        SystemChrome.setPreferredOrientations(const [DeviceOrientation.portraitUp]);
+      } else {
+        SystemChrome.setPreferredOrientations(const [
+          DeviceOrientation.portraitUp,
+          DeviceOrientation.landscapeLeft,
+          DeviceOrientation.landscapeRight,
+        ]);
+      }
+    });
   }
 
   String _decodeHtmlEntities(String input) {
@@ -884,6 +899,11 @@ class _HomeScreenState extends State<HomeScreen>
         _favAlbums
           ..clear()
           ..addAll(((s['favAlbums'] as List?) ?? [])
+              .whereType<Map>()
+              .map((e) => KMCollectionItem.fromJson(e)));
+        _favArtists
+          ..clear()
+          ..addAll(((s['favArtists'] as List?) ?? [])
               .whereType<Map>()
               .map((e) => KMCollectionItem.fromJson(e)));
         _favMovies
@@ -1620,6 +1640,7 @@ class _HomeScreenState extends State<HomeScreen>
   Future<void> _saveFavs() => _cache.write({
         'favTracks': _favTracks.map((e) => e.toJson()).toList(),
         'favAlbums': _favAlbums.map((e) => e.toJson()).toList(),
+        'favArtists': _favArtists.map((e) => e.toJson()).toList(),
         'favMovies': _favMovies.map((e) => e.toStoredJson()).toList(),
         'favSeries': _favSeries.map((e) => e.toStoredJson()).toList(),
       });
@@ -2151,6 +2172,22 @@ class _HomeScreenState extends State<HomeScreen>
 
   bool _isFavAlbum(KMCollectionItem a) =>
       _favAlbums.any((x) => x.favKey == a.favKey);
+
+  bool _isFavArtist(KMCollectionItem a) =>
+      _favArtists.any((x) => x.favKey == a.favKey);
+
+  void _toggleFavArtist(KMCollectionItem artist) {
+    if (artist.type != KMCollectionType.artist) return;
+    setState(() {
+      final index = _favArtists.indexWhere((x) => x.favKey == artist.favKey);
+      if (index >= 0) {
+        _favArtists.removeAt(index);
+      } else {
+        _favArtists.insert(0, artist);
+      }
+    });
+    _saveFavs();
+  }
 
   void _toggleFavAlbum(KMCollectionItem a) {
     setState(() {
@@ -4781,13 +4818,20 @@ class _HomeScreenState extends State<HomeScreen>
                                 ),
                               ),
                             ),
-                            if (favAlbum && it.type == KMCollectionType.album)
+                            if ((favAlbum && it.type == KMCollectionType.album) ||
+                                it.type == KMCollectionType.artist)
                               Positioned(
                                 top: 6,
                                 right: 6,
-                                child: _heart(_isFavAlbum(it),
-                                    () => _toggleFavAlbum(it),
-                                    size: 16),
+                                child: _heart(
+                                  it.type == KMCollectionType.artist
+                                      ? _isFavArtist(it)
+                                      : _isFavAlbum(it),
+                                  () => it.type == KMCollectionType.artist
+                                      ? _toggleFavArtist(it)
+                                      : _toggleFavAlbum(it),
+                                  size: 16,
+                                ),
                               ),
                           ],
                         ),
@@ -5017,11 +5061,11 @@ class _HomeScreenState extends State<HomeScreen>
                         ClipRRect(
                           borderRadius: BorderRadius.circular(10),
                           child: CachedNetworkImage(imageUrl: t.coverUrl,
-                              width: 46,
-                              height: 46,
+                              width: tv ? 62 : 46,
+                              height: tv ? 62 : 46,
                               fit: BoxFit.cover,
                               errorWidget: (_, __, ___) => Container(
-                                  width: 54, height: 54, color: Colors.white12)),
+                                  width: tv ? 62 : 46, height: tv ? 62 : 46, color: Colors.white12)),
                         ),
                         const SizedBox(width: 12),
                         Expanded(
@@ -5680,73 +5724,65 @@ class _HomeScreenState extends State<HomeScreen>
 
   Widget _favoritesView(bool tv) {
     final radioFavorites = _tvScreenKey.currentState?.favoriteRadios ?? const <_KMTvChannel>[];
-    final total = _favAlbums.length + _favTracks.length + _favMovies.length + _favSeries.length + radioFavorites.length;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(children: [
-          const Expanded(child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('A tua biblioteca',
-                  style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900)),
-              SizedBox(height: 4),
-              Text('Tudo o que guardaste num só lugar',
-                  style: TextStyle(color: Colors.white54, fontSize: 11)),
-            ],
-          )),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(color: kCardDark, borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: kBlueSoft.withOpacity(0.2))),
-            child: Text('$total guardados',
-                style: const TextStyle(color: kBlueSoft, fontSize: 11, fontWeight: FontWeight.w800)),
-          ),
-        ]),
-        const SizedBox(height: 20),
-        if (_favAlbums.isEmpty && _favTracks.isEmpty && _favMovies.isEmpty && _favSeries.isEmpty && radioFavorites.isEmpty)
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 34),
-            decoration: BoxDecoration(color: kCardDark, borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: Colors.white.withOpacity(0.06))),
-            child: const Column(children: [
-              Icon(Icons.favorite_border_rounded, color: kBlueSoft, size: 38),
-              SizedBox(height: 12),
-              Text('Ainda não tens favoritos',
-                  style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800)),
-              SizedBox(height: 6),
-              Text('Guarda músicas, álbuns, filmes, séries e rádios para os encontrares aqui.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: Colors.white54, fontSize: 12)),
-            ]),
-          ),
-        if (_favAlbums.isNotEmpty)
-          FocusTraversalGroup(
-            policy: ReadingOrderTraversalPolicy(),
-            child: _carouselItems(title: 'Os meus álbuns', items: _favAlbums,
-              tv: tv, favAlbum: true, autofocusFirst: tv,
-              firstItemFocusNode: _favAlbumFocus),
-          ),
-        if (_favAlbums.isNotEmpty && _favTracks.isNotEmpty)
-          const SizedBox(height: 26),
-        if (_favTracks.isNotEmpty)
-          _trackList(title: 'As minhas músicas', tracks: _favTracks,
-              tv: tv, queueTitle: 'Favoritos'),
-        if (radioFavorites.isNotEmpty) ...[
-          const SizedBox(height: 26),
-          _radioFavoritesCarousel(radioFavorites, tv),
-        ],
-        if (_favMovies.isNotEmpty) ...[
-          const SizedBox(height: 26),
-          _mediaFavoritesCarousel('Os meus filmes', _favMovies, tv),
-        ],
-        if (_favSeries.isNotEmpty) ...[
-          const SizedBox(height: 26),
-          _mediaFavoritesCarousel('As minhas séries', _favSeries, tv),
-        ],
+    final total = _favMovies.length + _favSeries.length + _favAlbums.length +
+        _favArtists.length + _favTracks.length + radioFavorites.length;
+    final hasMedia = _favMovies.isNotEmpty || _favSeries.isNotEmpty;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('A tua biblioteca', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900)),
+          SizedBox(height: 4),
+          Text('Tudo o que guardaste num só lugar', style: TextStyle(color: Colors.white54, fontSize: 11)),
+        ])),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(color: kCardDark, borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: kBlueSoft.withOpacity(0.2))),
+          child: Text('$total guardados', style: const TextStyle(color: kBlueSoft, fontSize: 11, fontWeight: FontWeight.w800)),
+        ),
+      ]),
+      const SizedBox(height: 20),
+      if (total == 0)
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 34),
+          decoration: BoxDecoration(color: kCardDark, borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: Colors.white.withOpacity(0.06))),
+          child: const Column(children: [
+            Icon(Icons.favorite_border_rounded, color: kBlueSoft, size: 38),
+            SizedBox(height: 12),
+            Text('Ainda não tens favoritos', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800)),
+            SizedBox(height: 6),
+            Text('Guarda filmes, séries, álbuns, artistas e músicas para os encontrares aqui.',
+              textAlign: TextAlign.center, style: TextStyle(color: Colors.white54, fontSize: 12)),
+          ]),
+        ),
+      if (hasMedia) ...[
+        const Padding(
+          padding: EdgeInsets.only(left: 4, bottom: 8),
+          child: Text('Filmes & Séries', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800)),
+        ),
+        if (_favMovies.isNotEmpty) _mediaFavoritesCarousel('Filmes', _favMovies, tv),
+        if (_favSeries.isNotEmpty) _mediaFavoritesCarousel('Séries', _favSeries, tv),
       ],
-    );
+      if (_favAlbums.isNotEmpty) ...[
+        const SizedBox(height: 22),
+        _carouselItems(title: 'Álbuns', items: _favAlbums, tv: tv, favAlbum: true,
+          autofocusFirst: tv, firstItemFocusNode: _favAlbumFocus),
+      ],
+      if (_favArtists.isNotEmpty) ...[
+        const SizedBox(height: 22),
+        _carouselItems(title: 'Artistas', items: _favArtists, tv: tv, circle: true),
+      ],
+      if (_favTracks.isNotEmpty) ...[
+        const SizedBox(height: 22),
+        _trackList(title: 'Músicas', tracks: _favTracks, tv: tv, queueTitle: 'Favoritos'),
+      ],
+      if (radioFavorites.isNotEmpty) ...[
+        const SizedBox(height: 22),
+        _radioFavoritesCarousel(radioFavorites, tv),
+      ],
+    ]);
   }
 
   double _mediaAspectRatio(KMTrack t, bool ready, {required bool tv}) {
@@ -6846,25 +6882,64 @@ class _HomeScreenState extends State<HomeScreen>
                                 alignment: Alignment.centerLeft,
                                 child: _logoBadge(size: 46),
                               ),
+                              if (tv)
+                                Align(
+                                  alignment: Alignment.center,
+                                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                    for (final item in const [
+                                      ('Início', 0), ('Pesquisa', 1), ('TV', 3),
+                                      ('Filmes', 5), ('Séries', 6), ('Favoritos', 7),
+                                    ])
+                                      Padding(
+                                        padding: const EdgeInsets.symmetric(horizontal: 3),
+                                        child: _CardBtn(
+                                          radius: 18,
+                                          active: _tab == item.$2,
+                                          onTap: () {
+                                            _selectTab(item.$2);
+                                            if (item.$2 == 1) {
+                                              WidgetsBinding.instance.addPostFrameCallback((_) {
+                                                if (mounted) _searchFocus.requestFocus();
+                                              });
+                                            }
+                                          },
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                                            decoration: BoxDecoration(
+                                              color: _tab == item.$2 ? Colors.white.withOpacity(0.12) : Colors.transparent,
+                                              borderRadius: BorderRadius.circular(18),
+                                              border: Border.all(color: _tab == item.$2
+                                                ? kBlueSoft.withOpacity(0.85)
+                                                : Colors.white.withOpacity(0.08)),
+                                            ),
+                                            child: Text(item.$1, style: TextStyle(
+                                              color: _tab == item.$2 ? Colors.white : Colors.white70,
+                                              fontSize: 12, fontWeight: _tab == item.$2 ? FontWeight.w800 : FontWeight.w600)),
+                                          ),
+                                        ),
+                                      ),
+                                  ]),
+                                ),
                               Align(
                                 alignment: Alignment.centerRight,
                                 child: Row(mainAxisSize: MainAxisSize.min, children: [
-                                  _CardBtn(
-                                    radius: 22,
-                                    active: _tab == 1,
-                                    onTap: () {
-                                      _selectTab(1);
-                                      WidgetsBinding.instance.addPostFrameCallback((_) {
-                                        if (mounted) FocusScope.of(context).requestFocus(_searchFocus);
-                                      });
-                                    },
-                                    child: Padding(
-                                      padding: const EdgeInsets.all(9),
-                                      child: Icon(Icons.search_rounded,
-                                        color: _tab == 1 ? Colors.white : Colors.white70,
-                                        size: 25),
+                                  if (!tv)
+                                    _CardBtn(
+                                      radius: 22,
+                                      active: _tab == 1,
+                                      onTap: () {
+                                        _selectTab(1);
+                                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                                          if (mounted) FocusScope.of(context).requestFocus(_searchFocus);
+                                        });
+                                      },
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(9),
+                                        child: Icon(Icons.search_rounded,
+                                          color: _tab == 1 ? Colors.white : Colors.white70,
+                                          size: 25),
+                                      ),
                                     ),
-                                  ),
                                   IconButton(
                                     tooltip: 'Definições',
                                     onPressed: _showSettingsDialog,
@@ -7015,42 +7090,39 @@ class _HomeScreenState extends State<HomeScreen>
                                                         firstItemFocusNode: tv ? _searchTrackResultFocus : null,
                                                       ),
                                                     ],
-                                                    if (_searchArtists.isNotEmpty) ...[
-                                                      const SizedBox(height: 18),
-                                                      _carouselItems(
-                                                          title: 'Artistas',
-                                                          items: _searchArtists,
-                                                          tv: wideLayout,
-                                                          circle: true,
-                                                          firstItemFocusNode: tv ? _searchArtistResultFocus : null),
+                                                    if (_searchMovies.isNotEmpty || _searchSeries.isNotEmpty) ...[
+                                                      const Padding(
+                                                        padding: EdgeInsets.only(left: 4, top: 8, bottom: 8),
+                                                        child: Text('Filmes & Séries',
+                                                          style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800)),
+                                                      ),
+                                                      if (_searchMovies.isNotEmpty)
+                                                        _searchMediaCarousel('Filmes', _searchMovies, wideLayout),
+                                                      if (_searchSeries.isNotEmpty)
+                                                        _searchMediaCarousel('Séries', _searchSeries, wideLayout),
                                                     ],
                                                     if (_searchAlbums.isNotEmpty) ...[
-                                                      const SizedBox(
-                                                          height: 18),
-                                                      _carouselItems(
-                                                          title: 'Álbuns',
-                                                          items: _searchAlbums,
-                                                          tv: wideLayout,
-                                                          favAlbum: true,
-                                                          firstItemFocusNode: tv ? _searchAlbumResultFocus : null),
+                                                      const SizedBox(height: 18),
+                                                      _carouselItems(title: 'Álbuns', items: _searchAlbums,
+                                                        tv: wideLayout, favAlbum: true,
+                                                        firstItemFocusNode: tv ? _searchAlbumResultFocus : null),
                                                     ],
-                                                    if (_searchTracks
-                                                        .isNotEmpty) ...[
-                                                      const SizedBox(
-                                                          height: 20),
-                                                      _trackList(
-                                                          title: 'Músicas',
-                                                          tracks:
-                                                              _searchTracks,
-                                                          tv: wideLayout,
-                                                          queueTitle:
-                                                              'Pesquisa',
-                                                          firstItemFocusNode: tv ? _searchTrackResultFocus : null),
+                                                    if (_searchArtists.isNotEmpty) ...[
+                                                      const SizedBox(height: 18),
+                                                      _carouselItems(title: 'Artistas', items: _searchArtists,
+                                                        tv: wideLayout, circle: true,
+                                                        firstItemFocusNode: tv ? _searchArtistResultFocus : null),
                                                     ],
-                                                    if (_searchMovies.isNotEmpty) _searchMediaCarousel('Filmes', _searchMovies, wideLayout),
-                                                    if (_searchSeries.isNotEmpty) _searchMediaCarousel('Séries', _searchSeries, wideLayout),
-                                                    if (globalTvMatches.isNotEmpty) _searchChannelCarousel('Televisão', globalTvMatches, wideLayout, radios: false),
-                                                    if (globalRadioMatches.isNotEmpty) _searchChannelCarousel('Rádios', globalRadioMatches, wideLayout, radios: true),
+                                                    if (_searchTracks.isNotEmpty) ...[
+                                                      const SizedBox(height: 20),
+                                                      _trackList(title: 'Músicas', tracks: _searchTracks,
+                                                        tv: wideLayout, queueTitle: 'Pesquisa',
+                                                        firstItemFocusNode: tv ? _searchTrackResultFocus : null),
+                                                    ],
+                                                    if (globalTvMatches.isNotEmpty)
+                                                      _searchChannelCarousel('Televisão', globalTvMatches, wideLayout, radios: false),
+                                                    if (globalRadioMatches.isNotEmpty)
+                                                      _searchChannelCarousel('Rádios', globalRadioMatches, wideLayout, radios: true),
                                                     if (_mediaSearchLoading) const Padding(padding: EdgeInsets.all(14), child: Center(child: CircularProgressIndicator(color: kBluePrimary))),
                                                     if (!_searching && !_mediaSearchLoading && _searchCtrl.text.trim().isNotEmpty &&
                                                         _searchArtists.isEmpty && _searchAlbums.isEmpty && _searchTracks.isEmpty && _searchMovies.isEmpty && _searchSeries.isEmpty && globalTvMatches.isEmpty && globalRadioMatches.isEmpty)

@@ -135,6 +135,7 @@ class KmNuvioProviderRegistry {
     'https://raw.githubusercontent.com/jaredhowland/d3adlyrocket-all-in-one-nuvio/refs/heads/main/manifest.json',
     'https://raw.githubusercontent.com/michat88/nuvio-providers/refs/heads/main/manifest.json',
     'https://raw.githubusercontent.com/D3adlyRocket/Nuvio-TV/refs/heads/main/manifest.json',
+    'https://raw.githubusercontent.com/ptmy53/nuvio-plugins/main/manifest.json',
   ];
 
   static const List<String> _preferredProviders = [
@@ -142,6 +143,7 @@ class KmNuvioProviderRegistry {
     'moviesmod', 'moviebox', 'streamflix', 'cinevibe', 'animekai',
     '4khdhub', 'uhdmovies', 'animepahe', 'hdhub4u', 'moviesdrive',
     'vidnest-anime', 'vidrock', 'xprime', 'allwish', 'allanime',
+    'anthology_plus', 'vidmody', 'cinemacity', 'csnuvio-watch2movies',
   ];
 
   final http.Client _client;
@@ -508,7 +510,13 @@ class KmNuvioProviderRegistry {
         final filename = (raw['filename'] ?? '').toString().trim();
         final types = (raw['supportedTypes'] as List? ?? const [])
             .map((value) => value.toString().toLowerCase()).toSet();
-        if (!enabled || id.isEmpty || filename.isEmpty || !types.contains(mediaType)) {
+        final languages = (raw['contentLanguage'] as List? ?? const [])
+            .map((value) => value.toString().toLowerCase()).toSet();
+        final isNewCommunityRepo = repository == 'ptmy53/nuvio-plugins';
+        final languageMatches = !isNewCommunityRepo || languages.isEmpty ||
+            languages.any((language) => const {'en', 'pt', 'es'}.contains(language));
+        if (!enabled || id.isEmpty || filename.isEmpty ||
+            !types.contains(mediaType) || !languageMatches) {
           continue;
         }
         candidates.add(_KmNuvioProvider(
