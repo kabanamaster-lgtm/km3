@@ -467,7 +467,11 @@ class KmStremioAddonClient {
       return <KmMediaStream>[];
     }
     final contentIdBase = imdbId.trim();
-    final isImdbId = RegExp(r'^tt[0-9]+
+    final isImdbId = RegExp(r'^tt[0-9]+$').hasMatch(contentIdBase);
+    final isTmdbId = RegExp(r'^tmdb:[0-9]+$').hasMatch(contentIdBase);
+    if (!isImdbId && !isTmdbId) {
+      return <KmMediaStream>[];
+    }
     if (mediaType == 'series' &&
         (seasonNumber == null ||
             episodeNumber == null ||
@@ -521,142 +525,6 @@ class KmStremioAddonClient {
           if (stream.quality == 'Auto') return 5;
           if (height != null) return 6;
           return 7;
-        }
-
-        final quality = qualityRank(a.stream).compareTo(qualityRank(b.stream));
-        if (quality != 0) return quality;
-        final speed = a.responseTimeMs.compareTo(b.responseTimeMs);
-        return speed != 0 ? speed : a.sourceOrder.compareTo(b.sourceOrder);
-      });
-
-    return sorted.map((candidate) => candidate.stream).toList();
-  }
-
-  void dispose() => _client.close();
-}
-).hasMatch(contentIdBase);
-    final isTmdbId = RegExp(r'^tmdb:[0-9]+
-    if (mediaType == 'series' &&
-        (seasonNumber == null ||
-            episodeNumber == null ||
-            seasonNumber < 0 ||
-            episodeNumber < 1)) {
-      return <KmMediaStream>[];
-    }
-
-    final urls = manifestUrls
-        .map((value) => value.trim())
-        .where((value) => _isHttpUri(Uri.tryParse(value)))
-        .toSet()
-        .toList();
-    if (urls.isEmpty) return <KmMediaStream>[];
-
-    final contentId = mediaType == 'movie'
-        ? imdbId
-        : '$imdbId:$seasonNumber:$episodeNumber';
-
-    // Query configured addons concurrently so a slow addon does not delay
-    // results from faster addons. Each addon has independent timeouts.
-    final batches = await Future.wait(
-      urls.asMap().entries.map((entry) => _queryAddon(
-            rawUrl: entry.value,
-            mediaType: mediaType,
-            contentId: contentId,
-            sourceOrder: entry.key,
-          )),
-    );
-
-    final unique = <String, _KmStremioCandidate>{};
-    for (final batch in batches) {
-      for (final candidate in batch) {
-        final stream = candidate.stream;
-        final key = stream.url != null
-            ? 'http:${stream.url}'
-            : 'torrent:${stream.infoHash ?? stream.torrentUri ?? ''}:${stream.fileIndex ?? -1}';
-        if (key != 'torrent:') unique.putIfAbsent(key, () => candidate);
-      }
-    }
-
-    final sorted = unique.values.toList()
-      ..sort((a, b) {
-        int qualityRank(KmMediaStream stream) {
-          final height = stream.qualityHeight;
-          if (height != null && height >= 2160) return 0;
-          if (height != null && height >= 1440) return 1;
-          if (height != null && height >= 1080) return 2;
-          if (height != null && height >= 720) return 3;
-          if (stream.quality == 'Auto') return 4;
-          if (height != null) return 5;
-          return 6;
-        }
-
-        final quality = qualityRank(a.stream).compareTo(qualityRank(b.stream));
-        if (quality != 0) return quality;
-        final speed = a.responseTimeMs.compareTo(b.responseTimeMs);
-        return speed != 0 ? speed : a.sourceOrder.compareTo(b.sourceOrder);
-      });
-
-    return sorted.map((candidate) => candidate.stream).toList();
-  }
-
-  void dispose() => _client.close();
-}
-).hasMatch(contentIdBase);
-    if (!isImdbId && !isTmdbId) {
-      return <KmMediaStream>[];
-    }
-    if (mediaType == 'series' &&
-        (seasonNumber == null ||
-            episodeNumber == null ||
-            seasonNumber < 0 ||
-            episodeNumber < 1)) {
-      return <KmMediaStream>[];
-    }
-
-    final urls = manifestUrls
-        .map((value) => value.trim())
-        .where((value) => _isHttpUri(Uri.tryParse(value)))
-        .toSet()
-        .toList();
-    if (urls.isEmpty) return <KmMediaStream>[];
-
-    final contentId = mediaType == 'movie'
-        ? imdbId
-        : '$imdbId:$seasonNumber:$episodeNumber';
-
-    // Query configured addons concurrently so a slow addon does not delay
-    // results from faster addons. Each addon has independent timeouts.
-    final batches = await Future.wait(
-      urls.asMap().entries.map((entry) => _queryAddon(
-            rawUrl: entry.value,
-            mediaType: mediaType,
-            contentId: contentId,
-            sourceOrder: entry.key,
-          )),
-    );
-
-    final unique = <String, _KmStremioCandidate>{};
-    for (final batch in batches) {
-      for (final candidate in batch) {
-        final stream = candidate.stream;
-        final key = stream.url != null
-            ? 'http:${stream.url}'
-            : 'torrent:${stream.infoHash ?? stream.torrentUri ?? ''}:${stream.fileIndex ?? -1}';
-        if (key != 'torrent:') unique.putIfAbsent(key, () => candidate);
-      }
-    }
-
-    final sorted = unique.values.toList()
-      ..sort((a, b) {
-        int qualityRank(KmMediaStream stream) {
-          final height = stream.qualityHeight;
-          if (height != null && height >= 2160) return 0;
-          if (height != null && height >= 1440) return 1;
-          if (height != null && height >= 1080) return 2;
-          if (height != null && height >= 720) return 3;
-          if (stream.quality == 'Auto') return 4;
-          if (height != null) return 5;
-          return 6;
         }
 
         final quality = qualityRank(a.stream).compareTo(qualityRank(b.stream));
