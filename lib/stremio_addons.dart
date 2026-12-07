@@ -363,13 +363,6 @@ class KmStremioAddonClient {
 
         final url = (stream['url'] ?? '').toString().trim();
         final uri = Uri.tryParse(url);
-        if (uri == null ||
-            !_isHttpUri(uri) ||
-            RegExp(r'\.torrent(?:$|[?#])', caseSensitive: false)
-                .hasMatch(url)) {
-          continue;
-        }
-
         final behavior = stream['behaviorHints'];
         final filename = behavior is Map
             ? (behavior['filename'] ?? '').toString()
@@ -379,10 +372,40 @@ class KmStremioAddonClient {
           stream['title'],
           stream['description'],
           filename,
-          uri.pathSegments.isEmpty ? '' : uri.pathSegments.last,
+          if (uri != null && uri.pathSegments.isNotEmpty) uri.pathSegments.last,
         ].where((value) => value != null && value.toString().trim().isNotEmpty)
             .join(' ');
 
+        final isTorrentFile = RegExp(r'\.torrent(?:$|[?#])',
+            caseSensitive: false).hasMatch(url);
+        final isDirectHttp = uri != null && _isHttpUri(uri) && !isTorrentFile;
+        final rawInfoHash = (stream['infoHash'] ?? '').toString().trim();
+        final infoHash = RegExp(r'^[a-fA-F0-9]{40}$').hasMatch(rawInfoHash)
+            ? rawInfoHash
+            : null;
+        final rawFileIndex = stream['fileIdx'] ?? stream['fileIndex'];
+        final fileIndex = rawFileIndex is num
+            ? rawFileIndex.toInt()
+            : int.tryParse(rawFileIndex?.toString() ?? '');
+        String? torrentUri;
+        if (url.toLowerCase().startsWith('magnet:') || isTorrentFile) {
+          torrentUri = url;
+        } else if (!isDirectHttp && infoHash != null) {
+          final trackers = stream['sources'] is List
+              ? (stream['sources'] as List)
+                  .map((value) => value.toString())
+                  .where((value) => value.startsWith('tracker:'))
+                  .map((value) => value.substring('tracker:'.length))
+                  .where((value) => value.isNotEmpty)
+              : const <String>[];
+          final trackerQuery = trackers
+              .map((value) => '&tr=${Uri.encodeComponent(value)}')
+              .join();
+          final displayName = label.trim().isEmpty ? 'KM stream' : label.trim();
+          torrentUri = 'magnet:?xt=urn:btih:$infoHash'
+              '&dn=${Uri.encodeComponent(displayName)}$trackerQuery';
+        }
+        if (!isDirectHttp && torrentUri == null) continue;
         if (KmMediaRules.isCamRelease(label)) continue;
 
         final quality = KmMediaRules.qualityFrom(label);
@@ -404,7 +427,10 @@ class KmStremioAddonClient {
         streams.add(KmMediaStream(
           name: addonName,
           title: label.trim().isEmpty ? addonName : label.trim(),
-          url: url,
+          url: isDirectHttp ? url : null,
+          torrentUri: torrentUri,
+          infoHash: infoHash,
+          fileIndex: fileIndex,
           quality: quality == 'Desconhecida' ? 'Auto' : quality,
           qualityHeight: KmMediaRules.heightFrom(quality, label),
           addon: addonName,

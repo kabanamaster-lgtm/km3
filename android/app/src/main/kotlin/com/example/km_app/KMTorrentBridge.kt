@@ -22,8 +22,11 @@ internal object KMTorrentBridge {
 
     @Synchronized
     fun start(context: Context, args: Map<*, *>?) {
-        val magnet = args?.get("magnetUri")?.toString()?.trim().orEmpty()
-        require(magnet.startsWith("magnet:")) { "A fonte torrent não contém um magnet válido." }
+        val torrentUri = args?.get("torrentUri")?.toString()?.trim().orEmpty()
+        require(torrentUri.startsWith("magnet:") ||
+            torrentUri.startsWith("https://") || torrentUri.startsWith("http://")) {
+            "A fonte torrent não contém um magnet ou ficheiro .torrent válido."
+        }
 
         stop()
         activeContext = context.applicationContext
@@ -37,7 +40,7 @@ internal object KMTorrentBridge {
                 .saveLocation(saveDirectory)
                 .removeFilesAfterStop(true)
                 .autoDownload(false)
-                .prepareSize(24L * 1024L * 1024L)
+                .prepareSize(12L * 1024L * 1024L)
                 .build()
             stream = TorrentStream.init(options)
         }
@@ -84,7 +87,7 @@ internal object KMTorrentBridge {
 
         listener = torrentListener
         stream?.addListener(torrentListener)
-        stream?.startStream(magnet)
+        stream?.startStream(torrentUri)
     }
 
     @Synchronized

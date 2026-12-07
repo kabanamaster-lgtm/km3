@@ -8,6 +8,9 @@ class KmMediaStream {
     required this.addon,
     this.subtitles = const [],
     this.requestHeaders = const {},
+    this.torrentUri,
+    this.infoHash,
+    this.fileIndex,
   });
 
   final String name;
@@ -18,7 +21,11 @@ class KmMediaStream {
   final String addon;
   final List<KmMediaSubtitle> subtitles;
   final Map<String, String> requestHeaders;
+  final String? torrentUri;
+  final String? infoHash;
+  final int? fileIndex;
 
+  bool get isTorrent => torrentUri?.isNotEmpty == true;
   bool get isDirectHttp =>
       (url ?? '').startsWith('https://') || (url ?? '').startsWith('http://');
 }

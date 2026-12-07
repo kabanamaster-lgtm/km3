@@ -607,7 +607,7 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
       if (!mounted) return;
       final combined = <String, KmMediaStream>{};
       for (final stream in stremioStreams) {
-        if (!stream.isDirectHttp) continue;
+        if (!stream.isDirectHttp && !stream.isTorrent) continue;
         final mergedSubtitles = <String, KmMediaSubtitle>{
           for (final subtitle in [...stream.subtitles, ...portugueseSubtitles])
             subtitle.url: subtitle,
@@ -1525,7 +1525,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
     String lastError = 'A fonte não respondeu a tempo.';
     for (var candidate = index; candidate < widget.streams.length; candidate++) {
       final stream = widget.streams[candidate];
-      if (!stream.isDirectHttp) continue;
+      if (!stream.isDirectHttp && !stream.isTorrent) continue;
       try {
         if (!mounted) { _switching = false; return; }
         setState(() {
@@ -1534,19 +1534,26 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
             _selectedSubtitle = _preferredSubtitleFor(stream);
           }
         });
-        final playbackUrl = stream.url!;
-        final mimeType = playbackUrl.toLowerCase().contains('.m3u8')
-            ? 'application/x-mpegURL'
-            : '';
-        final headers = stream.requestHeaders;
         final args = <String, dynamic>{
-          'videoUrl': playbackUrl,
-          'videoMimeType': mimeType,
-          'headers': headers,
-          'useYoutubeHeaders': false,
           'startPositionMs': startPositionMs,
           'playWhenReady': playWhenReady,
         };
+        if (stream.isTorrent) {
+          args.addAll({
+            'torrentUri': stream.torrentUri,
+            'fileIndex': stream.fileIndex ?? -1,
+          });
+        } else {
+          final playbackUrl = stream.url!;
+          args.addAll({
+            'videoUrl': playbackUrl,
+            'videoMimeType': playbackUrl.toLowerCase().contains('.m3u8')
+                ? 'application/x-mpegURL'
+                : '',
+            'headers': stream.requestHeaders,
+            'useYoutubeHeaders': false,
+          });
+        }
         final subtitle = _selectedSubtitle;
         if (subtitle != null) {
           args.addAll({
@@ -1556,8 +1563,15 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
             'subtitleLabel': subtitle.language,
           });
         }
-        await _channel.invokeMethod('playNative', args).timeout(const Duration(seconds: 12));
-        for (var attempt = 0; attempt < 30; attempt++) {
+        if (stream.isTorrent) {
+          await _channel.invokeMethod('playTorrentNative', args)
+              .timeout(const Duration(seconds: 12));
+        } else {
+          await _channel.invokeMethod('playNative', args)
+              .timeout(const Duration(seconds: 12));
+        }
+        final maxAttempts = stream.isTorrent ? 120 : 30;
+        for (var attempt = 0; attempt < maxAttempts; attempt++) {
           await Future.delayed(const Duration(milliseconds: 500));
           final state = await _channel.invokeMapMethod<String, dynamic>('nativeState');
           final error = (state?['error'] ?? '').toString();
@@ -1589,7 +1603,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
         _starting = false;
         _buffering = false;
         _playing = false;
-        _error = 'Não foi possível iniciar nenhuma fonte direta. $lastError';
+        _error = 'Não foi possível iniciar nenhuma fonte compatível. $lastError';
       });
     }
     _switching = false;
