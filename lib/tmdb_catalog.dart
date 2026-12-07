@@ -570,6 +570,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
   static const MethodChannel _torrentChannel = MethodChannel('km.torrent/engine');
   Timer? _pollTimer;
   Timer? _hideTimer;
+  Timer? _bufferingTimer;
   int _sourceIndex = 0;
   int _positionMs = 0;
   int _durationMs = 0;
@@ -578,6 +579,8 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
   bool _starting = true;
   bool _controlsVisible = true;
   bool _switching = false;
+  bool _sourcePromptOpen = false;
+  bool _sourcePromptShown = false;
   String? _error;
   String? _torrentStreamId;
   KmAddonSubtitle? _selectedSubtitle;
@@ -623,6 +626,22 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
     return 'application/x-subrip';
   }
 
+  void _watchBuffering(bool buffering) {
+    if (!buffering) {
+      _bufferingTimer?.cancel();
+      _bufferingTimer = null;
+      _sourcePromptShown = false;
+      return;
+    }
+    if (_bufferingTimer != null || _sourcePromptShown) return;
+    _bufferingTimer = Timer(const Duration(seconds: 20), () {
+      _bufferingTimer = null;
+      if (!mounted || !_buffering || _sourcePromptShown || _switching) return;
+      _sourcePromptShown = true;
+      _showSources();
+    });
+  }
+
   Future<void> _stopTorrentStream() async {
     _torrentStreamId = null;
     try {
@@ -634,6 +653,8 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
     if (index < 0 || index >= widget.streams.length || _switching) return;
     if (!mounted) return;
     _switching = true;
+    _bufferingTimer?.cancel();
+    _bufferingTimer = null;
     setState(() {
       _sourceIndex = index;
       _starting = true;
@@ -642,7 +663,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
     });
     String lastError = 'A fonte não respondeu a tempo.';
     await _stopTorrentStream();
-    for (var candidate = index; candidate < widget.streams.length; candidate++) {
+    for (var candidate = index; candidate < index + 1; candidate++) {
       final stream = widget.streams[candidate];
       if (!stream.isDirectHttp && !stream.needsTorrentEngine) continue;
       try {
@@ -666,7 +687,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
               'fileIndex': stream.fileIdx,
               'allowMobileData': true,
             },
-          ).timeout(const Duration(seconds: 95));
+          ).timeout(const Duration(seconds: 20));
           playbackUrl = (torrent?['localUrl'] ?? '').toString();
           mimeType = (torrent?['mimeType'] ?? '').toString();
           _torrentStreamId = (torrent?['id'] ?? '').toString();
@@ -709,6 +730,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
               _error = null;
             });
             _switching = false;
+            _watchBuffering(_buffering);
             _scheduleHide();
             return;
           }
@@ -729,6 +751,8 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
       });
     }
     _switching = false;
+    _watchBuffering(false);
+    if (mounted) await _showSources();
   }
 
   Future<void> _refreshState() async {
@@ -738,11 +762,12 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
       if (!mounted || state == null) return;
       final error = (state['error'] ?? '').toString();
       if (error.isNotEmpty && !_starting) {
-        final next = _sourceIndex + 1;
-        if (next < widget.streams.length) {
-          _startAt(next, startPositionMs: _positionMs);
-        } else if (_error == null) {
-          setState(() => _error = 'A ligação foi interrompida: $error');
+        _bufferingTimer?.cancel();
+        _bufferingTimer = null;
+        setState(() => _error = 'A ligação foi interrompida: $error');
+        if (!_sourcePromptShown) {
+          _sourcePromptShown = true;
+          await _showSources();
         }
         return;
       }
@@ -752,6 +777,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
         _positionMs = (state['positionMs'] as num?)?.toInt() ?? _positionMs;
         _durationMs = (state['durationMs'] as num?)?.toInt() ?? _durationMs;
       });
+      _watchBuffering(_buffering);
     } catch (_) {}
   }
 
@@ -778,6 +804,8 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
   }
 
   Future<void> _showSources() async {
+    if (!mounted || _sourcePromptOpen) return;
+    _sourcePromptOpen = true;
     final selected = await showModalBottomSheet<int>(
       context: context,
       backgroundColor: const Color(0xFF151515),
@@ -792,12 +820,14 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
             ListTile(
               leading: Icon(i == _sourceIndex ? Icons.radio_button_checked : Icons.radio_button_off, color: i == _sourceIndex ? _accent : Colors.white54),
               title: Text(widget.streams[i].name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
-              subtitle: Text('${widget.streams[i].quality} · ${widget.streams[i].addon}', style: const TextStyle(color: Colors.white54, fontSize: 11)),
+              subtitle: Text('${widget.streams[i].quality}${widget.streams[i].seeders == null ? '' : ' · ${widget.streams[i].seeders} seeds'} · ${widget.streams[i].addon}', style: const TextStyle(color: Colors.white54, fontSize: 11)),
               onTap: () => Navigator.pop(context, i),
             ),
         ],
       )),
     );
+    _sourcePromptOpen = false;
+    if (!mounted) return;
     if (selected != null && selected != _sourceIndex) {
       await _startAt(selected, startPositionMs: _positionMs, playWhenReady: _playing);
     }
@@ -865,6 +895,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
   Future<void> _close() async {
     _pollTimer?.cancel();
     _hideTimer?.cancel();
+    _bufferingTimer?.cancel();
     await _stopTorrentStream();
     try { await _channel.invokeMethod('stopNative'); } catch (_) {}
     if (mounted) Navigator.of(context).pop();
@@ -874,6 +905,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
   void dispose() {
     _pollTimer?.cancel();
     _hideTimer?.cancel();
+    _bufferingTimer?.cancel();
     _channel.invokeMethod('stopNative').catchError((_) {});
     _torrentChannel.invokeMethod('stopStream').catchError((_) {});
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
