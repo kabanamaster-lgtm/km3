@@ -5363,15 +5363,6 @@ class _HomeScreenState extends State<HomeScreen>
                 queueTitle: 'Spotify · ${featured.title}',
               ),
             ],
-            if (_worldArtists.isNotEmpty && selected == 'Tudo') ...[
-              const SizedBox(height: 25),
-              _carouselItems(
-                title: 'Artistas populares no mundo',
-                items: _worldArtists,
-                tv: tv,
-                circle: true,
-              ),
-            ],
             if (secondary.isNotEmpty) ...[
               const SizedBox(height: 16),
               Padding(
@@ -8296,7 +8287,9 @@ Future<void> activateForTab() async {
                                   padding: const EdgeInsets.only(right: 20),
                                   child: _miniChannelPlayer(true),
                                 )
-                              : const Center(child: CircularProgressIndicator(color: kBluePrimary)),
+                              : _isRadio
+                                  ? _radioIdlePanel(true)
+                                  : const Center(child: CircularProgressIndicator(color: kBluePrimary)),
                           ),
                           Expanded(
                             flex: 4,
@@ -8455,6 +8448,31 @@ Future<void> activateForTab() async {
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted || !_fullScreen) return;
     _openFullscreenRoute(cleanFullscreen);
+  }
+
+  Widget _radioIdlePanel(bool tv) {
+    return AspectRatio(
+      aspectRatio: 16 / 9,
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: Colors.white.withOpacity(0.10)),
+          gradient: const LinearGradient(
+            begin: Alignment.topLeft, end: Alignment.bottomRight,
+            colors: [Color(0xFF241018), Color(0xFF090909), Color(0xFF120B0E)],
+          ),
+        ),
+        child: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Icon(Icons.radio_rounded, color: Colors.white.withOpacity(0.72), size: tv ? 64 : 48),
+          const SizedBox(height: 13),
+          const Text('ESCOLHE UMA RÁDIO',
+            style: TextStyle(color: Colors.white70, fontSize: 11,
+              fontWeight: FontWeight.w900, letterSpacing: 1.1)),
+          const SizedBox(height: 12),
+          const _RadioWaveform(active: false),
+        ])),
+      ),
+    );
   }
 
   Widget _radioPlayerPanel(bool tv) {
