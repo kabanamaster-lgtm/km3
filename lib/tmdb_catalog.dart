@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:webview_flutter/webview_flutter.dart';
+import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 import 'nuvio_providers.dart';
 
@@ -1397,8 +1398,12 @@ class _KmTrailerScreenState extends State<KmTrailerScreen> {
     }
     _controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setMediaPlaybackRequiresUserGesture(false)
-      ..setBackgroundColor(Colors.black)
+      ..setBackgroundColor(Colors.black);
+    final platformController = _controller.platform;
+    if (platformController is AndroidWebViewController) {
+      unawaited(platformController.setMediaPlaybackRequiresUserGesture(false));
+    }
+    _controller
       ..setNavigationDelegate(NavigationDelegate(
         onPageFinished: (_) { if (mounted) setState(() => _loading = false); },
       ))
