@@ -7692,7 +7692,7 @@ Future<void> activateForTab() async {
         return false;
       }
       final contentType = (response.headers['content-type'] ?? '').toLowerCase();
-      if (contentType.startsWith('audio/')) {
+      if (contentType.startsWith('audio/') || response.headers.containsKey('icy-name') || response.headers.containsKey('icy-metaint')) {
         await response.stream.listen((_) {}).cancel();
         return true;
       }
@@ -7791,7 +7791,7 @@ Future<void> activateForTab() async {
         _loading = false;
       });
       if (channels.isEmpty) {
-        setState(() => _message = 'A lista foi recebida, mas não contém canais reconhecíveis.');
+        setState(() => _message = _isRadio ? 'A lista foi recebida, mas não contém rádios reconhecíveis.' : 'A lista foi recebida, mas não contém canais reconhecíveis.');
         return;
       }
 
@@ -8386,7 +8386,7 @@ Future<void> activateForTab() async {
                       borderRadius: BorderRadius.circular(10)),
                     child: channel.logo.isNotEmpty
                       ? CachedNetworkImage(imageUrl: channel.logo, fit: BoxFit.contain,
-                          errorWidget: (_, __, ___) => const Icon(Icons.live_tv_rounded, color: Colors.white60))
+                          errorWidget: (_, __, ___) => Icon(_isRadio ? Icons.radio_rounded : Icons.live_tv_rounded, color: Colors.white60))
                       : Icon(_isRadio ? Icons.radio_rounded : Icons.live_tv_rounded, color: Colors.white60),
                   ),
                   const SizedBox(width: 10),
@@ -8505,7 +8505,7 @@ Future<void> activateForTab() async {
             Positioned(right: 16, bottom: 13, child: IconButton(
               tooltip: playing ? 'Pausar rádio' : 'Retomar rádio',
               onPressed: !ready ? null : () async {
-                if (playing) { await controller.pause(); } else { await controller.play(); }
+                if (playing) { await controller!.pause(); } else { await controller!.play(); }
                 if (mounted) setState(() {});
               },
               icon: Icon(playing ? Icons.pause_circle_filled_rounded : Icons.play_circle_fill_rounded,
