@@ -268,6 +268,7 @@ class _KmMediaHubScreenState extends State<KmMediaHubScreen> {
         else if (searching) ...[
           SliverToBoxAdapter(child: Padding(padding: EdgeInsets.fromLTRB(tv ? 34 : 18, 18, 18, 10), child: const Text('Resultados', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w800)))),
           if (_searching) const SliverToBoxAdapter(child: LinearProgressIndicator(color: _accent, backgroundColor: _surface)),
+          if (!_searching && _results.isEmpty) SliverToBoxAdapter(child: Padding(padding: EdgeInsets.fromLTRB(tv ? 42 : 20, 42, tv ? 42 : 20, 60), child: Column(children: [const Icon(Icons.search_off_rounded, color: Colors.white38, size: 42), const SizedBox(height: 12), Text('Não encontrámos ' + _label.toLowerCase() + ' com esse nome', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70, fontSize: 16, fontWeight: FontWeight.w700)), const SizedBox(height: 6), const Text('Experimenta outro título ou nome original.', textAlign: TextAlign.center, style: TextStyle(color: Colors.white38, fontSize: 13))]))),
           SliverPadding(padding: EdgeInsets.symmetric(horizontal: tv ? 34 : 18), sliver: SliverGrid(
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: tv ? 6 : (MediaQuery.sizeOf(context).width >= 600 ? 4 : 2), childAspectRatio: .62, crossAxisSpacing: tv ? 18 : 14, mainAxisSpacing: tv ? 22 : 18),
             delegate: SliverChildBuilderDelegate((_, i) => KmMediaPoster(item: _results[i], tv: tv, onTap: () => _details(_results[i]), isFavorite: widget.isFavorite(_results[i]), onToggleFavorite: () => widget.onToggleFavorite(_results[i])), childCount: _results.length))),
@@ -553,16 +554,16 @@ class _Pill extends StatelessWidget {
   final String label; final bool active; final VoidCallback onTap;
   @override Widget build(BuildContext context) => Focus(canRequestFocus: true, child: Builder(builder: (context) {
     final focused = Focus.of(context).hasFocus;
-    return InkWell(onTap: onTap, borderRadius: BorderRadius.circular(24), child: AnimatedContainer(duration: const Duration(milliseconds: 130), padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+    return InkWell(onTap: onTap, borderRadius: BorderRadius.circular(24), child: AnimatedContainer(duration: const Duration(milliseconds: 130), padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
       decoration: BoxDecoration(color: active ? _accent.withOpacity(.17) : Colors.white.withOpacity(.045), borderRadius: BorderRadius.circular(24), border: Border.all(color: focused ? _accent : active ? _accent.withOpacity(.6) : Colors.white12, width: focused ? 2 : 1)),
-      child: Text(label, style: TextStyle(color: active ? Colors.white : Colors.white70, fontSize: 11, fontWeight: FontWeight.w800))));
+      child: Text(label, style: TextStyle(color: active ? Colors.white : Colors.white70, fontSize: 13, fontWeight: FontWeight.w800))));
   }));
 }
 
 class KmMediaPoster extends StatelessWidget {
   const KmMediaPoster({required this.item, required this.tv, required this.onTap, required this.isFavorite, required this.onToggleFavorite, this.landscape = false});
   final KmMediaItem item; final bool tv; final VoidCallback onTap; final bool isFavorite; final VoidCallback onToggleFavorite; final bool landscape;
-  @override Widget build(BuildContext context) => SizedBox(width: landscape ? (tv ? 250 : 190) : (tv ? 145 : 112), height: landscape ? (tv ? 150 : 112) : null, child: Focus(canRequestFocus: true, onKeyEvent: (_, event) {
+  @override Widget build(BuildContext context) => SizedBox(width: landscape ? (tv ? 280 : 205) : (tv ? 165 : 128), height: landscape ? (tv ? 150 : 112) : null, child: Focus(canRequestFocus: true, onKeyEvent: (_, event) {
     if (event is KeyDownEvent && (event.logicalKey == LogicalKeyboardKey.select || event.logicalKey == LogicalKeyboardKey.enter || event.logicalKey == LogicalKeyboardKey.numpadEnter || event.logicalKey == LogicalKeyboardKey.gameButtonA || event.logicalKey == LogicalKeyboardKey.space)) {
       onTap();
       return KeyEventResult.handled;
@@ -599,12 +600,12 @@ class _Hero extends StatelessWidget {
   final KmMediaItem? item; final bool tv; final VoidCallback onTap;
   @override Widget build(BuildContext context) {
     if (item == null) return const SizedBox.shrink();
-    return Padding(padding: EdgeInsets.symmetric(horizontal: tv ? 34 : 18, vertical: 10), child: SizedBox(height: tv ? 330 : 225, child: ClipRRect(borderRadius: BorderRadius.circular(20), child: Stack(fit: StackFit.expand, children: [
+    return Padding(padding: EdgeInsets.symmetric(horizontal: tv ? 34 : 18, vertical: 10), child: SizedBox(height: tv ? 350 : 250, child: ClipRRect(borderRadius: BorderRadius.circular(20), child: Stack(fit: StackFit.expand, children: [
       if (item!.backdrop.isNotEmpty) CachedNetworkImage(imageUrl: item!.backdrop, fit: BoxFit.cover) else Container(color: _surface),
       const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.centerRight, end: Alignment.centerLeft, colors: [Colors.transparent, Colors.black87], stops: [0.05, 1]))),
-      Align(alignment: Alignment.centerLeft, child: Padding(padding: EdgeInsets.all(tv ? 28 : 18), child: SizedBox(width: tv ? 470 : 250, child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Align(alignment: Alignment.centerLeft, child: Padding(padding: EdgeInsets.all(tv ? 28 : 18), child: SizedBox(width: tv ? 500 : 285, child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
         const Text('EM DESTAQUE', style: TextStyle(color: _accent, fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 1.4)),
-        const SizedBox(height: 8), Text(item!.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.white, fontSize: tv ? 29 : 21, fontWeight: FontWeight.w900)),
+        const SizedBox(height: 8), Text(item!.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.white, fontSize: tv ? 32 : 24, fontWeight: FontWeight.w900)),
         const SizedBox(height: 7), Text([item!.year, if (item!.rating > 0) '★ ' + item!.rating.toStringAsFixed(1)].where((s) => s.isNotEmpty).join(' · '), style: const TextStyle(color: Colors.white70, fontSize: 11)),
         const SizedBox(height: 10), Text(item!.overview, maxLines: tv ? 3 : 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 11, height: 1.35)),
         const SizedBox(height: 14), _Action(label: 'Ver detalhes', icon: Icons.play_arrow_rounded, onTap: onTap, autofocus: true),
@@ -618,9 +619,9 @@ class _Action extends StatelessWidget {
   final String label; final IconData icon; final VoidCallback onTap; final bool disabled, autofocus;
   @override Widget build(BuildContext context) => Focus(autofocus: autofocus, canRequestFocus: !disabled, child: Builder(builder: (context) {
     final focused = Focus.of(context).hasFocus;
-    return InkWell(onTap: disabled ? null : onTap, borderRadius: BorderRadius.circular(24), child: AnimatedContainer(duration: const Duration(milliseconds: 120), padding: const EdgeInsets.symmetric(horizontal: 17, vertical: 10),
+    return InkWell(onTap: disabled ? null : onTap, borderRadius: BorderRadius.circular(24), child: AnimatedContainer(duration: const Duration(milliseconds: 120), padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
       decoration: BoxDecoration(color: focused ? _accent : Colors.white.withOpacity(.08), borderRadius: BorderRadius.circular(24), border: Border.all(color: focused ? Colors.white : Colors.white24, width: focused ? 2 : 1)),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(icon, size: 17, color: disabled ? Colors.white24 : Colors.white), const SizedBox(width: 7), Text(label, style: TextStyle(color: disabled ? Colors.white30 : Colors.white, fontWeight: FontWeight.w800, fontSize: 11))])));
+      child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(icon, size: 21, color: disabled ? Colors.white24 : Colors.white), const SizedBox(width: 7), Text(label, style: TextStyle(color: disabled ? Colors.white30 : Colors.white, fontWeight: FontWeight.w800, fontSize: 13))])));
   }));
 }
 
