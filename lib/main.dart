@@ -7571,11 +7571,6 @@ class _KMTvScreenState extends State<KMTvScreen> {
                     const SizedBox(width: 8),
                     Expanded(child: Text(channel.name, maxLines: 2, overflow: TextOverflow.ellipsis,
                       style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800))),
-                    if (radios)
-                      IconButton(
-                        tooltip: favorite ? 'Remover dos favoritos' : 'Guardar rádio',
-                        visualDensity: VisualDensity.compact,
-                        constraints: const BoxConstraints.tightFor(width: 32, height: 34),
                   ]),
                 ),
               );
