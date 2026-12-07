@@ -8128,6 +8128,29 @@ Future<void> activateForTab() async {
         final seenStations = <int>{};
         playableChannels.removeWhere((channel) =>
             !seenStations.add(_radioPopularityRank(channel)));
+        const stationNames = <int, String>{
+          0: 'Comercial',
+          1: 'Mega Hits',
+          2: 'M80',
+          3: 'Antena 1',
+          4: 'Smooth FM',
+          5: 'Observador',
+        };
+        // Present a clean, fixed six-station catalogue regardless of the
+        // spelling or branding used by the source playlist.
+        for (var i = 0; i < playableChannels.length; i++) {
+          final channel = playableChannels[i];
+          final canonicalName = stationNames[_radioPopularityRank(channel)];
+          if (canonicalName != null) {
+            playableChannels[i] = _KMTvChannel(
+              name: canonicalName,
+              url: channel.url,
+              id: channel.id,
+              logo: channel.logo,
+              group: channel.group,
+            );
+          }
+        }
       }
       channels..clear()..addAll(playableChannels);
       if (channels.length > displayLimit) channels.removeRange(displayLimit, channels.length);
