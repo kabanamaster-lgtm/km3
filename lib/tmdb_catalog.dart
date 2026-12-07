@@ -1953,34 +1953,37 @@ class _KmTrailerScreenState extends State<KmTrailerScreen> {
 
   Future<void> _loadTrailer() async {
     final yt = YoutubeExplode();
-    VideoPlayerController? player;
+    VideoPlayerController? pendingController;
     try {
       final manifest = await yt.videos.streamsClient
           .getManifest(widget.videoKey)
           .timeout(const Duration(seconds: 20));
       final stream = manifest.muxed.withHighestBitrate();
-      player = VideoPlayerController.networkUrl(
+      final controller = VideoPlayerController.networkUrl(
         stream.url,
         httpHeaders: const {
           'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36',
           'Referer': 'https://www.youtube.com/',
           'Origin': 'https://www.youtube.com',
         },
+        videoPlayerOptions: VideoPlayerOptions(allowBackgroundPlayback: false),
       );
-      await player.initialize().timeout(const Duration(seconds: 25));
+      pendingController = controller;
+      await controller.initialize().timeout(const Duration(seconds: 25));
       if (!mounted) {
-        await player.dispose();
+        await controller.dispose();
         return;
       }
       setState(() {
-        _controller = player;
+        _controller = controller;
         _loading = false;
       });
-      await player.play();
+      await controller.play();
     } catch (_) {
-      await player?.dispose();
+      await pendingController?.dispose();
       if (mounted) {
         setState(() {
+          _controller = null;
           _error = 'Não foi possível reproduzir este trailer. Tenta novamente mais tarde.';
           _loading = false;
         });
@@ -2026,24 +2029,32 @@ class _KmTrailerScreenState extends State<KmTrailerScreen> {
         if (controller != null && controller.value.isInitialized)
           Positioned(
             left: 16, right: 16, bottom: 18,
-            child: Row(children: [
-              IconButton(
-                tooltip: controller.value.isPlaying ? 'Pausar' : 'Reproduzir',
-                onPressed: () => setState(() {
-                  controller.value.isPlaying ? controller.pause() : controller.play();
-                }),
-                icon: Icon(controller.value.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                  color: Colors.white, size: 30),
-              ),
-              Expanded(child: VideoProgressIndicator(controller,
-                allowScrubbing: true, colors: const VideoProgressColors(
-                  playedColor: _accent, bufferedColor: Colors.white38,
-                  backgroundColor: Colors.white12,
-                ))),
-              const SizedBox(width: 10),
-              Text(_trailerTime(controller.value.position),
-                style: const TextStyle(color: Colors.white70, fontSize: 12)),
-            ]),
+            child: ValueListenableBuilder<VideoPlayerValue>(
+              valueListenable: controller,
+              builder: (context, value, _) => Row(children: [
+                IconButton(
+                  autofocus: widget.wideLayout,
+                  tooltip: value.isPlaying ? 'Pausar' : 'Reproduzir',
+                  onPressed: () async {
+                    if (value.isPlaying) {
+                      await controller.pause();
+                    } else {
+                      await controller.play();
+                    }
+                  },
+                  icon: Icon(value.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                    color: Colors.white, size: 30),
+                ),
+                Expanded(child: VideoProgressIndicator(controller,
+                  allowScrubbing: true, colors: const VideoProgressColors(
+                    playedColor: _accent, bufferedColor: Colors.white38,
+                    backgroundColor: Colors.white12,
+                  ))),
+                const SizedBox(width: 10),
+                Text(_trailerTime(value.position),
+                  style: const TextStyle(color: Colors.white70, fontSize: 12)),
+              ]),
+            ),
           ),
         Positioned(
           top: MediaQuery.paddingOf(context).top + 8,
