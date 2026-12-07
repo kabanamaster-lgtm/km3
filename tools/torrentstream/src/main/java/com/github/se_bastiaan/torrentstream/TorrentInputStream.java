@@ -60,17 +60,28 @@ class TorrentInputStream extends FilterInputStream implements AlertListener {
 
     @Override
     public synchronized int read(byte[] buffer, int offset, int length) throws IOException {
-        int pieceLength = torrent.getTorrentHandle().torrentFile().pieceLength();
-
-        for (int i = 0; i < length; i += pieceLength) {
-            if (!waitForPiece(location + i)) {
-                return -1;
-            }
+        if (length == 0) {
+            return 0;
         }
 
-        location += length;
+        int pieceLength = torrent.getTorrentHandle().torrentFile().pieceLength();
+        if (pieceLength <= 0) {
+            throw new IOException("Invalid torrent piece length.");
+        }
 
-        return super.read(buffer, offset, length);
+        // Never read across a piece boundary before that next piece is ready.
+        // ExoPlayer may request buffers starting at an arbitrary byte offset.
+        if (!waitForPiece(location)) {
+            return -1;
+        }
+
+        long bytesUntilNextPiece = pieceLength - (location % pieceLength);
+        int safeLength = (int) Math.min(length, bytesUntilNextPiece);
+        int count = super.read(buffer, offset, safeLength);
+        if (count > 0) {
+            location += count;
+        }
+        return count;
     }
 
     @Override
@@ -85,9 +96,12 @@ class TorrentInputStream extends FilterInputStream implements AlertListener {
 
     @Override
     public synchronized long skip(long n) throws IOException {
-        location += n;
-        torrent.setInterestedBytes(location);
-        return super.skip(n);
+        long skipped = super.skip(n);
+        if (skipped > 0) {
+            location += skipped;
+            torrent.setInterestedBytes(location);
+        }
+        return skipped;
     }
 
     @Override

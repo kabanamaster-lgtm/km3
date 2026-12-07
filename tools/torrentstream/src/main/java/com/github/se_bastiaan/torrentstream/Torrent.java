@@ -315,12 +315,16 @@ public class Torrent implements AlertListener {
      * @return {@code true} if downloaded, {@code false} if not
      */
     public boolean hasBytes(long bytes) {
-        if (hasPieces == null) {
+        if (hasPieces == null || bytes < 0) {
             return false;
         }
 
-        int pieceIndex = (int) (bytes / torrentHandle.torrentFile().pieceLength());
-        return hasPieces[pieceIndex];
+        int pieceLength = torrentHandle.torrentFile().pieceLength();
+        if (pieceLength <= 0) {
+            return false;
+        }
+        int pieceIndex = (int) (bytes / pieceLength);
+        return pieceIndex >= 0 && pieceIndex < hasPieces.length && hasPieces[pieceIndex];
     }
 
     /**
@@ -331,11 +335,18 @@ public class Torrent implements AlertListener {
      * @param bytes The bytes you're interested in
      */
     public void setInterestedBytes(long bytes) {
-        if (hasPieces == null && bytes >= 0) {
+        if (hasPieces == null || bytes < 0) {
             return;
         }
 
-        int pieceIndex = (int) (bytes / torrentHandle.torrentFile().pieceLength());
+        int pieceLength = torrentHandle.torrentFile().pieceLength();
+        if (pieceLength <= 0) {
+            return;
+        }
+        int pieceIndex = (int) (bytes / pieceLength);
+        if (pieceIndex < 0 || pieceIndex >= hasPieces.length) {
+            return;
+        }
         interestedPieceIndex = pieceIndex;
         if (!hasPieces[pieceIndex] && torrentHandle.piecePriority(pieceIndex + firstPieceIndex) != Priority.TOP_PRIORITY) {
             interestedPieceIndex = pieceIndex;
