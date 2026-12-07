@@ -45,6 +45,22 @@ void main() {
       expect(ptBr.isEuropeanPortuguese, isFalse);
     });
 
+    test('builds a magnet URI from a Torrentio info hash and trackers', () {
+      const torrent = KmAddonStream(
+        name: 'Torrentio',
+        title: 'Film 1080p WEB-DL',
+        url: null,
+        quality: '1080p',
+        qualityHeight: 1080,
+        addon: 'Torrentio',
+        infoHash: '0123456789abcdef0123456789abcdef01234567',
+        sources: ['tracker:udp://tracker.example:80/announce'],
+      );
+      expect(torrent.needsTorrentEngine, isTrue);
+      expect(torrent.torrentUri, contains('xt=urn:btih:0123456789abcdef0123456789abcdef01234567'));
+      expect(torrent.torrentUri, contains('tr=udp'));
+    });
+
     test('recognizes direct HTTP and magnet sources separately', () {
       const direct = KmAddonStream(
         name: 'Direct',
