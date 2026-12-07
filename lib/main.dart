@@ -5043,6 +5043,43 @@ class _HomeScreenState extends State<HomeScreen>
     return result;
   }
 
+  Widget _homeQuickAccess(bool tv) {
+    Widget shortcut(String label, IconData icon, int tab) => _CardBtn(
+      radius: 16,
+      onTap: () => _selectTab(tab),
+      child: Container(
+        width: tv ? 156 : 104,
+        padding: EdgeInsets.symmetric(horizontal: tv ? 14 : 9, vertical: tv ? 15 : 12),
+        decoration: BoxDecoration(
+          color: kCardDark,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: Colors.white10),
+        ),
+        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Icon(icon, color: kBlueSoft, size: tv ? 21 : 18),
+          const SizedBox(width: 7),
+          Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: Colors.white, fontSize: tv ? 13 : 11,
+              fontWeight: FontWeight.w800))),
+        ]),
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 22),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Explorar KM', style: TextStyle(color: Colors.white,
+          fontSize: tv ? 20 : 17, fontWeight: FontWeight.w900)),
+        const SizedBox(height: 10),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          shortcut('Rádios', Icons.radio_rounded, 4),
+          shortcut('Filmes', Icons.movie_rounded, 5),
+          shortcut('Séries', Icons.tv_rounded, 6),
+          shortcut('Favoritos', Icons.favorite_rounded, 7),
+        ]),
+      ]),
+    );
+  }
+
   Widget _homeView(bool tv) {
     final hasContent = _portugalTracks.isNotEmpty || _worldTracks.isNotEmpty ||
         _portugalArtists.isNotEmpty || _worldArtists.isNotEmpty ||
@@ -5059,6 +5096,7 @@ class _HomeScreenState extends State<HomeScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        _homeQuickAccess(tv),
         _spotlightPlaylistCard(tv),
         Padding(
           padding: const EdgeInsets.fromLTRB(3, 0, 3, 8),
