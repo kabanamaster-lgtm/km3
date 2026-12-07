@@ -1,9 +1,13 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:webview_flutter/webview_flutter.dart';
+import 'streaming_addons.dart';
 
 const _accent = Color(0xFFE50935);
 const _surface = Color(0xFF111111);
@@ -119,10 +123,10 @@ class KmTmdbService {
 
   Future<Map<String, dynamic>> details(KmMediaItem item) async {
     final type = item.kind == KmMediaKind.movie ? 'movie' : 'tv';
-    var data = await get('/' + type + '/' + item.id.toString(), {'append_to_response': 'videos,credits'});
+    var data = await get('/' + type + '/' + item.id.toString(), {'append_to_response': 'videos,credits,external_ids'});
     if ((data['overview'] ?? '').toString().trim().isEmpty) {
       try {
-        final ptbr = await get('/' + type + '/' + item.id.toString(), {'language': 'pt-BR', 'append_to_response': 'videos,credits'});
+        final ptbr = await get('/' + type + '/' + item.id.toString(), {'language': 'pt-BR', 'append_to_response': 'videos,credits,external_ids'});
         if ((ptbr['overview'] ?? '').toString().trim().isNotEmpty) data = {...data, ...ptbr};
       } catch (_) {}
     }
@@ -267,6 +271,7 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
   Map<String, dynamic>? _data;
   List<Map<String, dynamic>> _videos = [], _seasons = [], _episodes = [];
   bool _loading = true;
+  bool _playbackBusy = false;
   int? _season;
 
   @override
@@ -285,6 +290,63 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
   Future<void> _selectSeason(int number) async {
     setState(() { _season = number; _episodes = []; });
     try { final e = await widget.api.episodes(widget.item.id, number); if (mounted && _season == number) setState(() => _episodes = e); } catch (_) {}
+  }
+
+  Future<void> _playContent({
+    int? seasonNumber,
+    int? episodeNumber,
+    String? episodeTitle,
+  }) async {
+    if (_playbackBusy) return;
+    if (widget.item.kind == KmMediaKind.series &&
+        (seasonNumber == null || episodeNumber == null)) return;
+    setState(() => _playbackBusy = true);
+    try {
+      final externalIds = _data?['external_ids'] as Map?;
+      final imdbId = (externalIds?['imdb_id'] ?? '').toString().trim();
+      if (imdbId.isEmpty) {
+        throw Exception('O TMDb não forneceu o identificador IMDb necessário para procurar fontes.');
+      }
+      final type = widget.item.kind == KmMediaKind.movie ? 'movie' : 'series';
+      final addonId = type == 'movie'
+          ? imdbId
+          : '$imdbId:$seasonNumber:$episodeNumber';
+      final registry = KmStreamingAddonRegistry();
+      final allStreams = await registry.findStreams(type: type, id: addonId);
+      final directStreams = allStreams.where((stream) => stream.isDirectHttp).toList();
+      if (directStreams.isEmpty) {
+        if (allStreams.isEmpty) {
+          throw Exception('Não foram encontradas fontes para este título. Tenta novamente mais tarde.');
+        }
+        throw Exception(
+          'Foram encontradas ${allStreams.length} fontes, mas são ligações magnet/torrent. '
+          'O leitor atual ainda não tem motor torrent integrado; não vou abrir uma fonte que não consiga reproduzir.',
+        );
+      }
+      final subtitles = await registry.findSubtitles(type: type, id: addonId);
+      if (!mounted) return;
+      final playbackTitle = episodeTitle == null
+          ? widget.item.title
+          : '${widget.item.title} · T${seasonNumber}E${episodeNumber} · $episodeTitle';
+      await Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => KmMediaPlayerScreen(
+          title: playbackTitle,
+          streams: directStreams,
+          subtitles: subtitles,
+          wideLayout: widget.wideLayout,
+        ),
+      ));
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(error.toString().replaceFirst('Exception: ', '')),
+          duration: const Duration(seconds: 5),
+          backgroundColor: const Color(0xFF252525),
+        ));
+      }
+    } finally {
+      if (mounted) setState(() => _playbackBusy = false);
+    }
   }
 
   Future<void> _trailer() async {
@@ -311,8 +373,15 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
           const SizedBox(height: 8),
           Text([if (date.length >= 4) date.substring(0, 4), if (((_data?['vote_average'] as num?)?.toDouble() ?? 0) > 0) '★ ' + ((_data?['vote_average'] as num).toDouble()).toStringAsFixed(1), if (genres.isNotEmpty) genres].join('  ·  '), style: const TextStyle(color: Colors.white70, fontSize: 12)),
           const SizedBox(height: 12),
-          Wrap(spacing: 9, children: [
-            _Action(label: 'Trailer', icon: Icons.play_circle_outline, onTap: _trailer, disabled: _videos.isEmpty, autofocus: true),
+          Wrap(spacing: 9, runSpacing: 8, children: [
+            _Action(
+              label: _playbackBusy ? 'A procurar fontes…' : 'Reproduzir',
+              icon: Icons.play_arrow_rounded,
+              onTap: () => _playContent(),
+              disabled: _playbackBusy,
+              autofocus: true,
+            ),
+            _Action(label: 'Trailer', icon: Icons.play_circle_outline, onTap: _trailer, disabled: _videos.isEmpty),
             _Action(label: widget.isFavorite(widget.item) ? 'Guardado' : 'Guardar', icon: widget.isFavorite(widget.item) ? Icons.favorite : Icons.favorite_border,
               onTap: () { widget.onToggleFavorite(widget.item); setState(() {}); }),
             _Action(label: 'Voltar', icon: Icons.arrow_back, onTap: () => Navigator.pop(context)),
@@ -328,7 +397,15 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
           const SizedBox(height: 10),
           Wrap(spacing: 8, runSpacing: 8, children: _seasons.map((s) => _Pill(label: s['name'].toString(), active: _season == (s['season_number'] as num).toInt(), onTap: () => _selectSeason((s['season_number'] as num).toInt()))).toList()),
           const SizedBox(height: 12),
-          for (final e in _episodes) _Episode(e: e, tv: tv),
+          for (final e in _episodes) _Episode(
+            e: e,
+            tv: tv,
+            onPlay: _playbackBusy ? null : () => _playContent(
+              seasonNumber: _season,
+              episodeNumber: (e['episode_number'] as num?)?.toInt(),
+              episodeTitle: (e['name'] ?? 'Episódio').toString(),
+            ),
+          ),
         ],
       ]))),
       const SliverToBoxAdapter(child: SizedBox(height: 40)),
@@ -413,8 +490,8 @@ class _Action extends StatelessWidget {
 }
 
 class _Episode extends StatelessWidget {
-  const _Episode({required this.e, required this.tv});
-  final Map<String, dynamic> e; final bool tv;
+  const _Episode({required this.e, required this.tv, this.onPlay});
+  final Map<String, dynamic> e; final bool tv; final VoidCallback? onPlay;
   @override Widget build(BuildContext context) {
     final still = (e['still_path'] ?? '').toString();
     return Container(margin: const EdgeInsets.only(bottom: 10), padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: _surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.white10)),
@@ -425,10 +502,392 @@ class _Episode extends StatelessWidget {
           Text((e['episode_number'] ?? '').toString() + '. ' + (e['name'] ?? 'Episódio').toString(), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12)),
           if ((e['overview'] ?? '').toString().isNotEmpty) ...[const SizedBox(height: 4), Text(e['overview'].toString(), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white54, fontSize: 10, height: 1.3))],
         ])),
+        const SizedBox(width: 8),
+        IconButton(
+          tooltip: 'Reproduzir episódio',
+          onPressed: onPlay,
+          icon: Icon(Icons.play_circle_fill_rounded, color: onPlay == null ? Colors.white24 : _accent, size: tv ? 34 : 29),
+        ),
       ]));
   }
 }
 
+
+class KmMediaPlayerScreen extends StatefulWidget {
+  const KmMediaPlayerScreen({
+    super.key,
+    required this.title,
+    required this.streams,
+    required this.subtitles,
+    this.wideLayout = false,
+  });
+  final String title;
+  final List<KmAddonStream> streams;
+  final List<KmAddonSubtitle> subtitles;
+  final bool wideLayout;
+
+  @override
+  State<KmMediaPlayerScreen> createState() => _KmMediaPlayerScreenState();
+}
+
+class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
+  static const MethodChannel _channel = MethodChannel('km.newpipe/extractor');
+  Timer? _pollTimer;
+  Timer? _hideTimer;
+  int _sourceIndex = 0;
+  int _positionMs = 0;
+  int _durationMs = 0;
+  bool _playing = false;
+  bool _buffering = true;
+  bool _starting = true;
+  bool _controlsVisible = true;
+  bool _switching = false;
+  String? _error;
+  KmAddonSubtitle? _selectedSubtitle;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedSubtitle = _preferredSubtitle();
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    if (!widget.wideLayout) {
+      SystemChrome.setPreferredOrientations([
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _startAt(0);
+    });
+    _pollTimer = Timer.periodic(const Duration(milliseconds: 650), (_) => _refreshState());
+    _scheduleHide();
+  }
+
+  KmAddonSubtitle? _preferredSubtitle() {
+    for (final subtitle in widget.subtitles) {
+      if (subtitle.isEuropeanPortuguese) return subtitle;
+    }
+    for (final subtitle in widget.subtitles) {
+      if (subtitle.isBrazilianPortuguese) return subtitle;
+    }
+    return null;
+  }
+
+  String _subtitleMime(KmAddonSubtitle subtitle) {
+    final format = (subtitle.format ?? subtitle.url.split('?').first.split('.').last).toLowerCase();
+    if (format == 'vtt' || format == 'webvtt') return 'text/vtt';
+    if (format == 'ttml' || format == 'xml') return 'application/ttml+xml';
+    return 'application/x-subrip';
+  }
+
+  Future<void> _startAt(int index, {int startPositionMs = 0, bool playWhenReady = true}) async {
+    if (index < 0 || index >= widget.streams.length || _switching) return;
+    _switching = true;
+    setState(() {
+      _sourceIndex = index;
+      _starting = true;
+      _buffering = true;
+      _error = null;
+    });
+    String lastError = 'A fonte não respondeu a tempo.';
+    for (var candidate = index; candidate < widget.streams.length; candidate++) {
+      final stream = widget.streams[candidate];
+      final url = stream.url ?? '';
+      if (!url.startsWith('http://') && !url.startsWith('https://')) continue;
+      try {
+        setState(() => _sourceIndex = candidate);
+        final args = <String, dynamic>{
+          'videoUrl': url,
+          'videoMimeType': url.toLowerCase().contains('.m3u8') ? 'application/x-mpegURL' : '',
+          'headers': stream.requestHeaders,
+          'useYoutubeHeaders': false,
+          'startPositionMs': startPositionMs,
+          'playWhenReady': playWhenReady,
+        };
+        final subtitle = _selectedSubtitle;
+        if (subtitle != null) {
+          args.addAll({
+            'subtitleUrl': subtitle.url,
+            'subtitleMimeType': _subtitleMime(subtitle),
+            'subtitleLanguage': subtitle.lang ?? 'por',
+            'subtitleLabel': subtitle.language,
+          });
+        }
+        await _channel.invokeMethod('playNative', args).timeout(const Duration(seconds: 12));
+        for (var attempt = 0; attempt < 30; attempt++) {
+          await Future.delayed(const Duration(milliseconds: 500));
+          final state = await _channel.invokeMapMethod<String, dynamic>('nativeState');
+          final error = (state?['error'] ?? '').toString();
+          if (error.isNotEmpty) throw Exception(error);
+          if (state?['ready'] == true) {
+            if (!mounted) return;
+            setState(() {
+              _starting = false;
+              _buffering = state?['buffering'] == true;
+              _playing = state?['playing'] == true;
+              _positionMs = (state?['positionMs'] as num?)?.toInt() ?? startPositionMs;
+              _durationMs = (state?['durationMs'] as num?)?.toInt() ?? 0;
+              _error = null;
+            });
+            _switching = false;
+            _scheduleHide();
+            return;
+          }
+        }
+        throw TimeoutException('Tempo de ligação excedido.');
+      } catch (error) {
+        lastError = error.toString().replaceFirst('Exception: ', '');
+      }
+    }
+    if (mounted) {
+      setState(() {
+        _starting = false;
+        _buffering = false;
+        _playing = false;
+        _error = 'Não foi possível iniciar nenhuma fonte direta. $lastError';
+      });
+    }
+    _switching = false;
+  }
+
+  Future<void> _refreshState() async {
+    if (!mounted || _switching) return;
+    try {
+      final state = await _channel.invokeMapMethod<String, dynamic>('nativeState');
+      if (!mounted || state == null) return;
+      final error = (state['error'] ?? '').toString();
+      if (error.isNotEmpty && !_starting) {
+        final next = _sourceIndex + 1;
+        if (next < widget.streams.length) {
+          _startAt(next, startPositionMs: _positionMs);
+        } else {
+          setState(() => _error = 'A ligação foi interrompida: $error');
+        }
+        return;
+      }
+      setState(() {
+        _playing = state['playing'] == true;
+        _buffering = state['buffering'] == true;
+        _positionMs = (state['positionMs'] as num?)?.toInt() ?? _positionMs;
+        _durationMs = (state['durationMs'] as num?)?.toInt() ?? _durationMs;
+      });
+      if (_playing) _scheduleHide();
+    } catch (_) {}
+  }
+
+  Future<void> _togglePlayback() async {
+    try {
+      if (_playing) {
+        await _channel.invokeMethod('pauseNative');
+      } else {
+        await _channel.invokeMethod('resumeNative');
+      }
+      _revealControls();
+      await _refreshState();
+    } catch (_) {}
+  }
+
+  Future<void> _seekTo(int position) async {
+    final safe = position.clamp(0, _durationMs > 0 ? _durationMs : position).toInt();
+    try {
+      await _channel.invokeMethod('seekNative', {'positionMs': safe});
+      setState(() => _positionMs = safe);
+    } catch (_) {}
+  }
+
+  Future<void> _showSources() async {
+    final selected = await showModalBottomSheet<int>(
+      context: context,
+      backgroundColor: const Color(0xFF151515),
+      builder: (context) => SafeArea(child: ListView(
+        shrinkWrap: true,
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(18, 18, 18, 10),
+            child: Text('Escolher fonte', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w900)),
+          ),
+          for (var i = 0; i < widget.streams.length; i++)
+            ListTile(
+              leading: Icon(i == _sourceIndex ? Icons.radio_button_checked : Icons.radio_button_off, color: i == _sourceIndex ? _accent : Colors.white54),
+              title: Text(widget.streams[i].name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+              subtitle: Text('${widget.streams[i].quality} · ${widget.streams[i].addon}', style: const TextStyle(color: Colors.white54, fontSize: 11)),
+              onTap: () => Navigator.pop(context, i),
+            ),
+        ],
+      )),
+    );
+    if (selected != null && selected != _sourceIndex) {
+      await _startAt(selected, startPositionMs: _positionMs, playWhenReady: _playing);
+    }
+  }
+
+  Future<void> _showSubtitles() async {
+    final selected = await showModalBottomSheet<KmAddonSubtitle?>(
+      context: context,
+      backgroundColor: const Color(0xFF151515),
+      builder: (context) => SafeArea(child: ListView(
+        shrinkWrap: true,
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(18, 18, 18, 10),
+            child: Text('Legendas', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w900)),
+          ),
+          ListTile(
+            leading: Icon(_selectedSubtitle == null ? Icons.radio_button_checked : Icons.radio_button_off, color: Colors.white),
+            title: const Text('Sem legendas', style: TextStyle(color: Colors.white)),
+            onTap: () => Navigator.pop(context, null),
+          ),
+          for (final subtitle in widget.subtitles)
+            ListTile(
+              leading: Icon(subtitle == _selectedSubtitle ? Icons.radio_button_checked : Icons.radio_button_off, color: subtitle == _selectedSubtitle ? _accent : Colors.white54),
+              title: Text(subtitle.language, style: const TextStyle(color: Colors.white)),
+              onTap: () => Navigator.pop(context, subtitle),
+            ),
+        ],
+      )),
+    );
+    // null significa "sem legendas" ou cancelamento; a seleção explícita é
+    // tratada pelo botão dedicado abaixo.
+    if (selected != null && selected != _selectedSubtitle) {
+      final old = _selectedSubtitle;
+      setState(() => _selectedSubtitle = selected);
+      await _startAt(_sourceIndex, startPositionMs: _positionMs, playWhenReady: _playing);
+      if (_error != null) setState(() => _selectedSubtitle = old);
+    }
+  }
+
+  void _scheduleHide() {
+    _hideTimer?.cancel();
+    if (!_playing) return;
+    _hideTimer = Timer(const Duration(seconds: 6), () {
+      if (mounted && _playing) setState(() => _controlsVisible = false);
+    });
+  }
+
+  void _revealControls() {
+    if (!_controlsVisible && mounted) setState(() => _controlsVisible = true);
+    _scheduleHide();
+  }
+
+  String _time(int milliseconds) {
+    final seconds = (milliseconds ~/ 1000).clamp(0, 999999);
+    final hours = seconds ~/ 3600;
+    final minutes = (seconds % 3600) ~/ 60;
+    final rest = seconds % 60;
+    return hours > 0
+        ? '${hours.toString().padLeft(2, '0')}:${minutes.toString().padLeft(2, '0')}:${rest.toString().padLeft(2, '0')}'
+        : '${minutes.toString().padLeft(2, '0')}:${rest.toString().padLeft(2, '0')}';
+  }
+
+  Future<void> _close() async {
+    _pollTimer?.cancel();
+    _hideTimer?.cancel();
+    try { await _channel.invokeMethod('stopNative'); } catch (_) {}
+    if (mounted) Navigator.of(context).pop();
+  }
+
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+    _hideTimer?.cancel();
+    _channel.invokeMethod('stopNative').catchError((_) {});
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    if (!widget.wideLayout) {
+      SystemChrome.setPreferredOrientations([
+        DeviceOrientation.portraitUp,
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isAndroid = defaultTargetPlatform == TargetPlatform.android;
+    final maxDuration = _durationMs > 0 ? _durationMs.toDouble() : 1.0;
+    final position = _positionMs.clamp(0, _durationMs > 0 ? _durationMs : 0).toDouble();
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: _revealControls,
+        child: Stack(fit: StackFit.expand, children: [
+          if (isAndroid)
+            const AndroidView(viewType: 'km.exoplayer/player')
+          else
+            const Center(child: Text('O leitor KM está disponível em Android.', style: TextStyle(color: Colors.white70))),
+          if (_starting || _buffering)
+            const Center(child: CircularProgressIndicator(color: _accent)),
+          if (_error != null)
+            Center(child: Padding(
+              padding: const EdgeInsets.all(28),
+              child: Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, height: 1.5)),
+            )),
+          if (_controlsVisible)
+            Positioned.fill(child: DecoratedBox(
+              decoration: const BoxDecoration(gradient: LinearGradient(
+                begin: Alignment.topCenter, end: Alignment.bottomCenter,
+                colors: [Color(0xAA000000), Colors.transparent, Color(0xDD000000)],
+                stops: [0, .48, 1],
+              )),
+            )),
+          if (_controlsVisible)
+            SafeArea(child: Column(children: [
+              Row(children: [
+                IconButton(onPressed: _close, icon: const Icon(Icons.arrow_back_rounded, color: Colors.white)),
+                Expanded(child: Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800))),
+                IconButton(tooltip: 'Fontes', onPressed: _showSources, icon: const Icon(Icons.high_quality_rounded, color: Colors.white)),
+                IconButton(tooltip: 'Legendas', onPressed: widget.subtitles.isEmpty ? null : _showSubtitles,
+                  icon: Icon(Icons.subtitles_rounded, color: _selectedSubtitle == null ? Colors.white70 : _accent)),
+              ]),
+              const Spacer(),
+              if (_error != null)
+                TextButton.icon(onPressed: () => _startAt(_sourceIndex), icon: const Icon(Icons.refresh), label: const Text('Tentar novamente')),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(22, 0, 22, 18),
+                child: Column(children: [
+                  Slider(
+                    value: position.clamp(0, maxDuration),
+                    min: 0,
+                    max: maxDuration,
+                    onChanged: _durationMs <= 0 ? null : (value) => setState(() => _positionMs = value.round()),
+                    onChangeEnd: _durationMs <= 0 ? null : (value) => _seekTo(value.round()),
+                    activeColor: _accent,
+                    inactiveColor: Colors.white24,
+                  ),
+                  Row(children: [
+                    Text(_time(_positionMs), style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                    const Spacer(),
+                    Text('${_sourceIndex + 1}/${widget.streams.length} · ${widget.streams[_sourceIndex].quality}',
+                      style: const TextStyle(color: Colors.white54, fontSize: 10)),
+                    const Spacer(),
+                    Text(_time(_durationMs), style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                  ]),
+                  const SizedBox(height: 8),
+                  Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                    IconButton(onPressed: () => _seekTo(_positionMs - 10000), icon: const Icon(Icons.replay_10_rounded, color: Colors.white, size: 30)),
+                    const SizedBox(width: 18),
+                    IconButton(
+                      onPressed: _togglePlayback,
+                      iconSize: 46,
+                      icon: Icon(_playing ? Icons.pause_circle_filled_rounded : Icons.play_circle_fill_rounded, color: Colors.white),
+                    ),
+                    const SizedBox(width: 18),
+                    IconButton(onPressed: () => _seekTo(_positionMs + 30000), icon: const Icon(Icons.forward_30_rounded, color: Colors.white, size: 30)),
+                  ]),
+                  const SizedBox(height: 6),
+                  Text(widget.streams[_sourceIndex].name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white60, fontSize: 10)),
+                ]),
+              ),
+            ])),
+        ]),
+      ),
+    );
+  }
+}
 
 class KmTrailerScreen extends StatefulWidget {
   const KmTrailerScreen({super.key, required this.videoKey});
