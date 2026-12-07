@@ -24,7 +24,7 @@ def matching_brace(source: str, open_pos: int) -> int:
 text = app_gradle.read_text()
 kotlin_dsl = app_gradle.suffix == ".kts"
 
-android_match = re.search(r"\\bandroid\\s*\\{", text)
+android_match = re.search(r"\bandroid\s*\{", text)
 if not android_match:
     raise SystemExit("Could not locate android block")
 
@@ -53,14 +53,14 @@ if "kmRelease" not in text:
 '''
     text = text[:android_match.end()] + signing_block + text[android_match.end():]
 
-build_match = re.search(r"\\bbuildTypes\\s*\\{", text)
+build_match = re.search(r"\bbuildTypes\s*\{", text)
 if not build_match:
     raise SystemExit("Could not locate buildTypes block")
 build_open = text.find("{", build_match.start())
 build_close = matching_brace(text, build_open)
 if build_close < 0:
     raise SystemExit("Malformed buildTypes block")
-release_match = re.search(r"\\brelease\\s*\\{", text[build_open + 1:build_close])
+release_match = re.search(r"\brelease\s*\{", text[build_open + 1:build_close])
 if not release_match:
     raise SystemExit("Could not locate release build type")
 release_open = build_open + 1 + release_match.end() - 1
@@ -71,20 +71,20 @@ if release_close < 0 or release_close > build_close:
 body = text[release_open + 1:release_close]
 if kotlin_dsl:
     body, count = re.subn(
-        r'signingConfig\\s*=\\s*signingConfigs\\.getByName\\(["\\']debug["\\']\\)',
+        r'signingConfig\s*=\s*signingConfigs\.getByName\(["\']debug["\']\)',
         'signingConfig = signingConfigs.getByName("kmRelease")',
         body,
     )
     if count == 0 and "kmRelease" not in body:
-        body = '\\n            signingConfig = signingConfigs.getByName("kmRelease")' + body
+        body = '\n            signingConfig = signingConfigs.getByName("kmRelease")' + body
 else:
     body, count = re.subn(
-        r'signingConfig\\s+signingConfigs\\.debug',
+        r'signingConfig\s+signingConfigs\.debug',
         'signingConfig signingConfigs.kmRelease',
         body,
     )
     if count == 0 and "kmRelease" not in body:
-        body = "\\n            signingConfig signingConfigs.kmRelease" + body
+        body = "\n            signingConfig signingConfigs.kmRelease" + body
 
 text = text[:release_open + 1] + body + text[release_close:]
 app_gradle.write_text(text)
