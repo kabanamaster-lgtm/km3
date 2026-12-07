@@ -1561,6 +1561,9 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
       if (subtitle.isEuropeanPortuguese) return subtitle;
     }
     for (final subtitle in subtitles) {
+      if (subtitle.isPortuguese && !subtitle.isBrazilianPortuguese) return subtitle;
+    }
+    for (final subtitle in subtitles) {
       if (subtitle.isBrazilianPortuguese) return subtitle;
     }
     return null;
