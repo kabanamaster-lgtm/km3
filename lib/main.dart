@@ -2669,18 +2669,24 @@ class _HomeScreenState extends State<HomeScreen>
   Map<String, String> _parseSearchFilters(String raw) {
     final year = RegExp(r'(?:year|ano):([0-9]{4})', caseSensitive: false)
         .firstMatch(raw)?.group(1);
-    final genre = RegExp(r'(?:genre|genero|género):([a-zA-ZÀ-ÿ-]+)',
-        caseSensitive: false).firstMatch(raw)?.group(1);
+    final genreMatch = RegExp(
+      r'(?:genre|genero|género):(?:"([^"]+)"|([a-zA-ZÀ-ÿ-]+))',
+      caseSensitive: false,
+    ).firstMatch(raw);
+    final genre = genreMatch?.group(1) ?? genreMatch?.group(2);
     return {
       if (year != null) 'year': year,
-      if (genre != null) 'genre': genre.toLowerCase(),
+      if (genre != null)
+        'genre': genre.toLowerCase().replaceAll(RegExp(r'\s+'), '-'),
     };
   }
 
   String _searchTextWithoutFilters(String raw) => raw
       .replaceAll(RegExp(r'(?:year|ano):[0-9]{4}', caseSensitive: false), '')
-      .replaceAll(RegExp(r'(?:genre|genero|género):[a-zA-ZÀ-ÿ-]+',
-          caseSensitive: false), '')
+      .replaceAll(RegExp(
+        r'(?:genre|genero|género):(?:"[^"]+"|[a-zA-ZÀ-ÿ-]+)',
+        caseSensitive: false,
+      ), '')
       .replaceAll(RegExp(r'\s+'), ' ')
       .trim();
 
@@ -7358,7 +7364,7 @@ class _HomeScreenState extends State<HomeScreen>
                                                       if (!tv) FocusScope.of(context).unfocus();
                                                     },
                                                     decoration: InputDecoration(
-                                                      hintText: 'Pesquisar Madonna, Avatar, ano:2024, género:ação...',
+                                                      hintText: 'Pesquisar Madonna, Avatar, ano:2024, género:ação ou género:"ficção científica"...',
                                                       hintStyle: const TextStyle(color: Colors.white54, fontSize: 14),
                                                       prefixIcon: const Icon(Icons.search_rounded, color: Colors.white70),
                                                       suffixIcon: _searchCtrl.text.isNotEmpty
