@@ -582,6 +582,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
 
   Future<void> _startAt(int index, {int startPositionMs = 0, bool playWhenReady = true}) async {
     if (index < 0 || index >= widget.streams.length || _switching) return;
+    if (!mounted) return;
     _switching = true;
     setState(() {
       _sourceIndex = index;
@@ -595,6 +596,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
       final url = stream.url ?? '';
       if (!url.startsWith('http://') && !url.startsWith('https://')) continue;
       try {
+        if (!mounted) { _switching = false; return; }
         setState(() => _sourceIndex = candidate);
         final args = <String, dynamic>{
           'videoUrl': url,
@@ -636,6 +638,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
         }
         throw TimeoutException('Tempo de ligação excedido.');
       } catch (error) {
+        if (!mounted) { _switching = false; return; }
         lastError = error.toString().replaceFirst('Exception: ', '');
       }
     }
@@ -671,7 +674,6 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
         _positionMs = (state['positionMs'] as num?)?.toInt() ?? _positionMs;
         _durationMs = (state['durationMs'] as num?)?.toInt() ?? _durationMs;
       });
-      if (_playing) _scheduleHide();
     } catch (_) {}
   }
 
@@ -722,7 +724,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
   }
 
   Future<void> _showSubtitles() async {
-    final selected = await showModalBottomSheet<KmAddonSubtitle?>(
+    final selected = await showModalBottomSheet<String>(
       context: context,
       backgroundColor: const Color(0xFF151515),
       builder: (context) => SafeArea(child: ListView(
@@ -735,25 +737,26 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
           ListTile(
             leading: Icon(_selectedSubtitle == null ? Icons.radio_button_checked : Icons.radio_button_off, color: Colors.white),
             title: const Text('Sem legendas', style: TextStyle(color: Colors.white)),
-            onTap: () => Navigator.pop(context, null),
+            onTap: () => Navigator.pop(context, ''),
           ),
           for (final subtitle in widget.subtitles)
             ListTile(
-              leading: Icon(subtitle == _selectedSubtitle ? Icons.radio_button_checked : Icons.radio_button_off, color: subtitle == _selectedSubtitle ? _accent : Colors.white54),
+              leading: Icon(subtitle.url == _selectedSubtitle?.url ? Icons.radio_button_checked : Icons.radio_button_off, color: subtitle.url == _selectedSubtitle?.url ? _accent : Colors.white54),
               title: Text(subtitle.language, style: const TextStyle(color: Colors.white)),
-              onTap: () => Navigator.pop(context, subtitle),
+              onTap: () => Navigator.pop(context, subtitle.url),
             ),
         ],
       )),
     );
-    // null significa "sem legendas" ou cancelamento; a seleção explícita é
-    // tratada pelo botão dedicado abaixo.
-    if (selected != null && selected != _selectedSubtitle) {
-      final old = _selectedSubtitle;
-      setState(() => _selectedSubtitle = selected);
-      await _startAt(_sourceIndex, startPositionMs: _positionMs, playWhenReady: _playing);
-      if (_error != null) setState(() => _selectedSubtitle = old);
-    }
+    if (selected == null) return;
+    final next = selected.isEmpty
+        ? null
+        : widget.subtitles.firstWhere((subtitle) => subtitle.url == selected);
+    if (next?.url == _selectedSubtitle?.url) return;
+    final old = _selectedSubtitle;
+    setState(() => _selectedSubtitle = next);
+    await _startAt(_sourceIndex, startPositionMs: _positionMs, playWhenReady: _playing);
+    if (_error != null && mounted) setState(() => _selectedSubtitle = old);
   }
 
   void _scheduleHide() {
@@ -849,7 +852,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
                 padding: const EdgeInsets.fromLTRB(22, 0, 22, 18),
                 child: Column(children: [
                   Slider(
-                    value: position.clamp(0, maxDuration),
+                    value: position.clamp(0, maxDuration).toDouble(),
                     min: 0,
                     max: maxDuration,
                     onChanged: _durationMs <= 0 ? null : (value) => setState(() => _positionMs = value.round()),
