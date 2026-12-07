@@ -144,7 +144,7 @@ class KmStremioAddon {
       final infoHash = stream['infoHash'] as String?;
       final quality = KmStreamingRules.qualityFrom(combined);
       final qualityHeight = KmStreamingRules.heightFrom(quality, combined);
-      if (qualityHeight != null && qualityHeight > 1080) continue;
+      // Unknown resolution is excluded too: KM must never present a source that\n      // cannot be verified as 1080p or lower.\n      if (qualityHeight == null || qualityHeight > 1080) continue;
 
       final sources = stream['sources'] as List?;
       final sourceQuality = sources?.join(' ') ?? '';
@@ -219,7 +219,7 @@ class KmStremioAddon {
 
 class KmStreamingRules {
   static final RegExp _cam = RegExp(
-    r'\b(cam|hdcam|camrip|cam[- .]?rip|hd[- .]?cam|telesync|telecine|tsrip|xbet|workprint)\b',
+    r'\b(cam|hdcam|camrip|cam[- .]?rip|hd[- .]?cam|telesync|telecine|ts|tsrip|xbet|workprint)\b',
     caseSensitive: false,
   );
 
