@@ -792,7 +792,7 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
       if (_loading)
         const SliverFillRemaining(child: Center(child: CircularProgressIndicator(color: _accent)))
       else ...[
-      SliverToBoxAdapter(child: SizedBox(height: tv ? 410 : 300, child: Stack(fit: StackFit.expand, children: [
+      SliverToBoxAdapter(child: SizedBox(height: tv ? 440 : 360, child: Stack(fit: StackFit.expand, children: [
         if (backdrop != null && backdrop.isNotEmpty) CachedNetworkImage(imageUrl: 'https://image.tmdb.org/t/p/original' + backdrop, fit: BoxFit.cover),
         const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x55000000), Colors.black]))),
         Positioned(left: tv ? 42 : 18, right: 18, bottom: 24, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1146,7 +1146,7 @@ class _HeroState extends State<_Hero> {
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: tv ? 34 : 18, vertical: 10),
       child: SizedBox(
-        height: tv ? 350 : 250,
+        height: tv ? 420 : 360,
         child: Focus(
           onKeyEvent: (_, event) {
             if (event is KeyDownEvent) {
@@ -1185,15 +1185,17 @@ class _HeroState extends State<_Hero> {
                 const DecoratedBox(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
-                      begin: Alignment.centerRight,
-                      end: Alignment.centerLeft,
-                      colors: [Colors.transparent, Colors.black87],
-                      stops: [0.05, 1],
+                      begin: tv ? Alignment.centerRight : Alignment.topCenter,
+                      end: tv ? Alignment.centerLeft : Alignment.bottomCenter,
+                      colors: tv
+                          ? [Colors.transparent, Colors.black87]
+                          : [Colors.black12, Colors.transparent, Colors.black87],
+                      stops: tv ? [0.05, 1] : [0, 0.28, 1],
                     ),
                   ),
                 ),
                 Align(
-                  alignment: Alignment.centerLeft,
+                  alignment: tv ? Alignment.centerLeft : Alignment.bottomLeft,
                   child: Padding(
                     padding: EdgeInsets.all(tv ? 28 : 18),
                     child: SizedBox(
