@@ -16,26 +16,12 @@ from pathlib import Path
 
 OUTPUT = Path("data/spotify_discovery.json")
 PLAYLISTS = [
-    # Coleção escolhida pelo utilizador: aparece em "As minhas playlists".
-    # São playlists públicas/editoriais; não é necessário iniciar sessão numa conta Spotify.
     {"id": "37i9dQZEVXbMDoHDwVN2tF", "title": "Top 50 Portugal", "group": "As minhas playlists"},
-    {"id": "37i9dQZF1DX4JAvHpjipBk", "title": "Playlist pessoal 2", "group": "As minhas playlists"},
-    {"id": "37i9dQZF1DX3rxVfibe1L0", "title": "Playlist pessoal 3", "group": "As minhas playlists"},
+    {"id": "37i9dQZF1DX4JAvHpjipBk", "title": "Playlist Spotify 2", "group": "As minhas playlists"},
+    {"id": "37i9dQZF1DX3rxVfibe1L0", "title": "Playlist Spotify 3", "group": "As minhas playlists"},
     {"id": "37i9dQZF1DXcBWIGoYBM5M", "title": "Today's Top Hits", "group": "As minhas playlists"},
-    {"id": "37i9dQZF1DX4UtSsGT1Sbe", "title": "Playlist pessoal 5", "group": "As minhas playlists"},
-    {"id": "37i9dQZF1DXbTxeAdrVG2l", "title": "Playlist pessoal 6", "group": "As minhas playlists"},
-    # Descoberta global e géneros continuam separados da coleção escolhida.
-    {"id": "37i9dQZEVXbMDoJ6NfvGwv", "title": "Top 50 Global", "group": "Tops globais"},
-    {"id": "37i9dQZEVXbL0B1vYAWMGZ", "title": "New Music Friday Global", "group": "Novidades"},
-    {"id": "37i9dQZEVXbJvE5z2jvfL5", "title": "Pop Rising", "group": "Novidades"},
-    {"id": "37i9dQZF1DX0XUsuxWHRQd", "title": "RapCaviar", "group": "Géneros"},
-    {"id": "37i9dQZF1DWXRqgorJj26U", "title": "Rock Classics", "group": "Géneros"},
-    {"id": "37i9dQZEVXb5kWg26uEXxM", "title": "All Out 80s", "group": "Décadas"},
-    {"id": "37i9dQZEVXbFYvEboA15kg", "title": "All Out 90s", "group": "Décadas"},
-    {"id": "37i9dQZEVXb32G21cTebk9", "title": "All Out 2000s", "group": "Décadas"},
-    # Outras playlists portuguesas ficam numa prateleira regional discreta.
-    {"id": "37i9dQZEVXbLwppwKkMm0v", "title": "Hot Hits Portugal", "group": "Portugal"},
-    {"id": "37i9dQZEVXbKj23U1GFbEG", "title": "Viral 50 Portugal", "group": "Portugal"},
+    {"id": "37i9dQZF1DX4UtSsGT1Sbe", "title": "Playlist Spotify 5", "group": "As minhas playlists"},
+    {"id": "37i9dQZF1DXbTxeAdrVG2l", "title": "Playlist Spotify 6", "group": "As minhas playlists"},
 ]
 
 def request_json(url, headers=None, data=None):
@@ -154,11 +140,7 @@ def main():
         return 0
     token = spotify_token(client_id, client_secret)
     sections, errors = [], []
-    try:
-        new_releases = fetch_new_releases(token)
-    except Exception as exc:
-        new_releases = []
-        errors.append(f"Novos lançamentos: {type(exc).__name__}: {exc}")
+    new_releases = []
     for playlist in PLAYLISTS:
         try:
             section = fetch_playlist(playlist, token)
@@ -168,7 +150,7 @@ def main():
                 errors.append(f'{playlist["title"]}: no tracks returned')
         except Exception as exc:
             errors.append(f'{playlist["title"]}: {type(exc).__name__}: {exc}')
-    if not sections and not new_releases:
+    if not sections:
         print("No Spotify playlist or new release could be fetched; preserving the existing catalog.")
         for error in errors:
             print(error)
@@ -178,12 +160,11 @@ def main():
         "generatedAt": datetime.now(timezone.utc).isoformat(),
         "status": "partial" if errors else "ok",
         "sections": sections,
-        "newReleases": new_releases,
         "errors": errors,
     }
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     OUTPUT.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(f"Saved {len(sections)} Spotify playlists and {sum(len(s['tracks']) for s in sections)} tracks.")
+    print(f"Saved {len(sections)} selected Spotify playlists and {sum(len(s['tracks']) for s in sections)} tracks.")
     for error in errors:
         print(error)
     return 0
