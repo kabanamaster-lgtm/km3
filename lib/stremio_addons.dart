@@ -5,7 +5,7 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
-import 'nuvio_providers.dart';
+import 'km_media_stream.dart';
 
 /// Persists user-configured Stremio manifest URLs on this device.
 class KmStremioAddonEntry {
@@ -236,7 +236,8 @@ class KmStremioAddonClient {
         final format = (item['mimeType'] ?? item['format'] ??
             uri!.path.split('.').last).toString();
         final isBrazilian = lang == 'pob' || lang == 'pt-br' ||
-            langName.toLowerCase().contains('brasil');
+            (langName.toLowerCase().contains('brasil') ||
+            langName.toLowerCase().contains('brazil'));
         subtitles.add(KmMediaSubtitle(
           id: (item['id'] ?? url).toString(),
           url: url,
@@ -247,7 +248,7 @@ class KmStremioAddonClient {
           format: format,
         ));
       }
-      return KmNuvioRules.prioritizePortuguese(subtitles);
+      return KmMediaRules.prioritizePortuguese(subtitles);
     } catch (_) {
       return [];
     }
@@ -382,9 +383,9 @@ class KmStremioAddonClient {
         ].where((value) => value != null && value.toString().trim().isNotEmpty)
             .join(' ');
 
-        if (KmNuvioRules.isCamRelease(label)) continue;
+        if (KmMediaRules.isCamRelease(label)) continue;
 
-        final quality = KmNuvioRules.qualityFrom(label);
+        final quality = KmMediaRules.qualityFrom(label);
         final headers = <String, String>{};
         final proxyHeaders = behavior is Map ? behavior['proxyHeaders'] : null;
         final rawHeaders = proxyHeaders is Map && proxyHeaders['request'] is Map
@@ -405,7 +406,7 @@ class KmStremioAddonClient {
           title: label.trim().isEmpty ? addonName : label.trim(),
           url: url,
           quality: quality == 'Desconhecida' ? 'Auto' : quality,
-          qualityHeight: KmNuvioRules.heightFrom(quality, label),
+          qualityHeight: KmMediaRules.heightFrom(quality, label),
           addon: addonName,
           requestHeaders: headers,
         ));

@@ -2854,8 +2854,16 @@ class _HomeScreenState extends State<HomeScreen>
       }
 
       unawaited(_searchGlobalMedia(clean, requestId));
+      // Os filtros ano:/género: são removidos do termo musical e usados
+      // como contexto extra na pesquisa do catálogo de música.
+      final filters = _parseSearchFilters(clean);
+      final musicQuery = _searchTextWithoutFilters(clean);
+      final musicQualifiers = [filters['genre'], filters['year']]
+          .whereType<String>().where((value) => value.isNotEmpty).join(' ');
+      final musicSearch = [musicQuery, musicQualifiers]
+          .where((value) => value.isNotEmpty).join(' ').trim();
       // Correspondência imediata com as faixas e coleções já carregadas nos Charts
-      final lower = clean.toLowerCase();
+      final lower = musicQuery.toLowerCase();
       final localTracks = _catalogTracksPool()
           .where((t) =>
               t.title.toLowerCase().contains(lower) ||
@@ -2884,12 +2892,12 @@ class _HomeScreenState extends State<HomeScreen>
 
       try {
         final res = await Future.wait([
-          _searchYtMusicTracks('$clean official audio', limit: 14, strictSearch: true),
-          _searchYtMusicTracks('$clean official music video', limit: 14, strictSearch: true),
-          _searchYtMusicCollections(clean, KMCollectionType.album, limit: 12),
-          _searchDeezerAlbums(clean, limit: 12),
-          _searchYtMusicCollections(clean, KMCollectionType.artist, limit: 12),
-          _searchDeezerArtists(clean, limit: 12),
+          _searchYtMusicTracks('$musicSearch official audio', limit: 14, strictSearch: true),
+          _searchYtMusicTracks('$musicSearch official music video', limit: 14, strictSearch: true),
+          _searchYtMusicCollections(musicQuery, KMCollectionType.album, limit: 12),
+          _searchDeezerAlbums(musicQuery, limit: 12),
+          _searchYtMusicCollections(musicQuery, KMCollectionType.artist, limit: 12),
+          _searchDeezerArtists(musicQuery, limit: 12),
         ]);
         if (!mounted || requestId != _searchRequestId) return;
 

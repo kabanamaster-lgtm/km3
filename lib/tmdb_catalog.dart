@@ -9,7 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
-import 'nuvio_providers.dart' show KmMediaStream, KmMediaSubtitle, KmNuvioRules;
+import 'km_media_stream.dart' show KmMediaStream, KmMediaSubtitle, KmMediaRules;
 
 const _accent = Color(0xFFE50935);
 const _surface = Color(0xFF111111);
@@ -1465,7 +1465,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
   bool _forcedLandscape = false;
 
   KmMediaSubtitle? _preferredSubtitleFor(KmMediaStream stream) {
-    final subtitles = KmNuvioRules.prioritizePortuguese(stream.subtitles);
+    final subtitles = KmMediaRules.prioritizePortuguese(stream.subtitles);
     for (final subtitle in subtitles) {
       if (subtitle.isEuropeanPortuguese) return subtitle;
     }
@@ -1929,7 +1929,7 @@ class _KmTrailerScreenState extends State<KmTrailerScreen> {
         },
       ))
       ..loadRequest(Uri.parse('https://www.youtube-nocookie.com/embed/' + widget.videoKey +
-        '?autoplay=1&rel=0&cc_load_policy=0&hl=pt-PT&cc_lang_pref=pt&iv_load_policy=3&playsinline=0'));
+        '?autoplay=1&rel=0&cc_load_policy=0&hl=pt-PT&cc_lang_pref=pt&iv_load_policy=3&playsinline=1&modestbranding=1'));
   }
 
   @override
