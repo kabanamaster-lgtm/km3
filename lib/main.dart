@@ -2461,10 +2461,8 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _openGlobalChannel(_KMTvChannel channel, {required bool radios}) async {
-    _selectTab(3);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(_tvScreenKey.currentState?.playSearchChannel(channel, radios: radios));
-    });
+    await _tvScreenKey.currentState?.playSearchChannel(channel, radios: radios);
+    if (mounted) _selectTab(3);
   }
 
   Widget _searchChannelCarousel(String title, List<_KMTvChannel> items, bool tv, {required bool radios}) {
@@ -7429,19 +7427,28 @@ class _KMTvScreenState extends State<KMTvScreen> {
   bool get _isRadio => widget.radioMode || _showRadios;
   List<_KMTvChannel> get favoriteRadios => List<_KMTvChannel>.unmodifiable(_savedRadioChannels);
 
-  Future<void> showRadios() async {
+  Future<void> _switchCatalogMode(bool radios) async {
     if (!mounted) return;
-    if (_isRadio && !_loading && _channels.isNotEmpty) return;
-    setState(() { _showRadios = true; });
+    if (_isRadio == radios && !_loading && _channels.isNotEmpty) return;
+    if (_isRadio != radios) {
+      if (_fullScreen) await _returnToChannels();
+      final oldPlayer = _player;
+      _player = null;
+      _selected = -1;
+      _starting = false;
+      await oldPlayer?.dispose();
+      if (!mounted) return;
+      setState(() {
+        _showRadios = radios;
+        _message = null;
+      });
+      widget.onStateChanged?.call();
+    }
     await _loadChannels();
   }
 
-  Future<void> showTv() async {
-    if (!mounted) return;
-    if (!_isRadio && !_loading && _channels.isNotEmpty) return;
-    setState(() { _showRadios = false; });
-    await _loadChannels();
-  }
+  Future<void> showRadios() => _switchCatalogMode(true);
+  Future<void> showTv() => _switchCatalogMode(false);
 
   Future<void> toggleFavoriteRadio(_KMTvChannel channel) => _toggleRadioFavorite(channel);
 
@@ -7578,7 +7585,7 @@ Future<void> activateForTab() async {
                 Expanded(child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(channel.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12)),
                   const SizedBox(height: 2),
-                  const Text('EM DIRETO · KM TV', style: TextStyle(color: kBlueSoft, fontSize: 9, fontWeight: FontWeight.w800, letterSpacing: .6)),
+                  Text(_isRadio ? 'RÁDIO EM DIRETO · KM' : 'EM DIRETO · KM TV', style: const TextStyle(color: kBlueSoft, fontSize: 9, fontWeight: FontWeight.w800, letterSpacing: .6)),
                 ])),
                  IconButton(
                    tooltip: ready && controller!.value.isPlaying ? 'Pausar TV' : 'Retomar TV',
