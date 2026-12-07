@@ -98,12 +98,14 @@ class KmMediaRules {
   }
 
   static int compareStreamsForPlayback(KmMediaStream a, KmMediaStream b) {
-    final original = (b.originalAudio ? 1 : 0).compareTo(a.originalAudio ? 1 : 0);
-    if (original != 0) return original;
-    final seeds = (b.seedCount ?? -1).compareTo(a.seedCount ?? -1);
-    if (seeds != 0) return seeds;
+    // Always try torrent sources before direct HTTP streams. Among torrents,
+    // prefer the healthiest swarm (most known seeds), then original audio.
     final torrent = (b.isTorrent ? 1 : 0).compareTo(a.isTorrent ? 1 : 0);
     if (torrent != 0) return torrent;
+    final seeds = (b.seedCount ?? -1).compareTo(a.seedCount ?? -1);
+    if (seeds != 0) return seeds;
+    final original = (b.originalAudio ? 1 : 0).compareTo(a.originalAudio ? 1 : 0);
+    if (original != 0) return original;
     int qualityRank(KmMediaStream stream) {
       final height = stream.qualityHeight;
       if (height != null && height >= 4320) return 0;
