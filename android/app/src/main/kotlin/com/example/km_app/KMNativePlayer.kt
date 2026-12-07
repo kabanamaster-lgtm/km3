@@ -245,7 +245,6 @@ internal class KMExoPlayerPlatformView(
         // Preserve the complete frame on TVs, phones and tablets; never crop edges.
         resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
         setShutterBackgroundColor(Color.BLACK)
-        subtitleView?.let { applySubtitleStyle(this) }
     }
     private val root = FrameLayout(context).apply {
         setBackgroundColor(Color.BLACK)

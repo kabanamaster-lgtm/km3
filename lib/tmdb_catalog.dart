@@ -457,8 +457,16 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
         ? (_data?['production_companies'] as List? ?? const [])
         : [...(_data?['networks'] as List? ?? const []), ...(_data?['created_by'] as List? ?? const [])];
     final studioNames = studioItems.whereType<Map>().map((e) => (e['name'] ?? '').toString()).where((e) => e.isNotEmpty).toSet().toList();
-    final relatedRaw = (((_data?['recommendations'] as Map?)?['results'] as List?) ??
-        ((_data?['similar'] as Map?)?['results'] as List?) ?? const []);
+    final status = (_data?['status'] ?? '').toString();
+    final originalTitle = (_data?[widget.item.kind == KmMediaKind.movie ? 'original_title' : 'original_name'] ?? '').toString();
+    final runtime = widget.item.kind == KmMediaKind.movie
+        ? (_data?['runtime'] as num?)?.toInt()
+        : ((_data?['episode_run_time'] as List?)?.whereType<num>().firstOrNull)?.toInt();
+    final countries = (_data?['production_countries'] as List? ?? const []).whereType<Map>()
+        .map((e) => (e['name'] ?? '').toString()).where((e) => e.isNotEmpty).toList();
+    final recommendedRaw = ((_data?['recommendations'] as Map?)?['results'] as List?) ?? const [];
+    final similarRaw = ((_data?['similar'] as Map?)?['results'] as List?) ?? const [];
+    final relatedRaw = recommendedRaw.isNotEmpty ? recommendedRaw : similarRaw;
     final relatedItems = relatedRaw.whereType<Map>()
         .map((e) => KmMediaItem.fromJson(Map<String, dynamic>.from(e), widget.item.kind))
         .where((e) => e.id > 0 && e.title.isNotEmpty && e.id != widget.item.id)
@@ -491,6 +499,18 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
         const Text('Sinopse', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900)),
         const SizedBox(height: 8),
         Text(overview.isEmpty ? 'Sinopse indisponível em português.' : overview, style: const TextStyle(color: Colors.white70, height: 1.55, fontSize: 13)),
+        if (status.isNotEmpty || runtime != null || originalTitle.isNotEmpty || countries.isNotEmpty) ...[
+          const SizedBox(height: 18),
+          const Text('Informação adicional', style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 9),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            if (status.isNotEmpty) _Pill(label: status, active: false, onTap: () {}),
+            if (runtime != null && runtime > 0) _Pill(label: widget.item.kind == KmMediaKind.movie ? '$runtime min' : '$runtime min/episódio', active: false, onTap: () {}),
+            if (countries.isNotEmpty) _Pill(label: countries.take(3).join(' · '), active: false, onTap: () {}),
+          ]),
+          if (originalTitle.isNotEmpty && originalTitle.toLowerCase() != title.toLowerCase())
+            Padding(padding: const EdgeInsets.only(top: 8), child: Text('Título original: $originalTitle', style: const TextStyle(color: Colors.white54, fontSize: 11))),
+        ],
         if (cast.isNotEmpty) ...[
           const SizedBox(height: 24),
           const Text('Atores', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900)),
