@@ -123,10 +123,10 @@ class KmTmdbService {
 
   Future<Map<String, dynamic>> details(KmMediaItem item) async {
     final type = item.kind == KmMediaKind.movie ? 'movie' : 'tv';
-    var data = await get('/' + type + '/' + item.id.toString(), {'append_to_response': 'videos,credits,external_ids'});
+    var data = await get('/' + type + '/' + item.id.toString(), {'append_to_response': 'videos,credits,external_ids,recommendations,similar'});
     if ((data['overview'] ?? '').toString().trim().isEmpty) {
       try {
-        final ptbr = await get('/' + type + '/' + item.id.toString(), {'language': 'pt-BR', 'append_to_response': 'videos,credits,external_ids'});
+        final ptbr = await get('/' + type + '/' + item.id.toString(), {'language': 'pt-BR', 'append_to_response': 'videos,credits,external_ids,recommendations,similar'});
         if ((ptbr['overview'] ?? '').toString().trim().isNotEmpty) data = {...data, ...ptbr};
       } catch (_) {}
     }
@@ -219,7 +219,19 @@ class _KmMediaHubScreenState extends State<KmMediaHubScreen> {
               )),
             ]),
             const SizedBox(height: 16),
-            Wrap(spacing: 8, runSpacing: 8, children: _categories.map((c) => _Pill(label: c, active: _category == c, onTap: () => setState(() => _category = c))).toList()),
+            if (tv)
+              Wrap(spacing: 8, runSpacing: 8, children: _categories.map((c) => _Pill(label: c, active: _category == c, onTap: () => setState(() => _category = c))).toList())
+            else
+              PopupMenuButton<String>(
+                onSelected: (value) => setState(() => _category = value),
+                color: const Color(0xFF171717),
+                itemBuilder: (_) => _categories.map((c) => PopupMenuItem<String>(value: c, child: Text(c, style: const TextStyle(color: Colors.white)))).toList(),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(color: _surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.white12)),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [const Icon(Icons.filter_list_rounded, color: Colors.white70, size: 18), const SizedBox(width: 8), Text(_category, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 12)), const SizedBox(width: 8), const Icon(Icons.expand_more_rounded, color: Colors.white54, size: 18)]),
+                ),
+              ),
           ]),
         )),
         if (_loading) const SliverFillRemaining(child: Center(child: CircularProgressIndicator(color: _accent)))
@@ -238,7 +250,7 @@ class _KmMediaHubScreenState extends State<KmMediaHubScreen> {
             delegate: SliverChildBuilderDelegate((_, i) => KmMediaPoster(item: _results[i], tv: tv, onTap: () => _details(_results[i]), isFavorite: widget.isFavorite(_results[i]), onToggleFavorite: () => widget.onToggleFavorite(_results[i])), childCount: _results.length))),
         ] else ...[
           SliverToBoxAdapter(child: _Hero(item: (_sections[_category] ?? const []).isEmpty ? null : _sections[_category]!.first, tv: tv, onTap: () { final l = _sections[_category] ?? []; if (l.isNotEmpty) _details(l.first); })),
-          for (final c in _categories) if ((_sections[c] ?? const []).isNotEmpty) ...[
+          for (final c in (_category == 'Em destaque' ? _categories.where((c) => c != 'Em destaque').toList() : <String>[_category])) if ((_sections[c] ?? const []).isNotEmpty) ...[
             SliverToBoxAdapter(child: Padding(padding: EdgeInsets.fromLTRB(tv ? 34 : 18, 20, 18, 8), child: Text(c, style: TextStyle(color: Colors.white, fontSize: tv ? 21 : 18, fontWeight: FontWeight.w900)))),
             SliverToBoxAdapter(child: SizedBox(height: tv ? 172 : 132, child: ListView.separated(
               padding: EdgeInsets.symmetric(horizontal: tv ? 34 : 18, vertical: 5), scrollDirection: Axis.horizontal,
@@ -399,6 +411,17 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
     final backdrop = (_data?['backdrop_path'] ?? widget.item.backdropPath)?.toString();
     final genres = (_data?['genres'] as List? ?? const []).whereType<Map>().map((e) => e['name'].toString()).join(' · ');
     final date = (_data?[widget.item.kind == KmMediaKind.movie ? 'release_date' : 'first_air_date'] ?? widget.item.date).toString();
+    final cast = ((_data?['credits'] as Map?)?['cast'] as List? ?? const []).whereType<Map>().take(14).toList();
+    final studioItems = widget.item.kind == KmMediaKind.movie
+        ? (_data?['production_companies'] as List? ?? const [])
+        : [...(_data?['networks'] as List? ?? const []), ...(_data?['created_by'] as List? ?? const [])];
+    final studioNames = studioItems.whereType<Map>().map((e) => (e['name'] ?? '').toString()).where((e) => e.isNotEmpty).toSet().toList();
+    final relatedRaw = (((_data?['recommendations'] as Map?)?['results'] as List?) ??
+        ((_data?['similar'] as Map?)?['results'] as List?) ?? const []);
+    final relatedItems = relatedRaw.whereType<Map>()
+        .map((e) => KmMediaItem.fromJson(Map<String, dynamic>.from(e), widget.item.kind))
+        .where((e) => e.id > 0 && e.title.isNotEmpty && e.id != widget.item.id)
+        .take(14).toList();
     return Scaffold(backgroundColor: Colors.black, body: _loading ? const Center(child: CircularProgressIndicator(color: _accent)) : CustomScrollView(slivers: [
       SliverToBoxAdapter(child: SizedBox(height: tv ? 410 : 300, child: Stack(fit: StackFit.expand, children: [
         if (backdrop != null && backdrop.isNotEmpty) CachedNetworkImage(imageUrl: 'https://image.tmdb.org/t/p/original' + backdrop, fit: BoxFit.cover),
@@ -419,7 +442,7 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
             _Action(label: 'Trailer', icon: Icons.play_circle_outline, onTap: _trailer, disabled: _videos.isEmpty),
             _Action(label: widget.isFavorite(widget.item) ? 'Adicionado' : 'Adicionar à minha lista', icon: widget.isFavorite(widget.item) ? Icons.check_rounded : Icons.add_rounded,
               onTap: () { widget.onToggleFavorite(widget.item); setState(() {}); }),
-            _Action(label: 'Voltar', icon: Icons.arrow_back, onTap: () => Navigator.pop(context)),
+            if (tv) _Action(label: 'Voltar', icon: Icons.arrow_back, onTap: () => Navigator.pop(context)),
           ]),
         ])),
       ]))),
@@ -427,6 +450,60 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
         const Text('Sinopse', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900)),
         const SizedBox(height: 8),
         Text(overview.isEmpty ? 'Sinopse indisponível em português.' : overview, style: const TextStyle(color: Colors.white70, height: 1.55, fontSize: 13)),
+        if (cast.isNotEmpty) ...[
+          const SizedBox(height: 24),
+          const Text('Atores', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 10),
+          SizedBox(height: 148, child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: cast.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 12),
+            itemBuilder: (_, i) {
+              final person = cast[i];
+              final name = (person['name'] ?? '').toString();
+              final role = (person['character'] ?? '').toString();
+              final photo = (person['profile_path'] ?? '').toString();
+              return SizedBox(width: 92, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                ClipRRect(borderRadius: BorderRadius.circular(10), child: SizedBox(width: 92, height: 102,
+                  child: photo.isEmpty
+                    ? const ColoredBox(color: _surface, child: Icon(Icons.person_outline_rounded, color: Colors.white30, size: 34))
+                    : CachedNetworkImage(imageUrl: 'https://image.tmdb.org/t/p/w185' + photo, fit: BoxFit.cover))),
+                const SizedBox(height: 6),
+                Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w800)),
+                Text(role, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white54, fontSize: 9)),
+              ]));
+            },
+          )),
+        ],
+        if (studioNames.isNotEmpty) ...[
+          const SizedBox(height: 22),
+          Text(widget.item.kind == KmMediaKind.movie ? 'Estúdio / Produção' : 'Criadores / Canais', style: const TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, runSpacing: 8, children: studioNames.map((name) => Container(
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+            decoration: BoxDecoration(color: _surface, borderRadius: BorderRadius.circular(9), border: Border.all(color: Colors.white10)),
+            child: Text(name, style: const TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w700)),
+          )).toList()),
+        ],
+        if (relatedItems.isNotEmpty) ...[
+          const SizedBox(height: 24),
+          const Text('Relacionados', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 10),
+          SizedBox(height: tv ? 160 : 124, child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: relatedItems.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 10),
+            itemBuilder: (_, i) => KmMediaPoster(
+              item: relatedItems[i], tv: tv, landscape: true,
+              isFavorite: widget.isFavorite(relatedItems[i]),
+              onToggleFavorite: () => widget.onToggleFavorite(relatedItems[i]),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => KmMediaDetailsScreen(
+                item: relatedItems[i], api: widget.api, wideLayout: widget.wideLayout,
+                isFavorite: widget.isFavorite, onToggleFavorite: widget.onToggleFavorite,
+              ))),
+            ),
+          )),
+        ],
         if (_seasons.isNotEmpty) ...[
           const SizedBox(height: 26), const Text('Temporadas e episódios', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900)),
           const SizedBox(height: 10),
@@ -663,7 +740,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
     });
     String lastError = 'A fonte não respondeu a tempo.';
     await _stopTorrentStream();
-    for (var candidate = index; candidate < index + 1; candidate++) {
+    for (var candidate = index; candidate < widget.streams.length; candidate++) {
       final stream = widget.streams[candidate];
       if (!stream.isDirectHttp && !stream.needsTorrentEngine) continue;
       try {
@@ -1048,7 +1125,7 @@ class _KmTrailerScreenState extends State<KmTrailerScreen> {
       ..setNavigationDelegate(NavigationDelegate(
         onPageFinished: (_) { if (mounted) setState(() => _loading = false); },
       ))
-      ..loadRequest(Uri.parse('https://www.youtube-nocookie.com/embed/' + widget.videoKey + '?autoplay=1&rel=0'));
+      ..loadRequest(Uri.parse('https://www.youtube-nocookie.com/embed/' + widget.videoKey + '?autoplay=1&rel=0&cc_load_policy=0&hl=en&cc_lang_pref=en&iv_load_policy=3&playsinline=1'));
   }
   @override
   Widget build(BuildContext context) => Scaffold(
