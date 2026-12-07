@@ -713,6 +713,7 @@ class _HomeScreenState extends State<HomeScreen>
   List<KMCollectionItem> _worldPlaylists = [];
   List<KMCollectionItem> _newReleaseAlbums = [];
   List<_SpotifyDiscoverySection> _spotifySections = [];
+  List<KMCollectionItem> _spotifyNewReleases = [];
   String _spotifyDiscoveryCategory = 'Tudo';
   List<KMCollectionItem> _featuredPlaylists = [];
   List<KMCollectionItem> _featuredArtists = [];
@@ -950,6 +951,10 @@ class _HomeScreenState extends State<HomeScreen>
             .map((e) => _SpotifyDiscoverySection.fromJson(e))
             .where((section) => section.tracks.isNotEmpty)
             .toList();
+        _spotifyNewReleases = ((s['spotifyNewReleases'] as List?) ?? [])
+            .whereType<Map>()
+            .map((e) => KMCollectionItem.fromJson(e))
+            .toList();
         _loading = false;
       });
     }
@@ -995,10 +1000,27 @@ class _HomeScreenState extends State<HomeScreen>
           .map((item) => _SpotifyDiscoverySection.fromJson(item))
           .where((section) => section.tracks.isNotEmpty)
           .toList();
-      if (sections.isEmpty || !mounted) return;
-      setState(() => _spotifySections = sections);
+      final rawReleases = (decoded['newReleases'] as List?) ?? const [];
+      final releases = rawReleases.whereType<Map>().map((item) {
+        final artist = (item['artist'] ?? '').toString().trim();
+        final date = (item['releaseDate'] ?? '').toString().trim();
+        final subtitle = [artist, date, 'Spotify'].where((v) => v.isNotEmpty).join(' · ');
+        return KMCollectionItem(
+          id: 'spotify_album_${(item['id'] ?? '').toString()}',
+          title: (item['title'] ?? 'Novo lançamento').toString(),
+          subtitle: subtitle,
+          coverUrl: (item['coverUrl'] ?? '').toString(),
+          type: KMCollectionType.album,
+        );
+      }).where((item) => item.title.trim().isNotEmpty).toList();
+      if ((sections.isEmpty && releases.isEmpty) || !mounted) return;
+      setState(() {
+        _spotifySections = sections;
+        _spotifyNewReleases = releases;
+      });
       await _cache.write({
         'spotifyDiscovery': sections.map((section) => section.toJson()).toList(),
+        'spotifyNewReleases': releases.map((item) => item.toJson()).toList(),
       });
     } catch (_) {
       // Manter a última versão em cache se a atualização remota falhar.
@@ -2346,7 +2368,7 @@ class _HomeScreenState extends State<HomeScreen>
       if (item.tracklistUrl != null &&
           item.tracklistUrl!.contains('api.deezer.com')) {
         tracks = await _fetchDeezerCollectionTracks(item, limit: 40);
-      } else if (item.id.trim().isNotEmpty && !item.id.startsWith('MPREb')) {
+      } else if (item.id.trim().isNotEmpty && !item.id.startsWith('MPREb') && !item.id.startsWith('spotify_album_')) {
         tracks = await _fetchYtPlaylistTracks(item.id, item.title, limit: 20);
       }
       if (tracks.isEmpty) {
@@ -5011,7 +5033,7 @@ class _HomeScreenState extends State<HomeScreen>
         _portugalArtists.isNotEmpty || _worldArtists.isNotEmpty ||
         _portugalAlbums.isNotEmpty || _worldAlbums.isNotEmpty ||
         _portugalPlaylists.isNotEmpty || _worldPlaylists.isNotEmpty ||
-        _newReleaseAlbums.isNotEmpty || _spotifySections.isNotEmpty ||
+        _newReleaseAlbums.isNotEmpty || _spotifySections.isNotEmpty || _spotifyNewReleases.isNotEmpty ||
         _explorePlaylistSections.any((s) => s.collections.isNotEmpty);
     Widget trackRow(String title, List<KMTrack> tracks, String queue) =>
         _carouselTracks(title: title, tracks: tracks, tv: tv, queueTitle: queue);
@@ -5267,7 +5289,7 @@ class _HomeScreenState extends State<HomeScreen>
             ),
           ),
           const SizedBox(height: 20),
-          if (_spotifySections.isEmpty)
+          if (_spotifySections.isEmpty && _spotifyNewReleases.isEmpty)
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(16),
@@ -5361,6 +5383,15 @@ class _HomeScreenState extends State<HomeScreen>
                 tracks: featured.tracks,
                 tv: tv,
                 queueTitle: 'Spotify · ${featured.title}',
+              ),
+            ],
+            if (_spotifyNewReleases.isNotEmpty) ...[
+              const SizedBox(height: 22),
+              _carouselItems(
+                title: 'Novos álbuns e singles',
+                items: _spotifyNewReleases,
+                tv: tv,
+                favAlbum: true,
               ),
             ],
             if (secondary.isNotEmpty) ...[
