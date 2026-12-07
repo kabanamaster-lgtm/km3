@@ -1195,7 +1195,7 @@ class _HeroState extends State<_Hero> {
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: tv ? 34 : 18, vertical: 10),
       child: SizedBox(
-        height: tv ? 500 : (MediaQuery.sizeOf(context).height * 0.46).clamp(280.0, 390.0).toDouble(),
+        height: tv ? 550 : (MediaQuery.sizeOf(context).height * 0.46).clamp(280.0, 390.0).toDouble(),
         child: Focus(
           onKeyEvent: (_, event) {
             if (event is KeyDownEvent) {
@@ -1252,7 +1252,7 @@ class _HeroState extends State<_Hero> {
                   child: Padding(
                     padding: EdgeInsets.all(tv ? 28 : 18),
                     child: SizedBox(
-                      width: tv ? 500 : (MediaQuery.sizeOf(context).width * 0.78).clamp(220.0, 360.0).toDouble(),
+                      width: tv ? 620 : (MediaQuery.sizeOf(context).width * 0.84).clamp(220.0, 380.0).toDouble(),
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1267,14 +1267,14 @@ class _HeroState extends State<_Hero> {
                             child: Text(item.title, key: ValueKey(item.id),
                               maxLines: 2, overflow: TextOverflow.ellipsis,
                               style: TextStyle(color: Colors.white,
-                                fontSize: tv ? 32 : 24, fontWeight: FontWeight.w900)),
+                                fontSize: tv ? 40 : 24, fontWeight: FontWeight.w900)),
                           ),
                           const SizedBox(height: 7),
                           Text([
                             item.year,
                             if (item.rating > 0) '★ ${item.rating.toStringAsFixed(1)}',
                           ].where((s) => s.isNotEmpty).join(' · '),
-                            style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                            style: TextStyle(color: Colors.white70, fontSize: tv ? 13 : 11)),
                           const SizedBox(height: 10),
                           Text(item.overview, maxLines: tv ? 3 : 2,
                             overflow: TextOverflow.ellipsis,

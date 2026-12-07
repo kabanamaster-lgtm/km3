@@ -2689,6 +2689,10 @@ class _HomeScreenState extends State<HomeScreen>
           year: filters['year'], genre: filters['genre']),
       ]);
       if (!mounted || requestId != _searchRequestId || _searchCtrl.text.trim() != query) return;
+      results[0].sort((a, b) => _searchMatchScore(query, a.title)
+          .compareTo(_searchMatchScore(query, b.title)));
+      results[1].sort((a, b) => _searchMatchScore(query, a.title)
+          .compareTo(_searchMatchScore(query, b.title)));
       setState(() { _searchMovies = results[0]; _searchSeries = results[1]; _mediaSearchLoading = false; });
     } catch (_) {
       if (mounted && requestId == _searchRequestId) setState(() { _searchMovies = []; _searchSeries = []; _mediaSearchLoading = false; });
@@ -2756,6 +2760,19 @@ class _HomeScreenState extends State<HomeScreen>
           onToggleFavorite: () => _toggleFavMedia(items[i])),
       )),
     ]);
+  }
+
+  int _searchMatchScore(String query, String primary, [String secondary = '']) {
+    final q = query.toLowerCase().trim();
+    final a = primary.toLowerCase().trim();
+    final b = secondary.toLowerCase().trim();
+    if (q.isEmpty) return 5;
+    if (a == q) return 0;
+    if (a.startsWith(q)) return 1;
+    if (a.contains(q)) return 2;
+    if (b == q) return 3;
+    if (b.startsWith(q) || b.contains(q)) return 4;
+    return 5;
   }
 
   bool _searchPrefersMusic() {
@@ -2934,6 +2951,15 @@ class _HomeScreenState extends State<HomeScreen>
           if (key.isNotEmpty && seenArtists.add(key)) mergedArtists.add(artist);
         }
 
+        mergedTracks.sort((a, b) => _searchMatchScore(
+            lower, a.title, a.artist).compareTo(
+            _searchMatchScore(lower, b.title, b.artist)));
+        mergedArtists.sort((a, b) => _searchMatchScore(
+            lower, a.title, a.subtitle).compareTo(
+            _searchMatchScore(lower, b.title, b.subtitle)));
+        mergedCollections.sort((a, b) => _searchMatchScore(
+            lower, a.title, a.subtitle).compareTo(
+            _searchMatchScore(lower, b.title, b.subtitle)));
         setState(() {
           _searchTracks = mergedTracks;
           _searchArtists = mergedArtists;
