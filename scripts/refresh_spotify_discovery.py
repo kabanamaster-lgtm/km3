@@ -105,7 +105,7 @@ def fetch_playlist(playlist, token):
 
 def fetch_new_releases(token):
     headers = {"Authorization": f"Bearer {token}"}
-    query = urllib.parse.urlencode({"country": "PT", "limit": 20})
+    query = urllib.parse.urlencode({"country": "US", "limit": 20})
     data = request_json(
         f"https://api.spotify.com/v1/browse/new-releases?{query}",
         headers,
