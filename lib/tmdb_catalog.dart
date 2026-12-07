@@ -739,7 +739,7 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
 
   Widget _mobileDetailNavigationBar(int currentTab) {
     const items = <(IconData, String, int)>[
-      (Icons.home_rounded, 'Música', 0),
+      (Icons.music_note_rounded, 'Música', 0),
       (Icons.search_rounded, 'Pesquisa', 1),
       (Icons.live_tv_rounded, 'TV', 3),
       (Icons.movie_rounded, 'Filmes', 5),
