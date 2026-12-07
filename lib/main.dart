@@ -1,5 +1,4 @@
 import 'stremio_addons.dart';
-import 'nuvio_providers.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -1765,154 +1764,6 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
 
-  Future<void> _showNuvioRepositorySettings() async {
-    var entries = (await KmNuvioRepositorySettings.loadEntries()).toList();
-    final controller = TextEditingController();
-    if (!mounted) { controller.dispose(); return; }
-    var installing = false;
-    String? message;
-    var messageIsError = false;
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (dialogContext, setDialogState) => AlertDialog(
-          backgroundColor: const Color(0xFF111111),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-          title: const Row(children: [
-            Icon(Icons.video_library_outlined, color: kBlueSoft),
-            SizedBox(width: 10),
-            Text('Repositórios Nuvio', style: TextStyle(color: Colors.white)),
-          ]),
-          content: SizedBox(
-            width: 520,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 520),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Os repositórios fornecem plugins JavaScript Nuvio para procurar fontes de filmes e episódios. Adiciona o URL do manifest.json; a KM valida o formato antes de instalar.',
-                    style: TextStyle(color: Colors.white70, fontSize: 12, height: 1.4),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: controller,
-                    keyboardType: TextInputType.url,
-                    style: const TextStyle(color: Colors.white, fontSize: 13),
-                    decoration: InputDecoration(
-                      hintText: 'https://.../manifest.json',
-                      hintStyle: const TextStyle(color: Colors.white30),
-                      filled: true,
-                      fillColor: const Color(0xFF202020),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                      suffixIcon: IconButton(
-                        tooltip: 'Validar e instalar',
-                        onPressed: installing ? null : () async {
-                          final url = controller.text.trim();
-                          if (url.isEmpty) return;
-                          setDialogState(() { installing = true; message = null; });
-                          try {
-                            final name = await KmNuvioRepositorySettings.inspectManifest(url);
-                            if (entries.any((entry) => entry.url == url)) {
-                              throw Exception('Este repositório já está instalado.');
-                            }
-                            entries = [...entries, KmNuvioRepositoryEntry(url: url, enabled: true)];
-                            await KmNuvioRepositorySettings.saveEntries(entries);
-                            controller.clear();
-                            setDialogState(() {
-                              message = 'Repositório validado e instalado: $name';
-                              messageIsError = false;
-                            });
-                          } catch (error) {
-                            setDialogState(() {
-                              message = error.toString().replaceFirst('Exception: ', '');
-                              messageIsError = true;
-                            });
-                          } finally {
-                            setDialogState(() => installing = false);
-                          }
-                        },
-                        icon: installing
-                            ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: kBlueSoft))
-                            : const Icon(Icons.add_circle_rounded, color: kBlueSoft),
-                      ),
-                    ),
-                    onSubmitted: (_) {},
-                  ),
-                  if (message != null) ...[
-                    const SizedBox(height: 7),
-                    Text(message!, style: TextStyle(
-                      color: messageIsError ? Colors.orangeAccent : Colors.greenAccent,
-                      fontSize: 11,
-                    )),
-                  ],
-                  const SizedBox(height: 14),
-                  const Text('Instalados', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
-                  const SizedBox(height: 6),
-                  Expanded(
-                    child: entries.isEmpty
-                        ? const Center(child: Text('Ainda não instalaste repositórios.', style: TextStyle(color: Colors.white38, fontSize: 12)))
-                        : ListView.separated(
-                            shrinkWrap: true,
-                            itemCount: entries.length,
-                            separatorBuilder: (_, __) => const Divider(color: Colors.white10, height: 1),
-                            itemBuilder: (_, index) {
-                              final entry = entries[index];
-                              return ListTile(
-                                dense: true,
-                                contentPadding: EdgeInsets.zero,
-                                leading: const Icon(Icons.video_library_outlined, color: kBlueSoft, size: 20),
-                                title: Text(Uri.tryParse(entry.url)?.host ?? entry.url,
-                                  style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
-                                subtitle: Text(entry.url, maxLines: 1, overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(color: Colors.white38, fontSize: 10)),
-                                trailing: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Switch(
-                                      value: entry.enabled,
-                                      activeColor: kBlueSoft,
-                                      onChanged: (enabled) async {
-                                        entries = entries.asMap().entries.map((value) =>
-                                          value.key == index
-                                            ? KmNuvioRepositoryEntry(url: entry.url, enabled: enabled)
-                                            : value.value).toList();
-                                        await KmNuvioRepositorySettings.saveEntries(entries);
-                                        setDialogState(() {});
-                                      },
-                                    ),
-                                    IconButton(
-                                      tooltip: 'Remover repositório',
-                                      onPressed: () async {
-                                        entries = entries.where((value) => value.url != entry.url).toList();
-                                        await KmNuvioRepositorySettings.saveEntries(entries);
-                                        setDialogState(() {});
-                                      },
-                                      icon: const Icon(Icons.delete_outline_rounded, color: Colors.white54),
-                                    ),
-                                  ],
-                                ),
-                              );
-                            },
-                          ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('Fechar', style: TextStyle(color: Colors.white54)),
-            ),
-          ],
-        ),
-      ),
-    );
-    controller.dispose();
-  }
-
   Future<void> _showStremioAddonSettings() async {
     final entries = (await KmStremioAddonSettings.loadEntries()).toList();
     final urls = entries.map((entry) => entry.url).toList();
@@ -2034,24 +1885,32 @@ class _HomeScreenState extends State<HomeScreen>
                               trailing: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Switch(
-                                    value: enabledByUrl[urls[index]] ?? true,
-                                    activeColor: kBlueSoft,
-                                    onChanged: (enabled) async {
-                                      await KmStremioAddonSettings.setEnabled(urls[index], enabled);
-                                      setDialogState(() => enabledByUrl[urls[index]] = enabled);
-                                    },
-                                  ),
-                                  IconButton(
-                                    tooltip: 'Remover addon',
-                                    onPressed: () async {
-                                      urls.removeAt(index);
-                                      enabledByUrl.removeWhere((key, _) => !urls.contains(key));
-                                      await KmStremioAddonSettings.save(urls);
-                                      setDialogState(() {});
-                                    },
-                                    icon: const Icon(Icons.delete_outline_rounded, color: Colors.white54),
-                                  ),
+                                  if (urls[index] == KmStremioAddonSettings.torrentioManifest)
+                                    const Padding(
+                                      padding: EdgeInsets.symmetric(horizontal: 12),
+                                      child: Text('Integrado · sempre ativo',
+                                        style: TextStyle(color: Colors.greenAccent, fontSize: 10, fontWeight: FontWeight.w700)),
+                                    )
+                                  else ...[
+                                    Switch(
+                                      value: enabledByUrl[urls[index]] ?? true,
+                                      activeColor: kBlueSoft,
+                                      onChanged: (enabled) async {
+                                        await KmStremioAddonSettings.setEnabled(urls[index], enabled);
+                                        setDialogState(() => enabledByUrl[urls[index]] = enabled);
+                                      },
+                                    ),
+                                    IconButton(
+                                      tooltip: 'Remover addon',
+                                      onPressed: () async {
+                                        urls.removeAt(index);
+                                        enabledByUrl.removeWhere((key, _) => !urls.contains(key));
+                                        await KmStremioAddonSettings.save(urls);
+                                        setDialogState(() {});
+                                      },
+                                      icon: const Icon(Icons.delete_outline_rounded, color: Colors.white54),
+                                    ),
+                                  ],
                                 ],
                               ),
                             ),
@@ -2115,17 +1974,8 @@ class _HomeScreenState extends State<HomeScreen>
                 Text('${info.version} (${info.buildNumber})',
                     style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
                 const SizedBox(height: 18),
-                const Text('Addons de vídeo', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+                const Text('Addons Stremio', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 6),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton.icon(
-                    onPressed: _showNuvioRepositorySettings,
-                    icon: const Icon(Icons.video_library_outlined, color: kBlueSoft),
-                    label: const Text('Gerir repositórios Nuvio', style: TextStyle(color: kBlueSoft)),
-                  ),
-                ),
-                const SizedBox(height: 4),
                 Align(
                   alignment: Alignment.centerLeft,
                   child: TextButton.icon(
@@ -5998,43 +5848,9 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  Widget _radioFavoritesCarousel(List<_KMTvChannel> radios, bool tv) {
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('As minhas rádios', style: TextStyle(color: Colors.white, fontSize: tv ? 19 : 16, fontWeight: FontWeight.w900)),
-      const SizedBox(height: 10),
-      SizedBox(height: tv ? 108 : 94, child: ListView.separated(
-        scrollDirection: Axis.horizontal, itemCount: radios.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 10),
-        itemBuilder: (_, i) {
-          final radio = radios[i];
-          return _CardBtn(radius: 13, onTap: () {
-            _selectTab(3);
-            unawaited(_tvScreenKey.currentState?.playFavoriteRadio(radio));
-          }, child: Container(width: tv ? 235 : 190, padding: const EdgeInsets.all(9),
-            decoration: BoxDecoration(color: kCardDark, borderRadius: BorderRadius.circular(13)),
-            child: Row(children: [
-              ClipRRect(borderRadius: BorderRadius.circular(9), child: SizedBox(width: tv ? 70 : 58, height: tv ? 70 : 58,
-                child: radio.logo.isEmpty ? const Icon(Icons.radio_rounded, color: Colors.white54, size: 30)
-                  : CachedNetworkImage(imageUrl: radio.logo, fit: BoxFit.contain,
-                    errorWidget: (_, __, ___) => const Icon(Icons.radio_rounded, color: Colors.white54, size: 30)))),
-              const SizedBox(width: 9),
-              Expanded(child: Text(radio.name, maxLines: 2, overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800))),
-              IconButton(tooltip: 'Remover dos favoritos', onPressed: () async {
-                await _tvScreenKey.currentState?.toggleFavoriteRadio(radio);
-                if (mounted) setState(() {});
-              }, icon: const Icon(Icons.favorite_rounded, color: kBlueSoft, size: 19)),
-            ]),
-          ));
-        },
-      )),
-    ]);
-  }
-
   Widget _favoritesView(bool tv) {
-    final radioFavorites = _tvScreenKey.currentState?.favoriteRadios ?? const <_KMTvChannel>[];
     final total = _favMovies.length + _favSeries.length + _favAlbums.length +
-        _favArtists.length + _favTracks.length + radioFavorites.length;
+        _favArtists.length + _favTracks.length;
     final hasMedia = _favMovies.isNotEmpty || _favSeries.isNotEmpty;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
@@ -6086,10 +5902,6 @@ class _HomeScreenState extends State<HomeScreen>
       if (_favTracks.isNotEmpty) ...[
         const SizedBox(height: 22),
         _trackList(title: 'Músicas', tracks: _favTracks, tv: tv, queueTitle: 'Favoritos'),
-      ],
-      if (radioFavorites.isNotEmpty) ...[
-        const SizedBox(height: 22),
-        _radioFavoritesCarousel(radioFavorites, tv),
       ],
     ]);
   }
@@ -7558,7 +7370,22 @@ class _RadioWaveformState extends State<_RadioWaveform>
   void initState() {
     super.initState();
     _controller = AnimationController(vsync: this,
-      duration: const Duration(milliseconds: 1050))..repeat();
+      duration: const Duration(milliseconds: 1250));
+    if (widget.active) {
+      _controller.repeat();
+    } else {
+      _controller.value = 0.18;
+    }
+  }
+  @override
+  void didUpdateWidget(covariant _RadioWaveform oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active && !oldWidget.active) {
+      _controller.repeat();
+    } else if (!widget.active && oldWidget.active) {
+      _controller.stop();
+      _controller.value = 0.18;
+    }
   }
   @override
   void dispose() { _controller.dispose(); super.dispose(); }
@@ -7566,16 +7393,16 @@ class _RadioWaveformState extends State<_RadioWaveform>
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: _controller,
     builder: (context, _) => SizedBox(
-      height: 42,
-      width: 210,
+      height: 50,
+      width: 244,
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.center,
-        children: List.generate(29, (i) {
-          final phase = _controller.value * math.pi * 2.4 + i * 0.48;
-          final envelope = (math.sin((i / 28) * math.pi) * 0.48) + 0.52;
-          final pulse = (math.sin(phase).abs() * 0.72 + 0.18) * envelope;
-          final double barHeight = widget.active ? 5.0 + pulse * 33.0 : 4.0;
+        children: List.generate(33, (i) {
+          final phase = _controller.value * math.pi * 2.0 + i * 0.39;
+          final envelope = 0.38 + 0.62 * math.sin((i / 32) * math.pi);
+          final pulse = (0.28 + 0.72 * ((math.sin(phase) + 1) / 2)) * envelope;
+          final double barHeight = widget.active ? 5.0 + pulse * 39.0 : 4.0;
           return Container(
             width: 3,
             height: barHeight,
@@ -7637,13 +7464,10 @@ class _KMTvScreenState extends State<KMTvScreen> {
   bool _playerRouteOpen = false;
   bool _muted = false;
   String? _message;
-  final Set<String> _radioFavorites = <String>{};
   Timer? _hideTimer;
   Timer? _channelRefreshTimer;
   bool _showRadios = false;
-  final List<_KMTvChannel> _savedRadioChannels = <_KMTvChannel>[];
   bool get _isRadio => widget.radioMode || _showRadios;
-  List<_KMTvChannel> get favoriteRadios => List<_KMTvChannel>.unmodifiable(_savedRadioChannels);
 
   Future<void> _switchCatalogMode(bool radios) async {
     if (!mounted) return;
@@ -7668,16 +7492,6 @@ class _KMTvScreenState extends State<KMTvScreen> {
   Future<void> showRadios() async {
     await _switchCatalogMode(true);
     if (!mounted || !_isRadio || _channels.isEmpty) return;
-    // Keep the current station when returning to the tab; otherwise start Mega Hits.
-    final current = _player;
-    if (_selected >= 0 && _selected < _channels.length &&
-        current?.value.isInitialized == true) {
-      if (!current!.value.isPlaying) {
-        await current.play();
-        if (mounted) setState(() {});
-      }
-      return;
-    }
     final megaHits = _channels.indexWhere((channel) {
       final name = channel.name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
       return name == 'megahits' || name == 'megahitsfm' || name.startsWith('megahits');
@@ -7685,8 +7499,6 @@ class _KMTvScreenState extends State<KMTvScreen> {
     await _playChannel(megaHits >= 0 ? megaHits : 0);
   }
   Future<void> showTv() => _switchCatalogMode(false);
-
-  Future<void> toggleFavoriteRadio(_KMTvChannel channel) => _toggleRadioFavorite(channel);
 
   Future<void> playSearchChannel(_KMTvChannel channel, {required bool radios}) async {
     if (radios) { await showRadios(); } else { await showTv(); }
@@ -7699,12 +7511,6 @@ class _KMTvScreenState extends State<KMTvScreen> {
     }
   }
 
-  Future<void> playFavoriteRadio(_KMTvChannel channel) async {
-    await showRadios();
-    if (!mounted) return;
-    final index = _channels.indexWhere((item) => item.url == channel.url || _radioFavoriteKey(item) == _radioFavoriteKey(channel));
-    if (index >= 0) await _playChannel(index);
-  }
   bool get hasPlayer => _player != null && _selected >= 0 && _selected < _channels.length;
   List<_KMTvChannel> searchCatalog(String query, {required bool radios}) {
     final q = query.trim().toLowerCase();
@@ -7740,9 +7546,6 @@ class _KMTvScreenState extends State<KMTvScreen> {
             separatorBuilder: (_, __) => const SizedBox(width: 9),
             itemBuilder: (_, i) {
               final channel = items[i];
-              final favorite = radios && _savedRadioChannels.any(
-                (saved) => _radioFavoriteKey(saved) == _radioFavoriteKey(channel),
-              );
               return _CardBtn(
                 radius: 12,
                 onTap: () => onOpen(channel, radios: radios),
@@ -7773,10 +7576,6 @@ class _KMTvScreenState extends State<KMTvScreen> {
                         tooltip: favorite ? 'Remover dos favoritos' : 'Guardar rádio',
                         visualDensity: VisualDensity.compact,
                         constraints: const BoxConstraints.tightFor(width: 32, height: 34),
-                        onPressed: () => unawaited(toggleFavoriteRadio(channel)),
-                        icon: Icon(favorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                          color: favorite ? kBluePrimary : Colors.white60, size: 17),
-                      ),
                   ]),
                 ),
               );
@@ -7960,7 +7759,6 @@ Future<void> activateForTab() async {
       return KeyEventResult.ignored;
     };
     _loadChannels();
-    unawaited(_loadRadioFavorites());
     _channelRefreshTimer = Timer.periodic(const Duration(minutes: 30), (_) {
       if (mounted) _loadChannels();
     });
@@ -8023,113 +7821,6 @@ Future<void> activateForTab() async {
     return _radioPopularityRank(_KMTvChannel(
       name: name, url: '', id: '', logo: '', group: '',
     )) < 6;
-  }
-
-  String _radioFavoriteKey(_KMTvChannel channel) {
-    final id = channel.id.trim();
-    return id.isNotEmpty ? id : channel.name.trim().toLowerCase();
-  }
-
-  Future<void> _loadRadioFavorites() async {
-    try {
-      final saved = await _Cache().read();
-      final values = (saved['radioFavorites'] as List? ?? const []).map((value) => value.toString()).where((value) => value.isNotEmpty);
-      final channels = (saved['radioFavoriteChannels'] as List? ?? const []).whereType<Map>()
-          .map((item) => _KMTvChannel(name: (item['name'] ?? '').toString(), url: (item['url'] ?? '').toString(),
-            id: (item['id'] ?? '').toString(), logo: (item['logo'] ?? '').toString(), group: (item['group'] ?? 'Rádios').toString()))
-          .where((item) => item.name.isNotEmpty && item.url.startsWith('http')).toList();
-      if (mounted) setState(() {
-        _radioFavorites..clear()..addAll(values);
-        _savedRadioChannels..clear()..addAll(channels.where((item) => _radioFavorites.contains(_radioFavoriteKey(item))));
-      });
-    } catch (_) {}
-  }
-
-  Future<void> _toggleRadioFavorite(_KMTvChannel channel) async {
-    final key = _radioFavoriteKey(channel);
-    if (key.isEmpty) return;
-    setState(() {
-      if (_radioFavorites.add(key)) {
-        _savedRadioChannels.removeWhere((item) => _radioFavoriteKey(item) == key);
-        _savedRadioChannels.add(channel);
-      } else {
-        _savedRadioChannels.removeWhere((item) => _radioFavoriteKey(item) == key);
-      }
-    });
-    await _Cache().write({'radioFavorites': _radioFavorites.toList(), 'radioFavoriteChannels': _savedRadioChannels.map((item) => {
-      'name': item.name, 'url': item.url, 'id': item.id, 'logo': item.logo, 'group': item.group,
-    }).toList()});
-  }
-
-  Widget _radioFavoritesStrip(bool tv) {
-    final favorites = _channels
-        .where((channel) => _radioFavorites.contains(_radioFavoriteKey(channel)))
-        .toList();
-    if (favorites.isEmpty) return const SizedBox.shrink();
-    return Padding(
-      padding: EdgeInsets.fromLTRB(tv ? 30 : 4, 0, tv ? 30 : 4, 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(children: [
-            const Icon(Icons.favorite_rounded, color: kBlueSoft, size: 15),
-            const SizedBox(width: 7),
-            const Text('AS MINHAS RÁDIOS', style: TextStyle(
-              color: Colors.white, fontSize: 10, fontWeight: FontWeight.w900,
-              letterSpacing: 1.15,
-            )),
-            const Spacer(),
-            Text('${favorites.length} guardadas', style: const TextStyle(
-              color: Colors.white38, fontSize: 9,
-            )),
-          ]),
-          const SizedBox(height: 8),
-          SizedBox(
-            height: tv ? 76 : 68,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: favorites.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 8),
-              itemBuilder: (context, index) {
-                final channel = favorites[index];
-                final channelIndex = _channels.indexOf(channel);
-                final selected = channelIndex == _selected;
-                return InkWell(
-                  onTap: channelIndex < 0 ? null : () => _playChannel(channelIndex),
-                  borderRadius: BorderRadius.circular(13),
-                  child: Container(
-                    width: tv ? 178 : 154,
-                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
-                    decoration: BoxDecoration(
-                      color: selected ? kBluePrimary.withOpacity(.18) : Colors.white.withOpacity(.055),
-                      borderRadius: BorderRadius.circular(13),
-                      border: Border.all(color: selected ? kBlueSoft.withOpacity(.8) : Colors.white12),
-                    ),
-                    child: Row(children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(8),
-                        child: Container(
-                          width: tv ? 46 : 40, height: tv ? 46 : 40,
-                          color: Colors.black26, padding: const EdgeInsets.all(4),
-                          child: channel.logo.isEmpty
-                              ? const Icon(Icons.radio_rounded, color: Colors.white60)
-                              : CachedNetworkImage(imageUrl: channel.logo, fit: BoxFit.contain,
-                                  errorWidget: (_, __, ___) => const Icon(Icons.radio_rounded, color: Colors.white60)),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(child: Text(channel.name, maxLines: 2, overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w800))),
-                      Icon(Icons.play_circle_fill_rounded, color: selected ? kBlueSoft : Colors.white54, size: 18),
-                    ]),
-                  ),
-                );
-              },
-            ),
-          ),
-        ],
-      ),
-    );
   }
 
   Future<bool> _isPlayableStream(_KMTvChannel channel) async {
@@ -8626,22 +8317,8 @@ Future<void> activateForTab() async {
                     ],
                   )),
                   const SizedBox(width: 5),
-                  if (_isRadio)
-                    IconButton(
-                      tooltip: _radioFavorites.contains(_radioFavoriteKey(channel))
-                          ? 'Remover dos favoritos' : 'Adicionar aos favoritos',
-                      onPressed: () => _toggleRadioFavorite(channel),
-                      icon: Icon(
-                        _radioFavorites.contains(_radioFavoriteKey(channel))
-                            ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                        color: _radioFavorites.contains(_radioFavoriteKey(channel))
-                            ? kBlueSoft : Colors.white54,
-                        size: 19,
-                      ),
-                    )
-                  else
-                    Icon(selected ? Icons.graphic_eq_rounded : Icons.play_arrow_rounded,
-                      color: selected ? kBlueSoft : Colors.white38, size: 20),
+                  Icon(selected ? Icons.graphic_eq_rounded : Icons.play_arrow_rounded,
+                    color: selected ? kBlueSoft : Colors.white38, size: 20),
                 ]),
               ),
             );
@@ -8782,13 +8459,16 @@ Future<void> activateForTab() async {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Container(
-                            width: tv ? 180 : 150,
-                            height: tv ? 116 : 96,
-                            padding: const EdgeInsets.all(12),
+                            width: tv ? 232 : 188,
+                            height: tv ? 148 : 120,
+                            padding: const EdgeInsets.all(8),
                             decoration: BoxDecoration(
-                              color: Colors.black.withOpacity(0.36),
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(color: Colors.white.withOpacity(0.12)),
+                              color: Colors.black.withOpacity(0.48),
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(color: kBlueSoft.withOpacity(0.32), width: 1.2),
+                              boxShadow: [
+                                BoxShadow(color: kBluePrimary.withOpacity(0.16), blurRadius: 24, spreadRadius: 1),
+                              ]
                             ),
                             child: logo.isNotEmpty
                                 ? CachedNetworkImage(

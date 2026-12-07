@@ -15,6 +15,8 @@ class KmStremioAddonEntry {
 }
 
 class KmStremioAddonSettings {
+  static const String torrentioManifest = 'https://torrentio.strem.fun/manifest.json';
+
   static Future<File> _file() async {
     final directory = await getApplicationSupportDirectory();
     return File('${directory.path}/km_cache/stremio_addons.json');
@@ -29,30 +31,35 @@ class KmStremioAddonSettings {
   }
 
   static Future<List<KmStremioAddonEntry>> loadEntries() async {
+    final urls = <String>[torrentioManifest];
+    final disabled = <String>{};
     try {
       final file = await _file();
-      if (!await file.exists()) return <KmStremioAddonEntry>[];
-      final decoded = jsonDecode(await file.readAsString());
-      List<dynamic> rawUrls;
-      List<dynamic> rawDisabled = const [];
-      if (decoded is List) {
-        rawUrls = decoded;
-      } else if (decoded is Map) {
-        rawUrls = decoded['addons'] is List ? decoded['addons'] as List : const [];
-        rawDisabled = decoded['disabled'] is List ? decoded['disabled'] as List : const [];
-      } else {
-        return <KmStremioAddonEntry>[];
+      if (await file.exists()) {
+        final decoded = jsonDecode(await file.readAsString());
+        List<dynamic> rawUrls;
+        List<dynamic> rawDisabled = const [];
+        if (decoded is List) {
+          rawUrls = decoded;
+        } else if (decoded is Map) {
+          rawUrls = decoded['addons'] is List ? decoded['addons'] as List : const [];
+          rawDisabled = decoded['disabled'] is List ? decoded['disabled'] as List : const [];
+        } else {
+          rawUrls = const [];
+        }
+        urls.addAll(rawUrls.map((entry) => entry.toString().trim()));
+        disabled.addAll(rawDisabled.map((value) => value.toString()));
       }
-      final disabled = rawDisabled.map((v) => v.toString()).toSet();
-      final seen = <String>{};
-      return rawUrls.map((entry) {
-        final url = entry.toString().trim();
-        if (!_isHttpUrl(url) || !seen.add(url)) return null;
-        return KmStremioAddonEntry(url: url, enabled: !disabled.contains(url));
-      }).whereType<KmStremioAddonEntry>().toList();
     } catch (_) {
-      return <KmStremioAddonEntry>[];
+      // A damaged preferences file must not disable the built-in Torrentio.
     }
+    final seen = <String>{};
+    return urls.where((url) => _isHttpUrl(url) && seen.add(url)).map((url) =>
+      KmStremioAddonEntry(
+        url: url,
+        enabled: url == torrentioManifest || !disabled.contains(url),
+      ),
+    ).toList();
   }
 
   static Future<List<String>> load() async =>
@@ -69,15 +76,18 @@ class KmStremioAddonSettings {
 
   static Future<void> save(Iterable<String> urls) async {
     final previous = {for (final entry in await loadEntries()) entry.url: entry.enabled};
-    final seen = <String>{};
-    final entries = urls.map((value) => value.trim())
-        .where((url) => _isHttpUrl(url) && seen.add(url))
-        .map((url) => KmStremioAddonEntry(url: url, enabled: previous[url] ?? true))
-        .toList();
+    final seen = <String>{torrentioManifest};
+    final entries = <KmStremioAddonEntry>[
+      const KmStremioAddonEntry(url: torrentioManifest, enabled: true),
+      ...urls.map((value) => value.trim())
+          .where((url) => url != torrentioManifest && _isHttpUrl(url) && seen.add(url))
+          .map((url) => KmStremioAddonEntry(url: url, enabled: previous[url] ?? true)),
+    ];
     await _write(entries);
   }
 
   static Future<void> setEnabled(String url, bool enabled) async {
+    if (url == torrentioManifest) return;
     final entries = await loadEntries();
     await _write(entries.map((entry) => entry.url == url
         ? KmStremioAddonEntry(url: entry.url, enabled: enabled)

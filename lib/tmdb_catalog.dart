@@ -9,7 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
-import 'nuvio_providers.dart';
+import 'nuvio_providers.dart' show KmMediaStream, KmMediaSubtitle;
 
 const _accent = Color(0xFFE50935);
 const _surface = Color(0xFF111111);
@@ -495,13 +495,10 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
   bool _loading = true;
   bool _playbackBusy = false;
   int? _season;
-  late final KmNuvioProviderRegistry _registry;
 
   @override
-  void initState() { super.initState(); _registry = KmNuvioProviderRegistry(); _load(); }
+  void initState() { super.initState(); _load(); }
 
-  @override
-  void dispose() { _registry.dispose(); super.dispose(); }
   Future<void> _load() async {
     try {
       final d = await widget.api.details(widget.item);
@@ -540,21 +537,6 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
     setState(() => _playbackBusy = true);
     try {
       final mediaType = widget.item.kind == KmMediaKind.movie ? 'movie' : 'series';
-      // Keep Nuvio diagnostics without preventing configured Stremio addons
-      // from being queried when a Nuvio manifest or provider is unavailable.
-      String? nuvioFailure;
-      List<KmMediaStream> nuvioStreams;
-      try {
-        nuvioStreams = await _registry.findStreams(
-          tmdbId: widget.item.id,
-          mediaType: mediaType,
-          seasonNumber: seasonNumber,
-          episodeNumber: episodeNumber,
-        );
-      } catch (error) {
-        nuvioFailure = error.toString().replaceFirst('Exception: ', '');
-        nuvioStreams = <KmMediaStream>[];
-      }
       final imdbId = (_data?['external_ids'] as Map?)?['imdb_id']?.toString();
       var stremioStreams = <KmMediaStream>[];
       if (imdbId != null && imdbId.startsWith('tt')) {
@@ -590,7 +572,7 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
       }
       if (!mounted) return;
       final combined = <String, KmMediaStream>{};
-      for (final stream in [...nuvioStreams, ...stremioStreams]) {
+      for (final stream in stremioStreams) {
         if (!stream.isDirectHttp) continue;
         final mergedSubtitles = <String, KmMediaSubtitle>{
           for (final subtitle in [...stream.subtitles, ...portugueseSubtitles])
@@ -619,13 +601,7 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
           return rank(a).compareTo(rank(b));
         });
       if (playableStreams.isEmpty) {
-        final diagnostics = [
-          if (nuvioFailure != null && nuvioFailure!.isNotEmpty) nuvioFailure!,
-          ..._registry.lastDiagnostics,
-        ].take(3).join(' · ');
-        throw Exception(diagnostics.isEmpty
-            ? 'Os fornecedores não devolveram uma ligação HTTP/HTTPS direta reproduzível. Confirma os addons configurados e tenta novamente.'
-            : 'Sem fonte reproduzível. $diagnostics');
+        throw Exception('Os addons Stremio não devolveram uma ligação HTTP/HTTPS direta reproduzível para este título. Confirma a ligação e tenta novamente.');
       }
       final playbackTitle = episodeTitle == null
           ? widget.item.title
