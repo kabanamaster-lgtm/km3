@@ -10,7 +10,6 @@ import com.google.android.exoplayer2.ExoPlayer
 import com.google.android.exoplayer2.DefaultLoadControl
 import com.google.android.exoplayer2.MediaItem
 import com.google.android.exoplayer2.Player
-import com.google.android.exoplayer2.C
 import com.google.android.exoplayer2.trackselection.TrackSelectionOverride
 import com.google.android.exoplayer2.PlaybackException
 import com.google.android.exoplayer2.source.MediaSource
