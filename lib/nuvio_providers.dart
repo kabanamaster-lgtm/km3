@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 class KmMediaStream {
@@ -106,6 +108,120 @@ class KmNuvioRules {
   }
 }
 
+
+class KmNuvioRepositoryEntry {
+  const KmNuvioRepositoryEntry({required this.url, required this.enabled});
+  final String url;
+  final bool enabled;
+}
+
+/// User-managed Nuvio JavaScript provider repositories. Defaults are preserved
+/// on first launch; custom repositories are stored separately on this device.
+class KmNuvioRepositorySettings {
+  static const List<String> defaultUrls = [
+    'https://raw.githubusercontent.com/yoruix/nuvio-providers/refs/heads/main/manifest.json',
+    'https://raw.githubusercontent.com/jaredhowland/d3adlyrocket-all-in-one-nuvio/refs/heads/main/manifest.json',
+    'https://raw.githubusercontent.com/michat88/nuvio-providers/refs/heads/main/manifest.json',
+    'https://raw.githubusercontent.com/D3adlyRocket/Nuvio-TV/refs/heads/main/manifest.json',
+    'https://raw.githubusercontent.com/ptmy53/nuvio-plugins/main/manifest.json',
+  ];
+
+  static Future<File> _file() async {
+    final directory = await getApplicationSupportDirectory();
+    return File('${directory.path}/km_cache/nuvio_repositories.json');
+  }
+
+  static bool _isHttpUrl(String value) {
+    final uri = Uri.tryParse(value.trim());
+    return uri != null &&
+        (uri.scheme == 'https' || uri.scheme == 'http') &&
+        uri.host.isNotEmpty &&
+        uri.userInfo.isEmpty;
+  }
+
+  static Future<List<KmNuvioRepositoryEntry>> loadEntries() async {
+    try {
+      final file = await _file();
+      if (!await file.exists()) {
+        return defaultUrls
+            .map((url) => KmNuvioRepositoryEntry(url: url, enabled: true))
+            .toList();
+      }
+      final decoded = jsonDecode(await file.readAsString());
+      final raw = decoded is Map && decoded['repositories'] is List
+          ? decoded['repositories'] as List
+          : decoded is List
+              ? decoded
+              : const <dynamic>[];
+      final seen = <String>{};
+      return raw.map((value) {
+        final map = value is Map ? value : <String, dynamic>{'url': value};
+        final url = (map['url'] ?? '').toString().trim();
+        if (!_isHttpUrl(url) || !seen.add(url)) return null;
+        return KmNuvioRepositoryEntry(
+          url: url,
+          enabled: map['enabled'] != false,
+        );
+      }).whereType<KmNuvioRepositoryEntry>().toList();
+    } catch (_) {
+      return defaultUrls
+          .map((url) => KmNuvioRepositoryEntry(url: url, enabled: true))
+          .toList();
+    }
+  }
+
+  static Future<List<String>> loadEnabledUrls() async =>
+      (await loadEntries())
+          .where((entry) => entry.enabled)
+          .map((entry) => entry.url)
+          .toList();
+
+  static Future<void> saveEntries(Iterable<KmNuvioRepositoryEntry> values) async {
+    final seen = <String>{};
+    final entries = values.where((entry) =>
+        _isHttpUrl(entry.url) && seen.add(entry.url.trim())).toList();
+    final file = await _file();
+    await file.parent.create(recursive: true);
+    await file.writeAsString(jsonEncode({
+      'repositories': entries.map((entry) => {
+        'url': entry.url.trim(),
+        'enabled': entry.enabled,
+      }).toList(),
+    }), flush: true);
+  }
+
+  static Future<String> inspectManifest(String rawUrl) async {
+    final url = rawUrl.trim();
+    final uri = Uri.tryParse(url);
+    if (!_isHttpUrl(url) || uri == null) {
+      throw Exception('Introduz um URL HTTP ou HTTPS válido, sem credenciais.');
+    }
+    final response = await http.get(
+      uri,
+      headers: const {'Accept': 'application/json'},
+    ).timeout(const Duration(seconds: 12));
+    if (response.statusCode != HttpStatus.ok) {
+      throw Exception('O repositório respondeu HTTP ${response.statusCode}.');
+    }
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map || decoded['scrapers'] is! List) {
+      throw Exception('Este manifesto não tem o formato de repositório Nuvio (scrapers).');
+    }
+    final compatible = (decoded['scrapers'] as List).whereType<Map>().any((scraper) {
+      final types = (scraper['supportedTypes'] as List? ?? const [])
+          .map((value) => value.toString().toLowerCase()).toSet();
+      return scraper['enabled'] != false &&
+          (types.contains('movie') || types.contains('tv') || types.contains('series')) &&
+          (scraper['filename'] ?? '').toString().trim().isNotEmpty;
+    });
+    if (!compatible) {
+      throw Exception('O repositório não contém fornecedores ativos para filmes ou séries.');
+    }
+    final name = (decoded['name'] ?? uri.host).toString().trim();
+    return name.isEmpty ? uri.host : name;
+  }
+}
+
 class _KmNuvioProvider {
   const _KmNuvioProvider({
     required this.id,
@@ -129,14 +245,6 @@ class KmNuvioProviderRegistry {
     _controller = WebViewController();
     _ready = _initialize();
   }
-
-  static const List<String> _manifestUrls = [
-    'https://raw.githubusercontent.com/yoruix/nuvio-providers/refs/heads/main/manifest.json',
-    'https://raw.githubusercontent.com/jaredhowland/d3adlyrocket-all-in-one-nuvio/refs/heads/main/manifest.json',
-    'https://raw.githubusercontent.com/michat88/nuvio-providers/refs/heads/main/manifest.json',
-    'https://raw.githubusercontent.com/D3adlyRocket/Nuvio-TV/refs/heads/main/manifest.json',
-    'https://raw.githubusercontent.com/ptmy53/nuvio-plugins/main/manifest.json',
-  ];
 
   static const List<String> _preferredProviders = [
     'vidlink', 'vidnest', 'vixsrc', 'dahmermovies', 'yflix', 'netmirror',
@@ -479,10 +587,14 @@ class KmNuvioProviderRegistry {
   }
 
   Future<List<_KmNuvioProvider>> _loadProviders(String mediaType) async {
-    final manifests = await Future.wait(_manifestUrls.map((url) async {
+    final manifestUrls = await KmNuvioRepositorySettings.loadEnabledUrls();
+    final manifests = await Future.wait(manifestUrls.map((url) async {
       try {
         final response = await _client.get(Uri.parse(url)).timeout(const Duration(seconds: 12));
-        if (response.statusCode != 200) return null;
+        if (response.statusCode != 200) {
+          lastDiagnostics.add('Repositório ${Uri.parse(url).host}: HTTP ${response.statusCode}.');
+          return null;
+        }
         final data = jsonDecode(response.body);
         if (data is! Map) return null;
         return MapEntry(url, Map<String, dynamic>.from(data));
@@ -554,9 +666,15 @@ class KmNuvioProviderRegistry {
     final cached = _scriptCache[key];
     if (cached != null) return cached;
     final response = await _client.get(provider.scriptUrl).timeout(const Duration(seconds: 12));
-    if (response.statusCode != 200) return null;
+    if (response.statusCode != 200) {
+      lastDiagnostics.add('${provider.name}: script HTTP ${response.statusCode}.');
+      return null;
+    }
     final source = response.body;
-    if (RegExp(r'\brequire\s*\(').hasMatch(source)) return null;
+    if (RegExp(r'\brequire\s*\(').hasMatch(source)) {
+      lastDiagnostics.add('${provider.name}: este plugin depende de módulos Node.js que o executor atual não disponibiliza.');
+      return null;
+    }
     _scriptCache[key] = source;
     return source;
   }
@@ -568,7 +686,13 @@ class KmNuvioProviderRegistry {
     int? episodeNumber,
   }) async {
     lastDiagnostics.clear();
-    final providers = await _loadProviders(mediaType);
+    // Nuvio provider manifests use "tv" for episodic content. Stremio keeps
+    // its separate "series" protocol value in KmStremioAddonClient.
+    final providerMediaType = mediaType == 'series' ? 'tv' : mediaType;
+    if (providerMediaType != 'movie' && providerMediaType != 'tv') {
+      throw Exception('Tipo de conteúdo Nuvio não suportado.');
+    }
+    final providers = await _loadProviders(providerMediaType);
     if (providers.isEmpty) {
       if (lastDiagnostics.isEmpty) {
         lastDiagnostics.add('Nenhum fornecedor Nuvio ativo suporta este tipo de conteúdo.');
@@ -585,7 +709,7 @@ class KmNuvioProviderRegistry {
           final payload = await _execute(
             source,
             tmdbId.toString(),
-            mediaType,
+            providerMediaType,
             seasonNumber,
             episodeNumber,
           );

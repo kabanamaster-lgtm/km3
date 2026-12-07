@@ -1,4 +1,5 @@
 import 'stremio_addons.dart';
+import 'nuvio_providers.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -1763,6 +1764,155 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
+
+  Future<void> _showNuvioRepositorySettings() async {
+    var entries = (await KmNuvioRepositorySettings.loadEntries()).toList();
+    final controller = TextEditingController();
+    if (!mounted) { controller.dispose(); return; }
+    var installing = false;
+    String? message;
+    var messageIsError = false;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          backgroundColor: const Color(0xFF111111),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          title: const Row(children: [
+            Icon(Icons.video_library_outlined, color: kBlueSoft),
+            SizedBox(width: 10),
+            Text('Repositórios Nuvio', style: TextStyle(color: Colors.white)),
+          ]),
+          content: SizedBox(
+            width: 520,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 520),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Os repositórios fornecem plugins JavaScript Nuvio para procurar fontes de filmes e episódios. Adiciona o URL do manifest.json; a KM valida o formato antes de instalar.',
+                    style: TextStyle(color: Colors.white70, fontSize: 12, height: 1.4),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: controller,
+                    keyboardType: TextInputType.url,
+                    style: const TextStyle(color: Colors.white, fontSize: 13),
+                    decoration: InputDecoration(
+                      hintText: 'https://.../manifest.json',
+                      hintStyle: const TextStyle(color: Colors.white30),
+                      filled: true,
+                      fillColor: const Color(0xFF202020),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                      suffixIcon: IconButton(
+                        tooltip: 'Validar e instalar',
+                        onPressed: installing ? null : () async {
+                          final url = controller.text.trim();
+                          if (url.isEmpty) return;
+                          setDialogState(() { installing = true; message = null; });
+                          try {
+                            final name = await KmNuvioRepositorySettings.inspectManifest(url);
+                            if (entries.any((entry) => entry.url == url)) {
+                              throw Exception('Este repositório já está instalado.');
+                            }
+                            entries = [...entries, KmNuvioRepositoryEntry(url: url, enabled: true)];
+                            await KmNuvioRepositorySettings.saveEntries(entries);
+                            controller.clear();
+                            setDialogState(() {
+                              message = 'Repositório validado e instalado: $name';
+                              messageIsError = false;
+                            });
+                          } catch (error) {
+                            setDialogState(() {
+                              message = error.toString().replaceFirst('Exception: ', '');
+                              messageIsError = true;
+                            });
+                          } finally {
+                            setDialogState(() => installing = false);
+                          }
+                        },
+                        icon: installing
+                            ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: kBlueSoft))
+                            : const Icon(Icons.add_circle_rounded, color: kBlueSoft),
+                      ),
+                    ),
+                    onSubmitted: (_) {},
+                  ),
+                  if (message != null) ...[
+                    const SizedBox(height: 7),
+                    Text(message!, style: TextStyle(
+                      color: messageIsError ? Colors.orangeAccent : Colors.greenAccent,
+                      fontSize: 11,
+                    )),
+                  ],
+                  const SizedBox(height: 14),
+                  const Text('Instalados', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 6),
+                  Expanded(
+                    child: entries.isEmpty
+                        ? const Center(child: Text('Ainda não instalaste repositórios.', style: TextStyle(color: Colors.white38, fontSize: 12)))
+                        : ListView.separated(
+                            shrinkWrap: true,
+                            itemCount: entries.length,
+                            separatorBuilder: (_, __) => const Divider(color: Colors.white10, height: 1),
+                            itemBuilder: (_, index) {
+                              final entry = entries[index];
+                              return ListTile(
+                                dense: true,
+                                contentPadding: EdgeInsets.zero,
+                                leading: const Icon(Icons.video_library_outlined, color: kBlueSoft, size: 20),
+                                title: Text(Uri.tryParse(entry.url)?.host ?? entry.url,
+                                  style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
+                                subtitle: Text(entry.url, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(color: Colors.white38, fontSize: 10)),
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Switch(
+                                      value: entry.enabled,
+                                      activeColor: kBlueSoft,
+                                      onChanged: (enabled) async {
+                                        entries = entries.asMap().entries.map((value) =>
+                                          value.key == index
+                                            ? KmNuvioRepositoryEntry(url: entry.url, enabled: enabled)
+                                            : value.value).toList();
+                                        await KmNuvioRepositorySettings.saveEntries(entries);
+                                        setDialogState(() {});
+                                      },
+                                    ),
+                                    IconButton(
+                                      tooltip: 'Remover repositório',
+                                      onPressed: () async {
+                                        entries = entries.where((value) => value.url != entry.url).toList();
+                                        await KmNuvioRepositorySettings.saveEntries(entries);
+                                        setDialogState(() {});
+                                      },
+                                      icon: const Icon(Icons.delete_outline_rounded, color: Colors.white54),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Fechar', style: TextStyle(color: Colors.white54)),
+            ),
+          ],
+        ),
+      ),
+    );
+    controller.dispose();
+  }
+
   Future<void> _showStremioAddonSettings() async {
     final entries = (await KmStremioAddonSettings.loadEntries()).toList();
     final urls = entries.map((entry) => entry.url).toList();
@@ -1967,6 +2117,15 @@ class _HomeScreenState extends State<HomeScreen>
                 const SizedBox(height: 18),
                 const Text('Addons de vídeo', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 6),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: _showNuvioRepositorySettings,
+                    icon: const Icon(Icons.video_library_outlined, color: kBlueSoft),
+                    label: const Text('Gerir repositórios Nuvio', style: TextStyle(color: kBlueSoft)),
+                  ),
+                ),
+                const SizedBox(height: 4),
                 Align(
                   alignment: Alignment.centerLeft,
                   child: TextButton.icon(
