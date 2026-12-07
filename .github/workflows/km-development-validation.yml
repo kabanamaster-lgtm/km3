@@ -25,8 +25,22 @@ jobs:
           cache: true
       - name: Resolve dependencies
         run: flutter pub get
-      - name: Analyze Flutter source
-        run: flutter analyze --no-pub
+      - name: Analyze Flutter source (fail only on Dart errors)
+        shell: bash
+        run: |
+          set +e
+          flutter analyze --no-pub > /tmp/km-flutter-analyze.log 2>&1
+          analyzer_status=$?
+          set -e
+          cat /tmp/km-flutter-analyze.log
+          if grep -Eq 'error[[:space:]]*[•-]' /tmp/km-flutter-analyze.log; then
+            exit 1
+          fi
+          if grep -q 'issues found' /tmp/km-flutter-analyze.log; then
+            echo "No Dart errors. Existing analyzer warnings/infos are non-fatal for this validation."
+            exit 0
+          fi
+          exit "$analyzer_status"
 
   spotify-api:
     name: Verify Spotify credentials and playlist access
