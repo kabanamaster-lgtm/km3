@@ -86,10 +86,10 @@ class KmMediaRules {
   }
 
   static int? seedCountFrom(dynamic rawValue, String label) {
-    if (rawValue is num) return rawValue.toInt().clamp(0, 10000000);
+    if (rawValue is num) return rawValue.toInt().clamp(0, 10000000).toInt();
     final raw = rawValue?.toString().trim() ?? '';
     final direct = int.tryParse(raw.replaceAll(',', ''));
-    if (direct != null) return direct.clamp(0, 10000000);
+    if (direct != null) return direct.clamp(0, 10000000).toInt();
     final match = RegExp(
       r'(?:👤|🌱|\bseed(?:ers?)?\b)\s*[:=]?\s*(\d{1,8})',
       caseSensitive: false,
