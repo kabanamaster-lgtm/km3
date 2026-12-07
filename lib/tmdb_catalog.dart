@@ -533,10 +533,40 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
           } finally { client.dispose(); }
         }
       }
+      final opensubtitlesClient = KmStremioAddonClient();
+      List<KmMediaSubtitle> portugueseSubtitles = [];
+      if (imdbId != null && imdbId.startsWith('tt')) {
+        try {
+          portugueseSubtitles = await opensubtitlesClient.findPortugueseSubtitles(
+            imdbId: imdbId,
+            mediaType: widget.item.kind == KmMediaKind.movie ? 'movie' : 'series',
+            seasonNumber: seasonNumber,
+            episodeNumber: episodeNumber,
+          );
+        } finally {
+          opensubtitlesClient.dispose();
+        }
+      } else {
+        opensubtitlesClient.dispose();
+      }
       if (!mounted) return;
       final combined = <String, KmMediaStream>{};
       for (final stream in [...nuvioStreams, ...stremioStreams]) {
-        if (stream.isDirectHttp) combined.putIfAbsent(stream.url!, () => stream);
+        if (!stream.isDirectHttp) continue;
+        final mergedSubtitles = <String, KmMediaSubtitle>{
+          for (final subtitle in [...stream.subtitles, ...portugueseSubtitles])
+            subtitle.url: subtitle,
+        }.values.toList();
+        combined.putIfAbsent(stream.url!, () => KmMediaStream(
+          name: stream.name,
+          title: stream.title,
+          url: stream.url,
+          quality: stream.quality,
+          qualityHeight: stream.qualityHeight,
+          addon: stream.addon,
+          subtitles: mergedSubtitles,
+          requestHeaders: stream.requestHeaders,
+        ));
       }
       final playableStreams = combined.values.toList()
         ..sort((a, b) {
