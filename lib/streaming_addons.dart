@@ -67,8 +67,7 @@ class KmAddonSubtitle {
   bool get isEuropeanPortuguese {
     if (isBrazilianPortuguese) return false;
     final value = '${language.toLowerCase()} ${lang ?? ''}'.toLowerCase();
-    return value.contains('portugal') ||
-        value.contains('pt-pt') ||
+    return value.contains('portugal') || value.contains('pt-pt') ||
         (lang?.toLowerCase() == 'por');
   }
 }
