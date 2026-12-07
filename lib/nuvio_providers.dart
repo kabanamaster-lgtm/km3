@@ -62,7 +62,7 @@ class KmMediaSubtitle {
 
 class KmNuvioRules {
   static final RegExp _cam = RegExp(
-    r'\b(cam|hdcam|camrip|cam[- .]?rip|hd[- .]?cam|telesync|telecine|xbet|workprint)\b',
+    r'\b(cam|ts|hdcam|camrip|cam[- .]?rip|hd[- .]?cam|telesync|telecine|xbet|workprint)\b',
     caseSensitive: false,
   );
 

@@ -1055,7 +1055,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
             ListTile(
               leading: Icon(i == _sourceIndex ? Icons.radio_button_checked : Icons.radio_button_off, color: i == _sourceIndex ? _accent : Colors.white54),
               title: Text(widget.streams[i].name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
-              subtitle: Text('${widget.streams[i].quality}${} · ${widget.streams[i].addon}', style: const TextStyle(color: Colors.white54, fontSize: 11)),
+              subtitle: Text('${widget.streams[i].quality} · ${widget.streams[i].addon}', style: const TextStyle(color: Colors.white54, fontSize: 11)),
               onTap: () => Navigator.pop(context, i),
             ),
         ],
