@@ -283,7 +283,18 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
         .where((e) => (e['site'] ?? '').toString().toLowerCase() == 'youtube' && (e['key'] ?? '').toString().isNotEmpty).toList();
       videos.sort((a, b) => ((a['type'] == 'Trailer') ? 0 : 1).compareTo((b['type'] == 'Trailer') ? 0 : 1));
       final seasons = (d['seasons'] as List? ?? const []).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).where((e) => (e['season_number'] as num? ?? 0) > 0).toList();
-      if (mounted) setState(() { _data = d; _videos = videos; _seasons = seasons; _loading = false; });
+      if (mounted) setState(() {
+        _data = d;
+        _videos = videos;
+        _seasons = seasons;
+        _loading = false;
+        _season = seasons.isNotEmpty
+            ? (seasons.first['season_number'] as num?)?.toInt()
+            : null;
+      });
+      if (widget.item.kind == KmMediaKind.series && _season != null) {
+        await _selectSeason(_season!);
+      }
     } catch (_) { if (mounted) setState(() => _loading = false); }
   }
 
@@ -324,6 +335,7 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
         );
       }
       final subtitles = await registry.findSubtitles(type: type, id: addonId);
+      registry.dispose();
       if (!mounted) return;
       final playbackTitle = episodeTitle == null
           ? widget.item.title
