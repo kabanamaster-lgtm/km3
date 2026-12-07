@@ -60,6 +60,24 @@ jobs:
           cp -R tools/torrentstream/src/main/java/com android/app/src/main/java/
           python3 tools/configure_newpipe_gradle.py
 
+      - name: Configure persistent KM release signing
+        env:
+          KM_KEYSTORE_BASE64: ${{ secrets.KM_KEYSTORE_BASE64 }}
+          KM_KEYSTORE_PASSWORD: ${{ secrets.KM_KEYSTORE_PASSWORD }}
+          KM_KEY_ALIAS: ${{ secrets.KM_KEY_ALIAS }}
+          KM_KEY_PASSWORD: ${{ secrets.KM_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in KM_KEYSTORE_BASE64 KM_KEYSTORE_PASSWORD KM_KEY_ALIAS KM_KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing GitHub Actions secret: $name. Release signing must remain stable for in-place APK updates."
+              exit 1
+            fi
+          done
+          printf '%s' "$KM_KEYSTORE_BASE64" | base64 --decode > android/app/km-release-key.jks
+          export KM_KEYSTORE_PATH="$GITHUB_WORKSPACE/android/app/km-release-key.jks"
+          python3 tools/configure_km_release_signing.py
+
       - name: Flutter version
         run: flutter --version
 
