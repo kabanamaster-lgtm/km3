@@ -1174,7 +1174,7 @@ class _HeroState extends State<_Hero> {
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: tv ? 34 : 18, vertical: 10),
       child: SizedBox(
-        height: tv ? 500 : 390,
+        height: tv ? 500 : (MediaQuery.sizeOf(context).height * 0.46).clamp(280.0, 390.0),
         child: Focus(
           onKeyEvent: (_, event) {
             if (event is KeyDownEvent) {
@@ -1195,7 +1195,11 @@ class _HeroState extends State<_Hero> {
             }
             return KeyEventResult.ignored;
           },
-          child: ClipRRect(
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: () => widget.onTap(item),
+              child: ClipRRect(
             borderRadius: BorderRadius.circular(20),
             child: Stack(
               fit: StackFit.expand,
@@ -1227,7 +1231,7 @@ class _HeroState extends State<_Hero> {
                   child: Padding(
                     padding: EdgeInsets.all(tv ? 28 : 18),
                     child: SizedBox(
-                      width: tv ? 500 : 285,
+                      width: tv ? 500 : (MediaQuery.sizeOf(context).width * 0.78).clamp(220.0, 360.0),
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1257,31 +1261,15 @@ class _HeroState extends State<_Hero> {
                           const SizedBox(height: 14),
                           _Action(label: 'Ver detalhes', icon: Icons.play_arrow_rounded,
                             onTap: () => widget.onTap(item), autofocus: true),
-                          if (widget.items.length > 1) ...[
-                            const SizedBox(height: 12),
-                            Row(mainAxisSize: MainAxisSize.min, children: [
-                              IconButton(
-                                tooltip: 'Destaque anterior',
-                                onPressed: () => _move(-1),
-                                visualDensity: VisualDensity.compact,
-                                icon: const Icon(Icons.chevron_left_rounded, color: Colors.white),
-                              ),
-                              Text('${_index + 1} / ${widget.items.length}',
-                                style: const TextStyle(color: Colors.white70, fontSize: 11)),
-                              IconButton(
-                                tooltip: 'Próximo destaque',
-                                onPressed: () => _move(1),
-                                visualDensity: VisualDensity.compact,
-                                icon: const Icon(Icons.chevron_right_rounded, color: Colors.white),
-                              ),
-                            ]),
-                          ],
+                          const SizedBox(height: 4),
                         ],
                       ),
                     ),
                   ),
                 ),
               ],
+            ),
+              ),
             ),
           ),
         ),

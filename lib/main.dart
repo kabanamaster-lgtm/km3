@@ -2711,6 +2711,9 @@ class _HomeScreenState extends State<HomeScreen>
     }
     if (_tab != 0) {
       final previousTab = _tab;
+      while (_tabHistory.isNotEmpty && _tabHistory.last == previousTab) {
+        _tabHistory.removeLast();
+      }
       final targetTab = _tabHistory.isNotEmpty ? _tabHistory.removeLast() : 0;
       setState(() => _tab = targetTab);
       unawaited(_syncPlaybackForTab(targetTab, previousTab));
@@ -3390,7 +3393,7 @@ class _HomeScreenState extends State<HomeScreen>
         final duration = (item['durationSeconds'] as num?)?.toInt() ?? 0;
         if (id.length != 11 || candidate.isEmpty ||
             (duration > 0 && (duration < 30 || duration > 600)) ||
-            RegExp(r'\b(live|concert|karaoke|cover|remix|nightcore|slowed|reverb|reaction|compilation|fan.?made)\b',
+            RegExp(r'\b(live|concert|karaoke|cover|remix|nightcore|slowed|reverb|reaction|compilation|fan.?made|lyrics?|lyric video|visualizer|official music video|music video)\b',
                 caseSensitive: false).hasMatch(rawTitle)) {
           order++;
           continue;
@@ -3400,8 +3403,12 @@ class _HomeScreenState extends State<HomeScreen>
         final titleRatio = wantedWords.isEmpty ? 0.0
             : wantedWords.intersection(foundWords).length / wantedWords.length;
         final artistMatches = artistWords.where((word) =>
-            candidate.contains(word) || uploader.contains(word)).length;
-        if (titleRatio < 0.60 || (artistWords.isNotEmpty && artistMatches == 0)) {
+            candidate.split(RegExp(r'\s+')).contains(word) ||
+            uploader.split(RegExp(r'\s+')).contains(word)).length;
+        // Reject loose matches: every meaningful artist token and at least
+        // 75% of the title words must match the candidate.
+        if (titleRatio < 0.75 ||
+            (artistWords.isNotEmpty && artistMatches < artistWords.length)) {
           order++;
           continue;
         }
@@ -3411,9 +3418,10 @@ class _HomeScreenState extends State<HomeScreen>
         final officialChannel = RegExp(r'\b(official|vevo)\b',
             caseSensitive: false).hasMatch(rawUploader);
         var score = (titleRatio * 70).round() + artistMatches * 8;
-        if (officialAudio) score += 55;
-        if (topicChannel) score += 35;
+        if (officialAudio) score += 65;
+        if (topicChannel) score += 45;
         if (officialChannel) score += 25;
+        if (artistWords.isNotEmpty && artistMatches == artistWords.length) score += 18;
         final previous = ranked[id];
         if (previous == null || score > previous.key) {
           ranked[id] = MapEntry(score, order);
@@ -4272,25 +4280,20 @@ class _HomeScreenState extends State<HomeScreen>
         return false;
       }
 
-      // Primeiro usar o ID que já está a fornecer o áudio da música atual.
-      final knownIds = <String>[];
-      final knownId = (track.youtubeVideoId ?? '').trim();
-      final cachedId = (_idCache['${track.title.toLowerCase().trim()}__${track.artist.toLowerCase().trim()}'] ?? '').trim();
-      if (knownId.length == 11) knownIds.add(knownId);
-      if (cachedId.length == 11 && !knownIds.contains(cachedId)) knownIds.add(cachedId);
-      for (final id in knownIds) {
-        if (await tryVideoId(id)) return;
-      }
-
-      // Só pesquisar outros vídeos se a fonte já associada à música falhar.
-      final searched = await _findMatchingVideoIds(track)
-          .timeout(const Duration(seconds: 18), onTimeout: () => <String>[]);
+      // Prefer the artist's official music video; do not reuse the audio ID.
+      final officialId = await _findOfficialArtistVideoId(track)
+          .timeout(const Duration(seconds: 22), onTimeout: () => null);
       if (!mounted || seq != _playSeq) return;
-      for (final id in searched) {
-        if (knownIds.contains(id)) continue;
-        if (await tryVideoId(id)) return;
-      }
-      throw StateError('Não foi possível obter uma stream de vídeo compatível.');
+      if (officialId != null && await tryVideoId(officialId)) return;
+
+      // If no official clip exists, try a strict matching music-video result.
+      // Audio-only, lyric, fan-made and unrelated uploads are excluded.
+      final fallbackId = await _findFallbackMusicVideoId(track)
+          .timeout(const Duration(seconds: 22), onTimeout: () => null);
+      if (!mounted || seq != _playSeq) return;
+      if (fallbackId != null && await tryVideoId(fallbackId)) return;
+
+      throw StateError('Não foi encontrado um videoclipe oficial ou uma alternativa compatível.');
     } catch (_) {
       await restoreAudio();
       if (mounted && seq == _playSeq) {
@@ -4863,9 +4866,8 @@ class _HomeScreenState extends State<HomeScreen>
       List<String> ids = await _findMatchingAudioIds(track)
           .timeout(const Duration(seconds: 18), onTimeout: () => <String>[]);
       if (ids.isEmpty) {
-        if (cachedId != null && cachedId.isNotEmpty) ids.add(cachedId);
-        if (ids.isEmpty) {
-          final quickMatches = await _findMatchingVideoIds(track, broadSearch: false)
+        // Never start from a stale ID that may belong to a different song.
+        final quickMatches = await _findMatchingVideoIds(track, broadSearch: false)
               .timeout(const Duration(seconds: 7), onTimeout: () => <String>[]);
           for (final id in quickMatches) { if (!ids.contains(id)) ids.add(id); }
         }
@@ -5724,9 +5726,7 @@ class _HomeScreenState extends State<HomeScreen>
                                     borderRadius: BorderRadius.circular(18),
                                     border: Border.all(color: Colors.white24),
                                   ),
-                                  child: Text('${index + 1} / ${tracks.length}',
-                                    style: const TextStyle(color: Colors.white,
-                                      fontSize: 10, fontWeight: FontWeight.w800)),
+                                  child: const SizedBox.shrink(),
                                 ),
                               ),
                             ],
@@ -5919,9 +5919,7 @@ class _HomeScreenState extends State<HomeScreen>
                                     color: Colors.black.withOpacity(0.48),
                                     borderRadius: BorderRadius.circular(16),
                                     border: Border.all(color: Colors.white24)),
-                                  child: Text('${index + 1} / ${tracks.length}',
-                                    style: const TextStyle(color: Colors.white,
-                                      fontSize: 10, fontWeight: FontWeight.w800)),
+                                  child: const SizedBox.shrink(),
                                 ),
                               ),
                             ],
@@ -8520,37 +8518,7 @@ Future<void> activateForTab() async {
                       icon: const Icon(Icons.refresh_rounded), label: const Text('Tentar novamente')),
                   ]),
                 ))
-              : tv && _isRadio
-                    ? Padding(
-                      padding: const EdgeInsets.fromLTRB(30, 2, 30, 22),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Center(
-                            child: SizedBox(
-                              width: math.min(MediaQuery.sizeOf(context).width - 60, 900.0).toDouble(),
-                              child: hasPlayer ? _miniChannelPlayer(true) : _radioIdlePanel(true),
-                            ),
-                          ),
-                          const SizedBox(height: 16),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Padding(
-                                  padding: EdgeInsets.only(bottom: 10),
-                                  child: Text('RÁDIOS', style: TextStyle(
-                                    color: Colors.white70, fontSize: 12,
-                                    fontWeight: FontWeight.w900, letterSpacing: 1.2)),
-                                ),
-                                Expanded(child: playlist),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    )
-                    : tv
+              : tv
                     ? Padding(
                       padding: const EdgeInsets.fromLTRB(30, 2, 30, 22),
                       child: Row(
