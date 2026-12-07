@@ -623,12 +623,14 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
           int rank(KmMediaStream s) {
             // Always try the highest available resolution first. In
             // particular, 4K must never be placed behind 1080p/720p.
-            if (s.qualityHeight != null && s.qualityHeight! >= 2160) return 0;
-            if (s.qualityHeight != null && s.qualityHeight! >= 1080) return 1;
-            if (s.qualityHeight != null && s.qualityHeight! >= 720) return 2;
-            if (s.quality == 'Auto') return 3;
-            if (s.qualityHeight != null) return 4;
-            return 5;
+            if (s.qualityHeight != null && s.qualityHeight! >= 4320) return 0;
+            if (s.qualityHeight != null && s.qualityHeight! >= 2160) return 1;
+            if (s.qualityHeight != null && s.qualityHeight! >= 1440) return 2;
+            if (s.qualityHeight != null && s.qualityHeight! >= 1080) return 3;
+            if (s.qualityHeight != null && s.qualityHeight! >= 720) return 4;
+            if (s.quality == 'Auto') return 5;
+            if (s.qualityHeight != null) return 6;
+            return 7;
           }
           return rank(a).compareTo(rank(b));
         });
