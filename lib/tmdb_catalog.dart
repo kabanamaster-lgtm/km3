@@ -233,26 +233,6 @@ class _KmMediaHubScreenState extends State<KmMediaHubScreen> {
             const SizedBox(height: 5),
             Text('Descobre o que ver a seguir', style: TextStyle(color: Colors.white.withOpacity(0.58), fontSize: tv ? 15 : 13)),
             const SizedBox(height: 20),
-            TextField(
-              controller: _search,
-              style: TextStyle(color: Colors.white, fontSize: tv ? 18 : 16, fontWeight: FontWeight.w500),
-              textInputAction: TextInputAction.search,
-              onSubmitted: _doSearch,
-              onChanged: (value) => _scheduleSearch(value),
-              decoration: InputDecoration(
-                hintText: 'Pesquisar em ' + _label,
-                hintStyle: TextStyle(color: Colors.white38, fontSize: tv ? 17 : 15),
-                prefixIcon: Icon(Icons.search_rounded, color: Colors.white70, size: tv ? 27 : 24),
-                suffixIcon: _search.text.isEmpty ? null : IconButton(
-                  tooltip: 'Limpar pesquisa', icon: const Icon(Icons.close_rounded, color: Colors.white70, size: 23),
-                  onPressed: () { _search.clear(); _searchTimer?.cancel(); _searchRequestId++; setState(() { _results = []; _searching = false; }); FocusScope.of(context).unfocus(); },
-                ),
-                filled: true, fillColor: const Color(0xFF171717),
-                contentPadding: EdgeInsets.symmetric(horizontal: 20, vertical: tv ? 21 : 18),
-                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: BorderSide(color: Colors.white.withOpacity(0.10))),
-                focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: const BorderSide(color: Colors.white70, width: 1.5)),
-              ),
-            ),
             const SizedBox(height: 18),
             if (tv)
               Wrap(spacing: 10, runSpacing: 10, children: _categories.map((c) => _Pill(label: c, active: _category == c, onTap: () => setState(() => _category = c))).toList())
@@ -459,9 +439,10 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
     final studioNames = studioItems.whereType<Map>().map((e) => (e['name'] ?? '').toString()).where((e) => e.isNotEmpty).toSet().toList();
     final status = (_data?['status'] ?? '').toString();
     final originalTitle = (_data?[widget.item.kind == KmMediaKind.movie ? 'original_title' : 'original_name'] ?? '').toString();
+    final episodeRuntimes = (_data?['episode_run_time'] as List? ?? const []).whereType<num>().toList();
     final runtime = widget.item.kind == KmMediaKind.movie
         ? (_data?['runtime'] as num?)?.toInt()
-        : ((_data?['episode_run_time'] as List?)?.whereType<num>().firstOrNull)?.toInt();
+        : (episodeRuntimes.isEmpty ? null : episodeRuntimes.first.toInt());
     final countries = (_data?['production_countries'] as List? ?? const []).whereType<Map>()
         .map((e) => (e['name'] ?? '').toString()).where((e) => e.isNotEmpty).toList();
     final recommendedRaw = ((_data?['recommendations'] as Map?)?['results'] as List?) ?? const [];

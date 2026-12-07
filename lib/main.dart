@@ -2460,6 +2460,39 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
+  Future<void> _openGlobalChannel(_KMTvChannel channel, {required bool radios}) async {
+    _selectTab(3);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_tvScreenKey.currentState?.playSearchChannel(channel, radios: radios));
+    });
+  }
+
+  Widget _searchChannelCarousel(String title, List<_KMTvChannel> items, bool tv, {required bool radios}) {
+    if (items.isEmpty) return const SizedBox.shrink();
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const SizedBox(height: 18),
+      Text(title, style: TextStyle(color: Colors.white, fontSize: tv ? 19 : 16.5, fontWeight: FontWeight.w800)),
+      const SizedBox(height: 9),
+      SizedBox(height: tv ? 86 : 76, child: ListView.separated(
+        scrollDirection: Axis.horizontal, itemCount: items.length,
+        separatorBuilder: (_, __) => const SizedBox(width: 9),
+        itemBuilder: (_, i) => _CardBtn(radius: 12, onTap: () => _openGlobalChannel(items[i], radios: radios),
+          child: Container(width: tv ? 220 : 175, padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(color: kCardDark, borderRadius: BorderRadius.circular(12)),
+            child: Row(children: [
+              ClipRRect(borderRadius: BorderRadius.circular(8), child: SizedBox(width: tv ? 56 : 48, height: tv ? 56 : 48,
+                child: items[i].logo.isEmpty ? Icon(radios ? Icons.radio_rounded : Icons.live_tv_rounded, color: Colors.white54)
+                  : CachedNetworkImage(imageUrl: items[i].logo, fit: BoxFit.contain,
+                    errorWidget: (_, __, ___) => Icon(radios ? Icons.radio_rounded : Icons.live_tv_rounded, color: Colors.white54)))),
+              const SizedBox(width: 8),
+              Expanded(child: Text(items[i].name, maxLines: 2, overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800))),
+            ]),
+          )),
+      )),
+    ]);
+  }
+
   Future<void> _openGlobalMedia(KmMediaItem item) async {
     _selectTab(item.kind == KmMediaKind.movie ? 5 : 6);
     await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => KmMediaDetailsScreen(
@@ -6796,6 +6829,9 @@ class _HomeScreenState extends State<HomeScreen>
   Widget build(BuildContext context) {
     final tv = _isTvDevice;
     final mediaSize = MediaQuery.sizeOf(context);
+    final searchQuery = _searchCtrl.text.trim();
+    final globalTvMatches = _tvScreenKey.currentState?.searchCatalog(searchQuery, radios: false) ?? const <_KMTvChannel>[];
+    final globalRadioMatches = _tvScreenKey.currentState?.searchCatalog(searchQuery, radios: true) ?? const <_KMTvChannel>[];
     final wideLayout = tv ||
         (mediaSize.width >= 700 && mediaSize.width > mediaSize.height);
     final ready = _nativeReady;
@@ -6987,16 +7023,7 @@ class _HomeScreenState extends State<HomeScreen>
                                     ),
                                   ),
                                 ),
-                                IconButton(
-                                  tooltip: 'Pesquisa',
-                                  onPressed: () {
-                                    _selectTab(1);
-                                    WidgetsBinding.instance.addPostFrameCallback((_) {
-                                      if (mounted) FocusScope.of(context).requestFocus(_searchFocus);
-                                    });
-                                  },
-                                  icon: const Icon(Icons.search_rounded, color: Colors.white, size: 23),
-                                ),
+
                                 IconButton(
                                   tooltip: 'Definições',
                                   onPressed: _showSettingsDialog,
@@ -7150,9 +7177,11 @@ class _HomeScreenState extends State<HomeScreen>
                                                     ],
                                                     if (_searchMovies.isNotEmpty) _searchMediaCarousel('Filmes', _searchMovies, wideLayout),
                                                     if (_searchSeries.isNotEmpty) _searchMediaCarousel('Séries', _searchSeries, wideLayout),
+                                                    if (globalTvMatches.isNotEmpty) _searchChannelCarousel('Televisão', globalTvMatches, wideLayout, radios: false),
+                                                    if (globalRadioMatches.isNotEmpty) _searchChannelCarousel('Rádios', globalRadioMatches, wideLayout, radios: true),
                                                     if (_mediaSearchLoading) const Padding(padding: EdgeInsets.all(14), child: Center(child: CircularProgressIndicator(color: kBluePrimary))),
                                                     if (!_searching && !_mediaSearchLoading && _searchCtrl.text.trim().isNotEmpty &&
-                                                        _searchArtists.isEmpty && _searchAlbums.isEmpty && _searchTracks.isEmpty && _searchMovies.isEmpty && _searchSeries.isEmpty)
+                                                        _searchArtists.isEmpty && _searchAlbums.isEmpty && _searchTracks.isEmpty && _searchMovies.isEmpty && _searchSeries.isEmpty && globalTvMatches.isEmpty && globalRadioMatches.isEmpty)
                                                       Padding(
                                                         padding: const EdgeInsets.symmetric(vertical: 26, horizontal: 8),
                                                         child: Column(
@@ -7379,9 +7408,10 @@ class _KMTvScreenState extends State<KMTvScreen> {
   static const _epgUrl = 'https://m3upt.com/epg';
   final _client = http.Client();
   final _channels = <_KMTvChannel>[];
+  List<_KMTvChannel> _tvChannelsCache = <_KMTvChannel>[];
+  List<_KMTvChannel> _radioChannelsCache = <_KMTvChannel>[];
   final _programmes = <_KMTvProgramme>[];
   final Map<String, String> _epgChannelAliases = {};
-  final _search = TextEditingController();
   final _tvPlayFocus = FocusNode(debugLabel: 'KM TV reproduzir ou pausar');
   final _tvPreviewFocus = FocusNode(debugLabel: 'KM TV abrir vídeo em ecrã completo');
   VideoPlayerController? _player;
@@ -7391,7 +7421,6 @@ class _KMTvScreenState extends State<KMTvScreen> {
   bool _showGuide = false, _muted = false;
   int _tvSection = 0;
   String? _message;
-  String _filter = '';
   final Set<String> _radioFavorites = <String>{};
   Timer? _hideTimer;
   Timer? _epgRefreshTimer;
@@ -7403,18 +7432,29 @@ class _KMTvScreenState extends State<KMTvScreen> {
   Future<void> showRadios() async {
     if (!mounted) return;
     if (_isRadio && !_loading && _channels.isNotEmpty) return;
-    setState(() { _showRadios = true; _filter = ''; _search.clear(); });
+    setState(() { _showRadios = true; });
     await _loadChannels();
   }
 
   Future<void> showTv() async {
     if (!mounted) return;
     if (!_isRadio && !_loading && _channels.isNotEmpty) return;
-    setState(() { _showRadios = false; _filter = ''; _search.clear(); });
+    setState(() { _showRadios = false; });
     await _loadChannels();
   }
 
   Future<void> toggleFavoriteRadio(_KMTvChannel channel) => _toggleRadioFavorite(channel);
+
+  Future<void> playSearchChannel(_KMTvChannel channel, {required bool radios}) async {
+    if (radios) { await showRadios(); } else { await showTv(); }
+    if (!mounted) return;
+    final index = _channels.indexWhere((item) => item.url == channel.url || (channel.id.isNotEmpty && item.id == channel.id));
+    if (index >= 0) {
+      await _playChannel(index);
+    } else if (mounted) {
+      setState(() => _message = 'Esta estação/canal já não está disponível na lista de transmissão.');
+    }
+  }
 
   Future<void> playFavoriteRadio(_KMTvChannel channel) async {
     await showRadios();
@@ -7423,6 +7463,12 @@ class _KMTvScreenState extends State<KMTvScreen> {
     if (index >= 0) await _playChannel(index);
   }
   bool get hasPlayer => _player != null && _selected >= 0 && _selected < _channels.length;
+  List<_KMTvChannel> searchCatalog(String query, {required bool radios}) {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) return const <_KMTvChannel>[];
+    final source = radios ? _radioChannelsCache : _tvChannelsCache;
+    return source.where((channel) => '${channel.name} ${channel.group}'.toLowerCase().contains(q)).take(12).toList();
+  }
   bool get hasSelection => _selected >= 0 && _selected < _channels.length;
   Future<void> stopPlayback() async {
     if (_fullScreen) await _returnToChannels();
@@ -7593,7 +7639,6 @@ Future<void> activateForTab() async {
     _epgRefreshTimer?.cancel();
     _player?.dispose();
     _client.close();
-    _search.dispose();
     _tvPlayFocus.dispose();
     _tvPreviewFocus.dispose();
     super.dispose();
@@ -7817,6 +7862,8 @@ Future<void> activateForTab() async {
       final playlistResponse = await _client.get(Uri.parse(_m3uUrl)).timeout(const Duration(seconds: 30));
       if (playlistResponse.statusCode < 200 || playlistResponse.statusCode >= 300) throw Exception('M3U HTTP error');
       final channels = <_KMTvChannel>[];
+      final radioSearchCatalog = <_KMTvChannel>[];
+      final tvSearchCatalog = <_KMTvChannel>[];
       String? name, id, logo, group;
       final playlist = utf8.decode(playlistResponse.bodyBytes, allowMalformed: true);
       for (final raw in const LineSplitter().convert(playlist)) {
@@ -7827,10 +7874,14 @@ Future<void> activateForTab() async {
           name = line.contains(',') ? _decode(line.substring(line.lastIndexOf(',') + 1)) : 'Canal';
         } else if (line.isNotEmpty && !line.startsWith('#') && name != null) {
           final uri = Uri.tryParse(line);
-          final matches = _isRadio ? _isRadioChannel(name!, group ?? '')
-              : _isPortugueseTvChannel(name!, group ?? '', line, id ?? '');
-          if (uri != null && (uri.scheme == 'http' || uri.scheme == 'https') && matches) {
-            channels.add(_KMTvChannel(name: name!, url: line, id: id ?? '', logo: logo ?? '', group: group ?? (_isRadio ? 'Rádios' : 'Portugal')));
+          final validUrl = uri != null && (uri.scheme == 'http' || uri.scheme == 'https');
+          if (validUrl) {
+            final item = _KMTvChannel(name: name!, url: line, id: id ?? '', logo: logo ?? '', group: group ?? '');
+            if (_isRadioChannel(name!, group ?? '')) radioSearchCatalog.add(item);
+            if (_isPortugueseTvChannel(name!, group ?? '', line, id ?? '')) tvSearchCatalog.add(item);
+            final matches = _isRadio ? _isRadioChannel(name!, group ?? '')
+                : _isPortugueseTvChannel(name!, group ?? '', line, id ?? '');
+            if (matches) channels.add(item);
           }
           name = null; id = null; logo = null; group = null;
         }
@@ -7876,6 +7927,8 @@ Future<void> activateForTab() async {
       if (!mounted) return;
       setState(() {
         _channels..clear()..addAll(channels);
+        _tvChannelsCache = tvSearchCatalog;
+        _radioChannelsCache = radioSearchCatalog;
         _programmes.clear();
         _loading = false;
       });
@@ -8258,8 +8311,7 @@ Future<void> activateForTab() async {
   }
 
   Widget _channelMenu(bool tv) {
-    final allMatching = _channels.where((c) =>
-      '${c.name} ${c.group}'.toLowerCase().contains(_filter.toLowerCase())).toList();
+    final allMatching = List<_KMTvChannel>.from(_channels);
     final shown = allMatching;
     final now = DateTime.now();
     Widget tab(String label, IconData icon, bool active, VoidCallback onTap) =>
@@ -8280,27 +8332,6 @@ Future<void> activateForTab() async {
               const SizedBox(width: 8),
               tab('Rádios', Icons.radio_rounded, _isRadio, () => unawaited(showRadios())),
             ]),
-          ),
-        ),
-        Padding(
-          padding: EdgeInsets.symmetric(horizontal: tv ? 30 : 4),
-          child: TextField(
-            controller: _search,
-            onChanged: (v) => setState(() => _filter = v),
-            style: const TextStyle(color: Colors.white, fontSize: 14),
-            decoration: InputDecoration(
-              hintText: _isRadio ? 'Pesquisar rádios' : 'Pesquisar canais',
-              hintStyle: const TextStyle(color: Colors.white38),
-              prefixIcon: const Icon(Icons.search_rounded, color: Colors.white54),
-              filled: true, fillColor: Colors.white.withOpacity(0.055),
-              contentPadding: const EdgeInsets.symmetric(vertical: 11),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(15),
-                borderSide: BorderSide(color: Colors.white.withOpacity(0.07))),
-              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(15),
-                borderSide: BorderSide(color: Colors.white.withOpacity(0.07))),
-              focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(15),
-                borderSide: const BorderSide(color: kBluePrimary, width: 1.4)),
-            ),
           ),
         ),
         const SizedBox(height: 10),
