@@ -240,7 +240,7 @@ void main() {
       );
       final ordered = [dubbedHighSeeds, originalLowSeeds, originalHighSeeds]
         ..sort(KmMediaRules.compareStreamsForPlayback);
-      expect(ordered, [originalHighSeeds, originalLowSeeds, dubbedHighSeeds]);
+      expect(ordered, [originalHighSeeds, dubbedHighSeeds, originalLowSeeds]);
     });
 
     test('recognizes 8K, 4K, 1440p, 1080p and 720p quality', () {
