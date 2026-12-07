@@ -92,13 +92,32 @@ desugar = (
     if kotlin_dsl else
     'coreLibraryDesugaring "com.android.tools:desugar_jdk_libs_nio:2.1.5"'
 )
-if "NewPipeExtractor:v0.27.1" not in text or "desugar_jdk_libs_nio" not in text:
+# TorrentStream-Android uses libtorrent4j 2.0.6-26. Keep all supported
+# Android ABIs available so both TV boxes and phones can use free magnet sources.
+torrent_coordinates = [
+    "org.libtorrent4j:libtorrent4j:2.0.6-26",
+    "org.libtorrent4j:libtorrent4j-android-arm:2.0.6-26",
+    "org.libtorrent4j:libtorrent4j-android-arm64:2.0.6-26",
+    "org.libtorrent4j:libtorrent4j-android-x86:2.0.6-26",
+    "org.libtorrent4j:libtorrent4j-android-x86_64:2.0.6-26",
+]
+torrent_dependencies = [
+    f'implementation("{coordinate}")' if kotlin_dsl
+    else f'implementation "{coordinate}"'
+    for coordinate in torrent_coordinates
+]
+if ("NewPipeExtractor:v0.27.1" not in text or
+        "desugar_jdk_libs_nio" not in text or
+        any(coordinate not in text for coordinate in torrent_coordinates)):
     match = re.search(r"dependencies\s*\{", text)
     additions = []
     if "NewPipeExtractor:v0.27.1" not in text:
         additions.append(dependency)
     if "desugar_jdk_libs_nio" not in text:
         additions.append(desugar)
+    for coordinate, line in zip(torrent_coordinates, torrent_dependencies):
+        if coordinate not in text:
+            additions.append(line)
 
     if match:
         # Some Flutter templates already provide a dependencies block.
