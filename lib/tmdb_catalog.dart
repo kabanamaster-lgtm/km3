@@ -115,9 +115,44 @@ class KmTmdbService {
       .where((m) => m.id > 0 && m.title.isNotEmpty).toList();
   }
 
-  Future<List<KmMediaItem>> search(KmMediaKind kind, String query) async {
+  static const Map<String, (String, String)> _genreIds = {
+    'ação': ('28', '10759'), 'action': ('28', '10759'),
+    'aventura': ('12', '10759'), 'adventure': ('12', '10759'),
+    'animação': ('16', '16'), 'animation': ('16', '16'),
+    'comédia': ('35', '35'), 'comedia': ('35', '35'), 'comedy': ('35', '35'),
+    'crime': ('80', '80'), 'documentário': ('99', '99'), 'documentary': ('99', '99'),
+    'drama': ('18', '18'), 'família': ('10751', '10751'), 'family': ('10751', '10751'),
+    'fantasia': ('14', '10765'), 'fantasy': ('14', '10765'),
+    'história': ('36', '36'), 'history': ('36', '36'),
+    'terror': ('27', '10765'), 'horror': ('27', '10765'),
+    'mistério': ('9648', '9648'), 'mystery': ('9648', '9648'),
+    'romance': ('10749', '10749'),
+    'ficção-científica': ('878', '10765'), 'sci-fi': ('878', '10765'),
+    'thriller': ('53', '53'), 'suspense': ('53', '53'),
+    'guerra': ('10752', '10752'), 'war': ('10752', '10752'),
+    'western': ('37', '37'),
+  };
+
+  Future<List<KmMediaItem>> search(KmMediaKind kind, String query,
+      {String? year, String? genre}) async {
     final type = kind == KmMediaKind.movie ? 'movie' : 'tv';
-    final data = await get('/search/' + type, {'query': query, 'region': 'PT', 'include_adult': 'false'});
+    final cleanQuery = query.trim();
+    final hasFilters = (year?.isNotEmpty ?? false) || (genre?.isNotEmpty ?? false);
+    if (cleanQuery.isEmpty && !hasFilters) return [];
+    late final Map<String, dynamic> data;
+    if (hasFilters) {
+      final params = <String, String>{'region': 'PT', 'sort_by': 'popularity.desc'};
+      if (cleanQuery.isNotEmpty) params['with_text_query'] = cleanQuery;
+      if (year != null && RegExp(r'^[0-9]{4}$').hasMatch(year)) {
+        params[kind == KmMediaKind.movie ? 'primary_release_year' : 'first_air_date_year'] = year;
+      }
+      final ids = _genreIds[genre?.toLowerCase().trim()];
+      if (ids != null) params['with_genres'] = kind == KmMediaKind.movie ? ids.$1 : ids.$2;
+      data = await get('/discover/' + type, params);
+    } else {
+      data = await get('/search/' + type,
+          {'query': cleanQuery, 'region': 'PT', 'include_adult': 'false'});
+    }
     return (data['results'] as List? ?? const []).whereType<Map>()
       .map((j) => KmMediaItem.fromJson(j, kind))
       .where((m) => m.id > 0 && m.title.isNotEmpty).toList();
@@ -659,7 +694,16 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
         try {
           final query = '${widget.item.title} ${widget.item.year} official trailer';
           final results = await yt.search.search(query);
-          if (results.isNotEmpty) videoKey = results.first.id.value;
+          final preferred = results.where((video) {
+            final title = video.title.toLowerCase();
+            return title.contains(widget.item.title.toLowerCase()) &&
+                (title.contains('trailer') || title.contains('teaser') ||
+                 title.contains('official'));
+          }).toList();
+          final matching = preferred.isNotEmpty ? preferred : results.where(
+              (video) => video.title.toLowerCase().contains(
+                  widget.item.title.toLowerCase())).toList();
+          if (matching.isNotEmpty) videoKey = matching.first.id.value;
         } finally {
           yt.close();
         }
@@ -682,7 +726,7 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
 
   Widget _mobileDetailNavigationBar(int currentTab) {
     const items = <(IconData, String, int)>[
-      (Icons.home_rounded, 'Início', 0),
+      (Icons.home_rounded, 'Música', 0),
       (Icons.search_rounded, 'Pesquisa', 1),
       (Icons.live_tv_rounded, 'TV', 3),
       (Icons.movie_rounded, 'Filmes', 5),
@@ -766,13 +810,16 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
       if (_loading)
         const SliverFillRemaining(child: Center(child: CircularProgressIndicator(color: _accent)))
       else ...[
-      SliverToBoxAdapter(child: SizedBox(height: tv ? 500 : 390, child: Stack(fit: StackFit.expand, children: [
+      SliverToBoxAdapter(child: SizedBox(height: tv ? 540 : 390, child: Stack(fit: StackFit.expand, children: [
         if (backdrop != null && backdrop.isNotEmpty) CachedNetworkImage(imageUrl: 'https://image.tmdb.org/t/p/original' + backdrop, fit: BoxFit.cover),
         const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x55000000), Colors.black]))),
+        if (tv) const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.centerLeft, end: Alignment.centerRight, colors: [Color(0xCC000000), Color(0x44000000), Colors.transparent], stops: [0.0, 0.48, 1.0]))),
         Positioned(left: tv ? 42 : 18, right: 18, bottom: 24, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(title, style: TextStyle(color: Colors.white, fontSize: tv ? 34 : 25, fontWeight: FontWeight.w900)),
+          Text(title, maxLines: 2, overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: Colors.white, fontSize: tv ? 44 : 25,
+              fontWeight: FontWeight.w900, letterSpacing: tv ? -0.8 : 0)),
           const SizedBox(height: 8),
-          Text([if (date.length >= 4) date.substring(0, 4), if (((_data?['vote_average'] as num?)?.toDouble() ?? 0) > 0) '★ ' + ((_data?['vote_average'] as num).toDouble()).toStringAsFixed(1), if (genres.isNotEmpty) genres].join('  ·  '), style: const TextStyle(color: Colors.white70, fontSize: 12)),
+          Text([if (date.length >= 4) date.substring(0, 4), if (((_data?['vote_average'] as num?)?.toDouble() ?? 0) > 0) '★ ' + ((_data?['vote_average'] as num).toDouble()).toStringAsFixed(1), if (genres.isNotEmpty) genres].join('  ·  '), style: TextStyle(color: Colors.white70, fontSize: tv ? 15 : 12)),
           const SizedBox(height: 12),
           Wrap(spacing: 9, runSpacing: 8, children: [
             _Action(
@@ -930,7 +977,7 @@ class _KmDetailNavigationDelegate extends SliverPersistentHeaderDelegate {
   @override
   Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
     const items = <(String, int)>[
-      ('Início', 0), ('TV', 3), ('Filmes', 5), ('Séries', 6), ('Favoritos', 7),
+      ('Música', 0), ('TV', 3), ('Filmes', 5), ('Séries', 6), ('Favoritos', 7),
     ];
     if (tv) {
       return Container(
@@ -1871,6 +1918,15 @@ class _KmTrailerScreenState extends State<KmTrailerScreen> {
     _controller
       ..setNavigationDelegate(NavigationDelegate(
         onPageFinished: (_) { if (mounted) setState(() => _loading = false); },
+        // Keep playback inside KM; do not navigate to the regular YouTube site.
+        onNavigationRequest: (request) {
+          final uri = Uri.tryParse(request.url);
+          final host = uri?.host.toLowerCase() ?? '';
+          return host == 'www.youtube-nocookie.com' ||
+                  host == 'youtube-nocookie.com'
+              ? NavigationDecision.navigate
+              : NavigationDecision.prevent;
+        },
       ))
       ..loadRequest(Uri.parse('https://www.youtube-nocookie.com/embed/' + widget.videoKey +
         '?autoplay=1&rel=0&cc_load_policy=0&hl=pt-PT&cc_lang_pref=pt&iv_load_policy=3&playsinline=0'));

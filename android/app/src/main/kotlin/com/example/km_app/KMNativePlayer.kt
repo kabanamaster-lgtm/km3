@@ -240,19 +240,24 @@ internal object KMNativePlayer {
 internal class KMExoPlayerViewFactory(
     private val playerEvents: io.flutter.plugin.common.MethodChannel
 ) : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
-    override fun create(context: Context, viewId: Int, args: Any?): PlatformView =
-        KMExoPlayerPlatformView(context, playerEvents)
+    override fun create(context: Context, viewId: Int, args: Any?): PlatformView {
+        val resizeMode = (args as? Map<*, *>)?.get("resizeMode")?.toString()
+        return KMExoPlayerPlatformView(context, playerEvents, resizeMode == "zoom")
+    }
 }
 
 internal class KMExoPlayerPlatformView(
     context: Context,
-    playerEvents: io.flutter.plugin.common.MethodChannel
+    playerEvents: io.flutter.plugin.common.MethodChannel,
+    private val zoomToFill: Boolean
 ) : PlatformView {
     private val playerView = PlayerView(context).apply {
         setBackgroundColor(Color.BLACK)
         useController = false
-        // Preserve the complete frame on TVs, phones and tablets; never crop edges.
-        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+        // Mobile video fills the square music frame; Android TV preserves
+        // the complete cinematic frame without cropping.
+        resizeMode = if (zoomToFill) AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            else AspectRatioFrameLayout.RESIZE_MODE_FIT
         setShutterBackgroundColor(Color.BLACK)
     }
     private val root = FrameLayout(context).apply {
