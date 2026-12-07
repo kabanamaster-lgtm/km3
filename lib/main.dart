@@ -3783,12 +3783,10 @@ class _HomeScreenState extends State<HomeScreen>
       if (ordered.isEmpty) {
         _relatedQueuePrepared = false;
         if (startPlayback) {
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('Não foram encontradas músicas relacionadas para continuar.'),
-            duration: Duration(seconds: 3),
-          ));
+          // Last-resort continuity: replay the current track while future
+          // queue-end attempts keep searching for fresh related music.
+          await _playAt([track], 0, title: 'A continuar música');
         }
-        // If the early prefetch found nothing, allow one fresh attempt at track end.
         return;
       }
       final nextQueue = <KMTrack>[track, ...ordered];
