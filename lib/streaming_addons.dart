@@ -19,6 +19,7 @@ class KmAddonStream {
     this.behaviorHints,
     this.requestHeaders = const {},
     this.sources = const [],
+    this.seeders,
   });
 
   final String name;
@@ -33,6 +34,7 @@ class KmAddonStream {
   final Map<String, dynamic>? behaviorHints;
   final Map<String, String> requestHeaders;
   final List<String> sources;
+  final int? seeders;
 
   bool get isMagnet => (url ?? '').toLowerCase().startsWith('magnet:') || (infoHash?.isNotEmpty ?? false);
   bool get needsTorrentEngine => isMagnet || (url ?? '').toLowerCase().startsWith('torrent:');
@@ -171,6 +173,12 @@ class KmStremioAddon {
       // KM mantém o limite máximo de 1080p e rejeita resoluções não verificáveis.
       if (effectiveHeight == null || effectiveHeight > 1080) continue;
 
+      final seedText = '$combined ${stream['seeders'] ?? ''} ${stream['peers'] ?? ''}';
+      final seedMatch = RegExp(r'(?:seeders?|seeds?|s)\\s*[:=]?\\s*(\\d+)', caseSensitive: false).firstMatch(seedText);
+      final seeders = (stream['seeders'] is num)
+          ? (stream['seeders'] as num).toInt()
+          : int.tryParse(seedMatch?.group(1) ?? '');
+
       final behaviorHints = stream['behaviorHints'] is Map
           ? Map<String, dynamic>.from(stream['behaviorHints'] as Map)
           : null;
@@ -197,15 +205,17 @@ class KmStremioAddon {
         behaviorHints: behaviorHints,
         requestHeaders: requestHeaders,
         sources: sources?.map((source) => source.toString()).toList() ?? const [],
+        seeders: seeders,
       ));
     }
     results.sort((a, b) {
-      // Prefer a torrent source for one-tap playback; HTTP remains the fallback.
-      if (a.needsTorrentEngine != b.needsTorrentEngine) {
-        return a.needsTorrentEngine ? -1 : 1;
-      }
+      // Prefer 1080p, then the best advertised swarm size; use direct HTTP
+      // as a tie-breaker because it usually starts without torrent metadata.
       final quality = (b.qualityHeight ?? 0).compareTo(a.qualityHeight ?? 0);
       if (quality != 0) return quality;
+      final seeds = (b.seeders ?? -1).compareTo(a.seeders ?? -1);
+      if (seeds != 0) return seeds;
+      if (a.isDirectHttp != b.isDirectHttp) return a.isDirectHttp ? -1 : 1;
       return a.name.compareTo(b.name);
     });
     return results;
