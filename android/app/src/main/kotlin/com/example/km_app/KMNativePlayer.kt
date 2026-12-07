@@ -1,6 +1,7 @@
 package com.example.km_app
 import android.content.Context
 import android.graphics.Color
+import android.graphics.Typeface
 import android.net.Uri
 import android.view.View
 import android.widget.FrameLayout
@@ -16,6 +17,7 @@ import com.google.android.exoplayer2.source.DefaultMediaSourceFactory
 import com.google.android.exoplayer2.upstream.DefaultDataSource
 import com.google.android.exoplayer2.upstream.DefaultHttpDataSource
 import com.google.android.exoplayer2.ui.AspectRatioFrameLayout
+import com.google.android.exoplayer2.ui.CaptionStyleCompat
 import com.google.android.exoplayer2.ui.PlayerView
 import io.flutter.plugin.common.StandardMessageCodec
 import io.flutter.plugin.platform.PlatformView
@@ -27,6 +29,26 @@ internal object KMNativePlayer {
     private val views = linkedSetOf<PlayerView>()
     @Volatile private var playbackRequested = false
     private var lastError: String? = null
+    @Volatile private var subtitleTextSize = 0.052f
+
+    private fun applySubtitleStyle(view: PlayerView) {
+        view.subtitleView?.apply {
+            setStyle(CaptionStyleCompat(
+                Color.WHITE,
+                Color.TRANSPARENT,
+                Color.TRANSPARENT,
+                CaptionStyleCompat.EDGE_TYPE_OUTLINE,
+                Color.BLACK,
+                Typeface.create("Arial", Typeface.NORMAL)
+            ))
+            setFractionalTextSize(subtitleTextSize)
+        }
+    }
+
+    @Synchronized fun setSubtitleSize(size: Float) {
+        subtitleTextSize = size.coerceIn(0.035f, 0.085f)
+        views.forEach { applySubtitleStyle(it) }
+    }
 
     @Synchronized private fun getOrCreate(ctx: Context): ExoPlayer {
         exoPlayer?.let { return it }
@@ -65,6 +87,7 @@ internal object KMNativePlayer {
 
     @Synchronized fun attach(v: PlayerView) {
         views.add(v)
+        applySubtitleStyle(v)
         exoPlayer?.let { v.player = it }
     }
 
@@ -222,6 +245,7 @@ internal class KMExoPlayerPlatformView(
         // Preserve the complete frame on TVs, phones and tablets; never crop edges.
         resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
         setShutterBackgroundColor(Color.BLACK)
+        subtitleView?.let { applySubtitleStyle(this) }
     }
     private val root = FrameLayout(context).apply {
         setBackgroundColor(Color.BLACK)
