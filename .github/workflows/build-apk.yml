@@ -14,7 +14,7 @@ on:
       - km-next-development
 
 concurrency:
-  group: km3-android-apk-${{ github.ref }}
+  group: km3-android-apk-v2-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
