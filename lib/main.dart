@@ -6964,7 +6964,7 @@ class _HomeScreenState extends State<HomeScreen>
                                 alignment: Alignment.centerLeft,
                                 child: _logoBadge(size: 46),
                               ),
-                              if (tv)
+                              if (wideLayout)
                                 Align(
                                   alignment: Alignment.center,
                                   child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -6980,7 +6980,7 @@ class _HomeScreenState extends State<HomeScreen>
                                           // Give the Android TV top navigation the
                                           // initial remote focus so it is immediately
                                           // usable with the D-pad after launch.
-                                          autofocus: tv && item.$2 == 0, // Start D-pad navigation on Home.
+                                          autofocus: wideLayout && item.$2 == 0, // Keep top navigation ready for D-pad.
                                           onTap: () {
                                             _selectTab(item.$2);
                                             if (item.$2 == 1) {
