@@ -70,7 +70,9 @@ class KmMediaRules {
 
   static String qualityFrom(String value) {
     final text = value.toLowerCase();
+    if (RegExp(r'\b(4320p|8k)\b').hasMatch(text)) return '8K';
     if (RegExp(r'\b(2160p|4k|uhd)\b').hasMatch(text)) return '4K';
+    if (RegExp(r'\b(1440p|2k|qhd)\b').hasMatch(text)) return '1440p';
     if (RegExp(r'\b1080[pi]?\b').hasMatch(text)) return '1080p';
     if (RegExp(r'\b720[pi]?\b').hasMatch(text)) return '720p';
     if (RegExp(r'\b(576[pi]?|480[pi]?)\b').hasMatch(text)) return 'SD';
@@ -80,7 +82,9 @@ class KmMediaRules {
 
   static int? heightFrom(String quality, String value) {
     final text = '$quality $value'.toLowerCase();
+    if (RegExp(r'\b(4320p|8k)\b').hasMatch(text)) return 4320;
     if (RegExp(r'\b(2160p|4k|uhd)\b').hasMatch(text)) return 2160;
+    if (RegExp(r'\b(1440p|2k|qhd)\b').hasMatch(text)) return 1440;
     if (RegExp(r'\b1080[pi]?\b').hasMatch(text)) return 1080;
     if (RegExp(r'\b720[pi]?\b').hasMatch(text)) return 720;
     if (RegExp(r'\b576[pi]?\b').hasMatch(text)) return 576;
