@@ -139,7 +139,9 @@ class KmNuvioProviderRegistry {
 
   static const List<String> _preferredProviders = [
     'vidlink', 'vidnest', 'vixsrc', 'dahmermovies', 'yflix', 'netmirror',
-    'vidnest-anime', 'cinevibe', 'animekai', 'vidrock', 'xprime',
+    'moviesmod', 'moviebox', 'streamflix', 'cinevibe', 'animekai',
+    '4khdhub', 'uhdmovies', 'animepahe', 'hdhub4u', 'moviesdrive',
+    'vidnest-anime', 'vidrock', 'xprime', 'allwish', 'allanime',
   ];
 
   final http.Client _client;
@@ -246,11 +248,11 @@ class KmNuvioProviderRegistry {
       if (typeof value === 'string') {
         var mode = String(encoding || 'utf8').toLowerCase();
         if (mode === 'base64') {
-          var decoded = atob(value.replace(/\\s/g, ''));
+          var decoded = atob(value.replace(/\s/g, ''));
           bytes = new Uint8Array(decoded.length);
           for (var i = 0; i < decoded.length; i++) bytes[i] = decoded.charCodeAt(i);
         } else if (mode === 'hex') {
-          var hex = value.replace(/\\s/g, '');
+          var hex = value.replace(/\s/g, '');
           bytes = new Uint8Array(Math.floor(hex.length / 2));
           for (var h = 0; h < bytes.length; h++) bytes[h] = parseInt(hex.substr(h * 2, 2), 16) || 0;
         } else if (mode === 'latin1' || mode === 'binary') {
@@ -484,6 +486,11 @@ class KmNuvioProviderRegistry {
       }
     }));
 
+    int priority(String id) {
+      final index = _preferredProviders.indexOf(id);
+      return index < 0 ? 999 : index;
+    }
+
     final providers = <_KmNuvioProvider>[];
     final seen = <String>{};
     for (final entry in manifests.whereType<MapEntry<String, Map<String, dynamic>>>()) {
@@ -491,34 +498,38 @@ class KmNuvioProviderRegistry {
       final repository = base.pathSegments.length >= 2
           ? '${base.pathSegments[0]}/${base.pathSegments[1]}'
           : 'Nuvio';
-      var acceptedFromRepository = 0;
       final scrapers = entry.value['scrapers'];
       if (scrapers is! List) continue;
+
+      final candidates = <_KmNuvioProvider>[];
       for (final raw in scrapers.whereType<Map>()) {
-        if (acceptedFromRepository >= 4) break;
         final enabled = raw['enabled'] != false;
         final id = (raw['id'] ?? '').toString().trim();
         final filename = (raw['filename'] ?? '').toString().trim();
         final types = (raw['supportedTypes'] as List? ?? const [])
             .map((value) => value.toString().toLowerCase()).toSet();
-        if (!enabled || id.isEmpty || filename.isEmpty ||
-            !types.contains(mediaType) || !seen.add('$repository:$id')) {
+        if (!enabled || id.isEmpty || filename.isEmpty || !types.contains(mediaType)) {
           continue;
         }
-        providers.add(_KmNuvioProvider(
+        candidates.add(_KmNuvioProvider(
           id: id,
           name: (raw['name'] ?? id).toString(),
           scriptUrl: base.resolve(filename),
           repository: repository,
         ));
-        acceptedFromRepository++;
+      }
+
+      candidates.sort((a, b) {
+        final byPriority = priority(a.id).compareTo(priority(b.id));
+        return byPriority != 0 ? byPriority : a.id.compareTo(b.id);
+      });
+      for (final provider in candidates.take(4)) {
+        if (seen.add('${provider.repository}:${provider.id}')) {
+          providers.add(provider);
+        }
       }
     }
 
-    int priority(String id) {
-      final index = _preferredProviders.indexOf(id);
-      return index < 0 ? 999 : index;
-    }
     providers.sort((a, b) {
       final byPriority = priority(a.id).compareTo(priority(b.id));
       return byPriority != 0 ? byPriority : a.repository.compareTo(b.repository);

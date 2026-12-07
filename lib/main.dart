@@ -2445,7 +2445,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   void _navigateFromMediaDetail(int tab) {
     final navigator = Navigator.of(context, rootNavigator: true);
-    if (navigator.canPop()) navigator.pop();
+    navigator.popUntil((route) => route.isFirst);
     _selectTab(tab);
   }
 
@@ -2967,9 +2967,9 @@ class _HomeScreenState extends State<HomeScreen>
     }
 
     List<String> rankResults() {
-      final wantedWords = title.toLowerCase().split(RegExp(r'\\s+'))
+      final wantedWords = title.toLowerCase().split(RegExp(r'\s+'))
           .where((word) => word.length > 1).toSet();
-      final artistWords = artist.toLowerCase().split(RegExp(r'\\s+'))
+      final artistWords = artist.toLowerCase().split(RegExp(r'\s+'))
           .where((word) => word.length > 1).toList();
       final ranked = <String, MapEntry<int, int>>{};
       var order = 0;
@@ -2982,12 +2982,12 @@ class _HomeScreenState extends State<HomeScreen>
         final duration = (item['durationSeconds'] as num?)?.toInt() ?? 0;
         if (id.length != 11 || candidate.isEmpty ||
             (duration > 0 && (duration < 30 || duration > 600)) ||
-            RegExp(r'\\b(live|concert|karaoke|cover|remix|nightcore|slowed|reverb|reaction|compilation|fan.?made)\\b',
+            RegExp(r'\b(live|concert|karaoke|cover|remix|nightcore|slowed|reverb|reaction|compilation|fan.?made)\b',
                 caseSensitive: false).hasMatch(rawTitle)) {
           order++;
           continue;
         }
-        final foundWords = candidate.split(RegExp(r'\\s+'))
+        final foundWords = candidate.split(RegExp(r'\s+'))
             .where((word) => word.length > 1).toSet();
         final titleRatio = wantedWords.isEmpty ? 0.0
             : wantedWords.intersection(foundWords).length / wantedWords.length;
@@ -2997,10 +2997,10 @@ class _HomeScreenState extends State<HomeScreen>
           order++;
           continue;
         }
-        final officialAudio = RegExp(r'\\b(official audio|audio oficial|official song|áudio oficial)\\b',
+        final officialAudio = RegExp(r'\b(official audio|audio oficial|official song|áudio oficial)\b',
             caseSensitive: false).hasMatch(rawTitle);
         final topicChannel = uploader.contains(' - topic') || uploader.endsWith('topic');
-        final officialChannel = RegExp(r'\\b(official|vevo)\\b',
+        final officialChannel = RegExp(r'\b(official|vevo)\b',
             caseSensitive: false).hasMatch(rawUploader);
         var score = (titleRatio * 70).round() + artistMatches * 8;
         if (officialAudio) score += 55;
@@ -3677,7 +3677,7 @@ class _HomeScreenState extends State<HomeScreen>
         final streams = await _newPipeChannel.invokeMapMethod<String, dynamic>(
           'extractYouTubeStreams',
           {'videoId': videoId, 'maxHeight': 1080},
-        ).timeout(const Duration(seconds: 22));
+        ).timeout(const Duration(seconds: 12));
         final videoUrl = (streams?['videoUrl'] ?? '').toString().trim();
         if (!videoUrl.startsWith('http')) return null;
         final result = Map<String, dynamic>.from(streams!);

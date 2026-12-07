@@ -160,7 +160,6 @@ class _KmMediaHubScreenState extends State<KmMediaHubScreen> {
   List<KmMediaItem> _results = [];
   bool _loading = true, _searching = false;
   String? _error;
-  String _category = 'Em destaque';
   static const _categories = ['Em destaque', 'Populares', 'A passar agora', 'Streaming', 'Netflix', 'Max', 'Prime Video', 'Disney+', 'Apple TV+', 'SkyShowtime', 'Filmin', 'Melhores avaliados', 'A estrear'];
   String get _label => widget.kind == KmMediaKind.movie ? 'Filmes' : 'Séries';
 
@@ -603,11 +602,14 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
         .take(14).toList();
     return Scaffold(backgroundColor: Colors.black, body: Stack(children: [
       Positioned(right: 0, bottom: 0, child: Opacity(opacity: 0.01, child: _registry.hostWidget)),
-      _loading ? const Center(child: CircularProgressIndicator(color: _accent)) : CustomScrollView(slivers: [
+      CustomScrollView(slivers: [
       SliverPersistentHeader(pinned: true, delegate: _KmDetailNavigationDelegate(
         tv: tv, currentTab: widget.item.kind == KmMediaKind.movie ? 5 : 6,
         onNavigate: widget.onNavigate,
       )),
+      if (_loading)
+        const SliverFillRemaining(child: Center(child: CircularProgressIndicator(color: _accent)))
+      else ...[
       SliverToBoxAdapter(child: SizedBox(height: tv ? 410 : 300, child: Stack(fit: StackFit.expand, children: [
         if (backdrop != null && backdrop.isNotEmpty) CachedNetworkImage(imageUrl: 'https://image.tmdb.org/t/p/original' + backdrop, fit: BoxFit.cover),
         const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x55000000), Colors.black]))),
@@ -697,6 +699,7 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
               onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => KmMediaDetailsScreen(
                 item: relatedItems[i], api: widget.api, wideLayout: widget.wideLayout,
                 isFavorite: widget.isFavorite, onToggleFavorite: widget.onToggleFavorite,
+                onNavigate: widget.onNavigate,
               ))),
             ),
           )),
@@ -718,6 +721,7 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
         ],
       ]))),
       const SliverToBoxAdapter(child: SizedBox(height: 40)),
+      ],
     ])]));
   }
 }
