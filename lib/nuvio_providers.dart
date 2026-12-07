@@ -689,7 +689,7 @@ class KmNuvioProviderRegistry {
       return a.addon.compareTo(b.addon);
     });
     if (sorted.isEmpty) {
-      throw Exception('Os plugins Nuvio não devolveram fontes diretas compatíveis para este título.');
+      throw Exception(lastDiagnostics.isEmpty ? 'Os plugins Nuvio não devolveram fontes diretas compatíveis para este título.' : lastDiagnostics.take(3).join(' · '));
     }
     return sorted;
   }

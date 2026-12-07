@@ -8196,10 +8196,42 @@ Future<void> activateForTab() async {
     final hasPlayer = _player != null && _selected >= 0 && _selected < _channels.length;
     final playlist = _channelPlaylist(shown, tv);
 
+    Widget modeButton({required bool radios}) {
+      final active = _isRadio == radios;
+      return OutlinedButton.icon(
+        onPressed: () => unawaited(_switchCatalogMode(radios)),
+        style: OutlinedButton.styleFrom(
+          foregroundColor: active ? Colors.white : Colors.white70,
+          backgroundColor: active ? kBluePrimary.withOpacity(0.20) : Colors.white.withOpacity(0.035),
+          side: BorderSide(
+            color: active ? kBlueSoft : Colors.white.withOpacity(0.18),
+            width: active ? 1.8 : 1,
+          ),
+          padding: EdgeInsets.symmetric(horizontal: tv ? 20 : 14, vertical: tv ? 13 : 10),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+        ),
+        icon: Icon(radios ? Icons.radio_rounded : Icons.live_tv_rounded, size: tv ? 21 : 18),
+        label: Text(radios ? 'Rádios' : 'Canais',
+          style: TextStyle(fontWeight: FontWeight.w800, fontSize: tv ? 15 : 13)),
+      );
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const SizedBox(height: 8),
+        if (!widget.radioMode)
+          Padding(
+            padding: EdgeInsets.fromLTRB(tv ? 30 : 12, 4, tv ? 30 : 12, 12),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.start,
+              children: [
+                modeButton(radios: false),
+                const SizedBox(width: 10),
+                modeButton(radios: true),
+              ],
+            ),
+          ),
         Expanded(
           child: _loading
             ? const Center(child: CircularProgressIndicator(color: kBluePrimary))

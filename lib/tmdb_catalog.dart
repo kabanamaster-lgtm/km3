@@ -547,7 +547,7 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
         (seasonNumber == null || episodeNumber == null)) return;
     setState(() => _playbackBusy = true);
     try {
-      final mediaType = widget.item.kind == KmMediaKind.movie ? 'movie' : 'tv';
+      final mediaType = widget.item.kind == KmMediaKind.movie ? 'movie' : 'series';
       // Keep Nuvio diagnostics without preventing configured Stremio addons
       // from being queried when a Nuvio manifest or provider is unavailable.
       String? nuvioFailure;
