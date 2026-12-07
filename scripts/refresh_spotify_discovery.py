@@ -16,9 +16,16 @@ from pathlib import Path
 
 OUTPUT = Path("data/spotify_discovery.json")
 PLAYLISTS = [
-    # Charts e descoberta internacional: prioridade da Homepage.
+    # Coleção escolhida pelo utilizador: aparece em "As minhas playlists".
+    # São playlists públicas/editoriais; não é necessário iniciar sessão numa conta Spotify.
+    {"id": "37i9dQZEVXbMDoHDwVN2tF", "title": "Top 50 Portugal", "group": "As minhas playlists"},
+    {"id": "37i9dQZF1DX4JAvHpjipBk", "title": "Playlist pessoal 2", "group": "As minhas playlists"},
+    {"id": "37i9dQZF1DX3rxVfibe1L0", "title": "Playlist pessoal 3", "group": "As minhas playlists"},
+    {"id": "37i9dQZF1DXcBWIGoYBM5M", "title": "Today's Top Hits", "group": "As minhas playlists"},
+    {"id": "37i9dQZF1DX4UtSsGT1Sbe", "title": "Playlist pessoal 5", "group": "As minhas playlists"},
+    {"id": "37i9dQZF1DXbTxeAdrVG2l", "title": "Playlist pessoal 6", "group": "As minhas playlists"},
+    # Descoberta global e géneros continuam separados da coleção escolhida.
     {"id": "37i9dQZEVXbMDoJ6NfvGwv", "title": "Top 50 Global", "group": "Tops globais"},
-    {"id": "37i9dQZF1DXcBWIGoYBM5M", "title": "Today's Top Hits", "group": "Tops globais"},
     {"id": "37i9dQZEVXbL0B1vYAWMGZ", "title": "New Music Friday Global", "group": "Novidades"},
     {"id": "37i9dQZEVXbJvE5z2jvfL5", "title": "Pop Rising", "group": "Novidades"},
     {"id": "37i9dQZF1DX0XUsuxWHRQd", "title": "RapCaviar", "group": "Géneros"},
@@ -26,8 +33,7 @@ PLAYLISTS = [
     {"id": "37i9dQZEVXb5kWg26uEXxM", "title": "All Out 80s", "group": "Décadas"},
     {"id": "37i9dQZEVXbFYvEboA15kg", "title": "All Out 90s", "group": "Décadas"},
     {"id": "37i9dQZEVXb32G21cTebk9", "title": "All Out 2000s", "group": "Décadas"},
-    # Portugal fica numa prateleira regional discreta, separada dos tops globais.
-    {"id": "37i9dQZEVXbMDoHDwVN2tF", "title": "Top 50 Portugal", "group": "Portugal"},
+    # Outras playlists portuguesas ficam numa prateleira regional discreta.
     {"id": "37i9dQZEVXbLwppwKkMm0v", "title": "Hot Hits Portugal", "group": "Portugal"},
     {"id": "37i9dQZEVXbKj23U1GFbEG", "title": "Viral 50 Portugal", "group": "Portugal"},
 ]
