@@ -1770,9 +1770,9 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
               leading: Icon(i == _sourceIndex ? Icons.radio_button_checked : Icons.radio_button_off, color: i == _sourceIndex ? _accent : Colors.white54),
               title: Text(widget.streams[i].name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
               subtitle: Text(
-                '\${widget.streams[i].quality} · \${widget.streams[i].addon}'
-                '\${widget.streams[i].seedCount == null ? '' : ' · \${widget.streams[i].seedCount} seeds'}'
-                '\${widget.streams[i].originalAudio ? ' · Áudio original' : ''}',
+                '${widget.streams[i].quality} · ${widget.streams[i].addon}'
+                '${widget.streams[i].seedCount == null ? '' : ' · ${widget.streams[i].seedCount} seeds'}'
+                '${widget.streams[i].originalAudio ? ' · Áudio original' : ''}',
                 style: const TextStyle(color: Colors.white54, fontSize: 11),
               ),
               onTap: () => Navigator.pop(context, i),
