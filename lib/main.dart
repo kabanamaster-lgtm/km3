@@ -7503,11 +7503,11 @@ Future<void> activateForTab() async {
     const popular = <List<String>>[
       ['radiocomercial', 'comercial'],
       ['rfm'],
-      ['renascenca', 'rr'],
+      ['renascenca'],
       ['m80'],
       ['antena1'],
       ['cidadefm', 'cidade'],
-      ['megahits', 'megahits'],
+      ['megahits'],
       ['tsf'],
       ['antena3'],
       ['smoothfm', 'smooth'],
