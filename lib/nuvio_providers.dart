@@ -153,6 +153,9 @@ class KmNuvioProviderRegistry {
   final Map<String, String> _scriptCache = {};
   int _nextCallId = 0;
   bool _disposed = false;
+  // Retains provider failures so the detail screen can explain why playback
+  // did not produce a directly playable HTTP(S) source.
+  final List<String> lastDiagnostics = <String>[];
 
   Widget get hostWidget => SizedBox(
         width: 1,
@@ -483,7 +486,8 @@ class KmNuvioProviderRegistry {
         final data = jsonDecode(response.body);
         if (data is! Map) return null;
         return MapEntry(url, Map<String, dynamic>.from(data));
-      } catch (_) {
+      } catch (error) {
+        lastDiagnostics.add('Manifesto Nuvio: ${error.toString()}');
         return null;
       }
     }));
@@ -563,9 +567,13 @@ class KmNuvioProviderRegistry {
     int? seasonNumber,
     int? episodeNumber,
   }) async {
+    lastDiagnostics.clear();
     final providers = await _loadProviders(mediaType);
     if (providers.isEmpty) {
-      throw Exception('Não foi possível carregar os manifestos dos plugins Nuvio.');
+      if (lastDiagnostics.isEmpty) {
+        lastDiagnostics.add('Nenhum fornecedor Nuvio ativo suporta este tipo de conteúdo.');
+      }
+      throw Exception(lastDiagnostics.take(3).join(' · '));
     }
     final results = <KmMediaStream>[];
     for (var offset = 0; offset < providers.length; offset += 4) {
@@ -581,9 +589,16 @@ class KmNuvioProviderRegistry {
             seasonNumber,
             episodeNumber,
           );
-          if (payload['ok'] != true) return <KmMediaStream>[];
+          if (payload['ok'] != true) {
+            final reason = (payload['error'] ?? 'Erro ao executar o fornecedor').toString();
+            lastDiagnostics.add('${provider.name}: $reason');
+            return <KmMediaStream>[];
+          }
           final rawStreams = payload['streams'];
-          if (rawStreams is! List) return <KmMediaStream>[];
+          if (rawStreams is! List) {
+            lastDiagnostics.add('${provider.name}: resposta sem lista de streams.');
+            return <KmMediaStream>[];
+          }
           return rawStreams.whereType<Map>().map((raw) {
             final stream = Map<String, dynamic>.from(raw);
             final url = (stream['url'] ?? '').toString().trim();
@@ -642,7 +657,8 @@ class KmNuvioProviderRegistry {
               requestHeaders: headers,
             );
           }).whereType<KmMediaStream>().toList();
-        } catch (_) {
+        } catch (error) {
+          lastDiagnostics.add('${provider.name}: ${error.toString()}');
           return <KmMediaStream>[];
         }
       }));
@@ -657,6 +673,9 @@ class KmNuvioProviderRegistry {
       unique.putIfAbsent(key, () => stream);
     }
     final sorted = unique.values.toList();
+    if (sorted.isEmpty && lastDiagnostics.isEmpty) {
+      lastDiagnostics.add('Os fornecedores responderam, mas não devolveram ligações HTTP/HTTPS diretas compatíveis.');
+    }
     sorted.sort((a, b) {
       int rank(KmMediaStream stream) {
         if (stream.qualityHeight == 1080) return 0;
