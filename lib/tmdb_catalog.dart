@@ -114,9 +114,70 @@ class KmTmdbService {
       .where((m) => m.id > 0 && m.title.isNotEmpty).toList();
   }
 
-  Future<List<KmMediaItem>> search(KmMediaKind kind, String query) async {
+  Future<List<KmMediaItem>> search(
+    KmMediaKind kind,
+    String query, {
+    int? year,
+    String? genre,
+  }) async {
     final type = kind == KmMediaKind.movie ? 'movie' : 'tv';
-    final data = await get('/search/' + type, {'query': query, 'region': 'PT', 'include_adult': 'false'});
+    final normalizedGenre = (genre ?? '').toLowerCase().trim();
+    const movieGenres = <String, String>{
+      'acao': '28', 'ação': '28', 'action': '28',
+      'aventura': '12', 'adventure': '12',
+      'animacao': '16', 'animação': '16', 'animation': '16',
+      'comedia': '35', 'comédia': '35', 'comedy': '35',
+      'crime': '80', 'documentario': '99', 'documentário': '99',
+      'drama': '18', 'familia': '10751', 'família': '10751',
+      'fantasia': '14', 'fantasy': '14', 'historia': '36', 'história': '36',
+      'terror': '27', 'horror': '27', 'musica': '10402', 'música': '10402',
+      'misterio': '9648', 'mistério': '9648', 'romance': '10749',
+      'ficcao': '878', 'ficção': '878', 'ficcao-cientifica': '878',
+      'ficção-científica': '878', 'sci-fi': '878',
+      'thriller': '53', 'suspense': '53', 'guerra': '10752',
+      'western': '37', 'faroeste': '37',
+    };
+    const tvGenres = <String, String>{
+      'acao': '10759', 'ação': '10759', 'action': '10759',
+      'aventura': '10759', 'adventure': '10759',
+      'animacao': '16', 'animação': '16', 'animation': '16',
+      'comedia': '35', 'comédia': '35', 'comedy': '35',
+      'crime': '80', 'documentario': '99', 'documentário': '99',
+      'drama': '18', 'familia': '10751', 'família': '10751',
+      'kids': '10762', 'infantil': '10762', 'mistério': '9648',
+      'misterio': '9648', 'reality': '10764', 'realidade': '10764',
+      'ficcao': '10765', 'ficção': '10765', 'ficcao-cientifica': '10765',
+      'ficção-científica': '10765', 'fantasia': '10765', 'sci-fi': '10765',
+      'guerra': '10768', 'politica': '10768', 'política': '10768',
+      'western': '37', 'faroeste': '37',
+    };
+    final genreId = (kind == KmMediaKind.movie ? movieGenres : tvGenres)[normalizedGenre];
+    late final String path;
+    final params = <String, String>{
+      'region': 'PT',
+      'include_adult': 'false',
+    };
+    if (genreId != null) {
+      path = '/discover/' + type;
+      params.addAll({
+        'with_text_query': query,
+        'with_genres': genreId,
+        'sort_by': 'popularity.desc',
+      });
+      if (year != null) {
+        params[kind == KmMediaKind.movie
+            ? 'primary_release_year'
+            : 'first_air_date_year'] = year.toString();
+      }
+    } else {
+      path = '/search/' + type;
+      params['query'] = query;
+      if (year != null) {
+        params[kind == KmMediaKind.movie ? 'year' : 'first_air_date_year'] =
+            year.toString();
+      }
+    }
+    final data = await get(path, params);
     return (data['results'] as List? ?? const []).whereType<Map>()
       .map((j) => KmMediaItem.fromJson(j, kind))
       .where((m) => m.id > 0 && m.title.isNotEmpty).toList();
@@ -687,7 +748,7 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
 
   Widget _mobileDetailNavigationBar(int currentTab) {
     const items = <(IconData, String, int)>[
-      (Icons.home_rounded, 'Início', 0),
+      (Icons.music_note_rounded, 'Música', 0),
       (Icons.search_rounded, 'Pesquisa', 1),
       (Icons.live_tv_rounded, 'TV', 3),
       (Icons.movie_rounded, 'Filmes', 5),

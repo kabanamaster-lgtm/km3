@@ -2658,13 +2658,35 @@ class _HomeScreenState extends State<HomeScreen>
     return out;
   }
 
+  ({String query, int? year, String? genre}) _parseSearchFilters(String value) {
+    var query = value.trim();
+    final yearMatch = RegExp(r'\b(?:ano|year):([0-9]{4})\b',
+        caseSensitive: false).firstMatch(query);
+    final year = yearMatch == null ? null : int.tryParse(yearMatch.group(1)!);
+    final genreMatch = RegExp(
+      r'\b(?:género|genero|genre):([a-zA-ZÀ-ÿ-]+)',
+      caseSensitive: false,
+    ).firstMatch(query);
+    final genre = genreMatch?.group(1)?.trim();
+    query = query
+        .replaceAll(RegExp(r'\b(?:ano|year):[0-9]{4}\b', caseSensitive: false), ' ')
+        .replaceAll(RegExp(r'\b(?:género|genero|genre):[a-zA-ZÀ-ÿ-]+', caseSensitive: false), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    return (query: query, year: year, genre: genre);
+  }
+
   Future<void> _searchGlobalMedia(String query, int requestId) async {
     if (!_globalMediaApi.configured) return;
+    final filters = _parseSearchFilters(query);
+    if (filters.query.isEmpty) return;
     if (mounted) setState(() => _mediaSearchLoading = true);
     try {
       final results = await Future.wait([
-        _globalMediaApi.search(KmMediaKind.movie, query),
-        _globalMediaApi.search(KmMediaKind.series, query),
+        _globalMediaApi.search(KmMediaKind.movie, filters.query,
+            year: filters.year, genre: filters.genre),
+        _globalMediaApi.search(KmMediaKind.series, filters.query,
+            year: filters.year, genre: filters.genre),
       ]);
       if (!mounted || requestId != _searchRequestId || _searchCtrl.text.trim() != query) return;
       setState(() { _searchMovies = results[0]; _searchSeries = results[1]; _mediaSearchLoading = false; });
@@ -2778,7 +2800,9 @@ class _HomeScreenState extends State<HomeScreen>
     _searchTimer?.cancel();
     final requestId = ++_searchRequestId;
     _searchTimer = Timer(const Duration(milliseconds: 240), () async {
-      final clean = q.trim();
+      final rawQuery = q.trim();
+      final filters = _parseSearchFilters(rawQuery);
+      final clean = filters.query;
       if (clean.isEmpty) {
         if (mounted) {
           setState(() {
@@ -2795,7 +2819,12 @@ class _HomeScreenState extends State<HomeScreen>
         return;
       }
 
-      unawaited(_searchGlobalMedia(clean, requestId));
+      unawaited(_searchGlobalMedia(rawQuery, requestId));
+      final musicQuery = [
+        clean,
+        if (filters.genre != null && filters.genre!.isNotEmpty) filters.genre!,
+        if (filters.year != null) filters.year.toString(),
+      ].join(' ');
       // Correspondência imediata com as faixas e coleções já carregadas nos Charts
       final lower = clean.toLowerCase();
       final localTracks = _catalogTracksPool()
@@ -2826,8 +2855,8 @@ class _HomeScreenState extends State<HomeScreen>
 
       try {
         final res = await Future.wait([
-          _searchYtMusicTracks('$clean official audio', limit: 14, strictSearch: true),
-          _searchYtMusicTracks('$clean official music video', limit: 14, strictSearch: true),
+          _searchYtMusicTracks('$musicQuery official audio', limit: 14, strictSearch: true),
+          _searchYtMusicTracks('$musicQuery official music video', limit: 14, strictSearch: true),
           _searchYtMusicCollections(clean, KMCollectionType.album, limit: 12),
           _searchDeezerAlbums(clean, limit: 12),
           _searchYtMusicCollections(clean, KMCollectionType.artist, limit: 12),
@@ -7222,7 +7251,7 @@ class _HomeScreenState extends State<HomeScreen>
                                                       if (!tv) FocusScope.of(context).unfocus();
                                                     },
                                                     decoration: InputDecoration(
-                                                      hintText: 'Pesquisar música, filmes, séries, TV e rádios',
+                                                      hintText: 'Pesquisar Madonna, Avatar, ano:2024, género:ação...',
                                                       hintStyle: const TextStyle(color: Colors.white54, fontSize: 14),
                                                       prefixIcon: const Icon(Icons.search_rounded, color: Colors.white70),
                                                       suffixIcon: _searchCtrl.text.isNotEmpty

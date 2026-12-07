@@ -251,12 +251,8 @@ internal class KMExoPlayerPlatformView(
     private val playerView = PlayerView(context).apply {
         setBackgroundColor(Color.BLACK)
         useController = false
-        // Mobile video mode fills the square viewport without letterbox bars.
-        // Android TV preserves the complete widescreen frame.
-        resizeMode = if (context.resources.configuration.smallestScreenWidthDp < 600)
-            AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-        else
-            AspectRatioFrameLayout.RESIZE_MODE_FIT
+        // Preserve the complete frame on TVs, phones and tablets; never crop edges.
+        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
         setShutterBackgroundColor(Color.BLACK)
     }
     private val root = FrameLayout(context).apply {
