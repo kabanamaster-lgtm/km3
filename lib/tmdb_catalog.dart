@@ -1174,7 +1174,7 @@ class _HeroState extends State<_Hero> {
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: tv ? 34 : 18, vertical: 10),
       child: SizedBox(
-        height: tv ? 500 : (MediaQuery.sizeOf(context).height * 0.46).clamp(280.0, 390.0),
+        height: tv ? 500 : (MediaQuery.sizeOf(context).height * 0.46).clamp(280.0, 390.0).toDouble(),
         child: Focus(
           onKeyEvent: (_, event) {
             if (event is KeyDownEvent) {
@@ -1231,7 +1231,7 @@ class _HeroState extends State<_Hero> {
                   child: Padding(
                     padding: EdgeInsets.all(tv ? 28 : 18),
                     child: SizedBox(
-                      width: tv ? 500 : (MediaQuery.sizeOf(context).width * 0.78).clamp(220.0, 360.0),
+                      width: tv ? 500 : (MediaQuery.sizeOf(context).width * 0.78).clamp(220.0, 360.0).toDouble(),
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         crossAxisAlignment: CrossAxisAlignment.start,

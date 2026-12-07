@@ -4858,8 +4858,6 @@ class _HomeScreenState extends State<HomeScreen>
 
     try {
       final queryKey = '${track.title.toLowerCase().trim()}__${track.artist.toLowerCase().trim()}';
-      final cachedId = (track.youtubeVideoId?.trim().isNotEmpty == true)
-          ? track.youtubeVideoId!.trim() : _idCache[queryKey];
       // Primeiro procurar uma publicação de áudio dedicada (Official Audio /
       // Topic). Só quando não existir uma correspondência válida é que se
       // reutiliza a pesquisa antiga, que também encontra videoclipes.
@@ -4868,8 +4866,9 @@ class _HomeScreenState extends State<HomeScreen>
       if (ids.isEmpty) {
         // Never start from a stale ID that may belong to a different song.
         final quickMatches = await _findMatchingVideoIds(track, broadSearch: false)
-              .timeout(const Duration(seconds: 7), onTimeout: () => <String>[]);
-          for (final id in quickMatches) { if (!ids.contains(id)) ids.add(id); }
+            .timeout(const Duration(seconds: 7), onTimeout: () => <String>[]);
+        for (final id in quickMatches) {
+          if (!ids.contains(id)) ids.add(id);
         }
         if (ids.isEmpty) {
           ids = await _findMatchingVideoIds(track, broadSearch: true)
@@ -5717,18 +5716,6 @@ class _HomeScreenState extends State<HomeScreen>
                                   ],
                                 ),
                               ),
-                              Positioned(
-                                top: 14, right: 14,
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                  decoration: BoxDecoration(
-                                    color: Colors.black.withOpacity(0.42),
-                                    borderRadius: BorderRadius.circular(18),
-                                    border: Border.all(color: Colors.white24),
-                                  ),
-                                  child: const SizedBox.shrink(),
-                                ),
-                              ),
                             ],
                           ),
                         ),
@@ -5907,19 +5894,6 @@ class _HomeScreenState extends State<HomeScreen>
                                         color: Colors.black, size: 25),
                                     ),
                                   ],
-                                ),
-                              ),
-                              Positioned(
-                                top: 12,
-                                right: 14,
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 9, vertical: 5),
-                                  decoration: BoxDecoration(
-                                    color: Colors.black.withOpacity(0.48),
-                                    borderRadius: BorderRadius.circular(16),
-                                    border: Border.all(color: Colors.white24)),
-                                  child: const SizedBox.shrink(),
                                 ),
                               ),
                             ],
