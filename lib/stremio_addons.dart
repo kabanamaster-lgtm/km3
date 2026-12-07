@@ -502,7 +502,7 @@ class KmStremioAddonClient {
         final stream = candidate.stream;
         final key = stream.url != null
             ? 'http:${stream.url}'
-            : 'torrent:${stream.infoHash ?? stream.torrentUri ?? ''}';
+            : 'torrent:${stream.infoHash ?? stream.torrentUri ?? ''}:${stream.fileIndex ?? -1}';
         if (key != 'torrent:') unique.putIfAbsent(key, () => candidate);
       }
     }
