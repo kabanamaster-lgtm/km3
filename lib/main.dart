@@ -5104,13 +5104,19 @@ class _HomeScreenState extends State<HomeScreen>
     final visible = selected == 'Tudo'
         ? _spotifySections
         : _spotifySections.where((section) => section.group == selected).toList();
-    final featured = visible.isEmpty
+    // A descoberta global lidera a página; Portugal fica numa área própria
+    // e discreta mais abaixo, sem dominar o destaque principal.
+    final globalSections = visible.where((section) =>
+        section.group.toLowerCase() != 'portugal').toList();
+    final portugalSections = visible.where((section) =>
+        section.group.toLowerCase() == 'portugal').toList();
+    final featured = globalSections.isEmpty
         ? null
-        : visible.firstWhere(
-            (section) => section.title.toLowerCase().contains('top 50 portugal'),
-            orElse: () => visible.first,
+        : globalSections.firstWhere(
+            (section) => section.title.toLowerCase().contains('top 50 global'),
+            orElse: () => globalSections.first,
           );
-    final secondary = visible.where((section) =>
+    final secondary = globalSections.where((section) =>
         featured == null || section.id != featured.id).toList();
 
     Widget categoryChip(String category) {
@@ -5349,6 +5355,15 @@ class _HomeScreenState extends State<HomeScreen>
                 queueTitle: 'Spotify · ${featured.title}',
               ),
             ],
+            if (_worldArtists.isNotEmpty && selected == 'Tudo') ...[
+              const SizedBox(height: 25),
+              _carouselItems(
+                title: 'Artistas populares no mundo',
+                items: _worldArtists,
+                tv: tv,
+                circle: true,
+              ),
+            ],
             if (secondary.isNotEmpty) ...[
               const SizedBox(height: 16),
               Padding(
@@ -5379,6 +5394,28 @@ class _HomeScreenState extends State<HomeScreen>
                     ),
                   ),
                 ),
+            ],
+            if (portugalSections.isNotEmpty && selected == 'Tudo') ...[
+              const SizedBox(height: 27),
+              const Padding(
+                padding: EdgeInsets.only(left: 2, bottom: 11),
+                child: Text('PORTUGAL',
+                  style: TextStyle(color: Colors.white70, fontSize: 10,
+                    fontWeight: FontWeight.w800, letterSpacing: 1.2)),
+              ),
+              SizedBox(
+                height: tv ? 225 : 195,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: portugalSections.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 11),
+                  itemBuilder: (_, index) => playlistCard(
+                    portugalSections[index],
+                    width: tv ? 184 : 151,
+                    compact: true,
+                  ),
+                ),
+              ),
             ],
           ],
         ],
