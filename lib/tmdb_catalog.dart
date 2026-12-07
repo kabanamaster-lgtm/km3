@@ -711,6 +711,54 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
     }
   }
 
+  Widget _mobileDetailNavigationBar(int currentTab) {
+    const items = <(IconData, String, int)>[
+      (Icons.home_rounded, 'Início', 0),
+      (Icons.search_rounded, 'Pesquisa', 1),
+      (Icons.live_tv_rounded, 'TV', 3),
+      (Icons.movie_rounded, 'Filmes', 5),
+      (Icons.tv_rounded, 'Séries', 6),
+      (Icons.favorite_rounded, 'Favoritos', 7),
+    ];
+    return SafeArea(
+      top: false,
+      child: Container(
+        height: 54,
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0x00000000), Color(0x99000000), Color(0xFF000000)],
+            stops: [0.0, 0.48, 1.0],
+          ),
+        ),
+        child: Row(children: [
+          for (final item in items)
+            Expanded(
+              child: InkWell(
+                onTap: widget.onNavigate == null ? null : () => widget.onNavigate!(item.$3),
+                child: SizedBox(
+                  height: 54,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(item.$1, size: 19, color: currentTab == item.$3 ? _accent : Colors.white54),
+                      const SizedBox(height: 2),
+                      Text(item.$2, maxLines: 1, style: TextStyle(
+                        color: currentTab == item.$3 ? Colors.white : Colors.white54,
+                        fontSize: 9,
+                        fontWeight: currentTab == item.$3 ? FontWeight.w800 : FontWeight.w500,
+                      )),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ]),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final tv = widget.wideLayout;
@@ -739,14 +787,14 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
         .map((e) => KmMediaItem.fromJson(Map<String, dynamic>.from(e), widget.item.kind))
         .where((e) => e.id > 0 && e.title.isNotEmpty && e.id != widget.item.id)
         .take(14).toList();
-    return Scaffold(backgroundColor: Colors.black, body: Stack(children: [
+    return Scaffold(
+      backgroundColor: Colors.black,
+      bottomNavigationBar: tv ? null : _mobileDetailNavigationBar(
+        widget.item.kind == KmMediaKind.movie ? 5 : 6,
+      ),
+      body: Stack(children: [
       Positioned(right: 0, bottom: 0, child: Opacity(opacity: 0.01, child: _registry.hostWidget)),
       CustomScrollView(slivers: [
-      SliverPersistentHeader(pinned: true, delegate: _KmDetailNavigationDelegate(
-        tv: tv, currentTab: widget.item.kind == KmMediaKind.movie ? 5 : 6,
-        onNavigate: widget.onNavigate,
-        onSettings: widget.onSettings,
-      )),
       if (_loading)
         const SliverFillRemaining(child: Center(child: CircularProgressIndicator(color: _accent)))
       else ...[

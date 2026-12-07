@@ -7535,7 +7535,25 @@ class _KMTvScreenState extends State<KMTvScreen> {
     await _loadChannels();
   }
 
-  Future<void> showRadios() => _switchCatalogMode(true);
+  Future<void> showRadios() async {
+    await _switchCatalogMode(true);
+    if (!mounted || !_isRadio || _channels.isEmpty) return;
+    // Keep the current station when returning to the tab; otherwise start Mega Hits.
+    final current = _player;
+    if (_selected >= 0 && _selected < _channels.length &&
+        current?.value.isInitialized == true) {
+      if (!current!.value.isPlaying) {
+        await current.play();
+        if (mounted) setState(() {});
+      }
+      return;
+    }
+    final megaHits = _channels.indexWhere((channel) {
+      final name = channel.name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+      return name == 'megahits' || name == 'megahitsfm' || name.startsWith('megahits');
+    });
+    await _playChannel(megaHits >= 0 ? megaHits : 0);
+  }
   Future<void> showTv() => _switchCatalogMode(false);
 
   Future<void> toggleFavoriteRadio(_KMTvChannel channel) => _toggleRadioFavorite(channel);
@@ -7849,6 +7867,23 @@ Future<void> activateForTab() async {
   }
 
 
+  bool _isMainRadioStation(String name) {
+    final normalized = name.toLowerCase()
+        .replaceAll('á', 'a').replaceAll('à', 'a').replaceAll('ã', 'a')
+        .replaceAll('â', 'a').replaceAll('é', 'e').replaceAll('ê', 'e')
+        .replaceAll('í', 'i').replaceAll('ó', 'o').replaceAll('õ', 'o')
+        .replaceAll('ô', 'o').replaceAll('ú', 'u').replaceAll('ç', 'c')
+        .replaceAll(RegExp(r'[^a-z0-9]'), '');
+    // Keep the main national station only; omit decade, genre and themed feeds.
+    const substationSuffixes = <String>[
+      '60s', '70s', '80s', '90s', '00s', '2000s', '2010s',
+      'dance', 'chill', 'rock', 'acoustic', 'lounge', 'classics',
+      'classic', 'disco', 'party', 'love', 'bestof', 'hitsmix',
+      'alternativa', 'alternative', 'club', 'remix',
+    ];
+    return !substationSuffixes.any(normalized.endsWith);
+  }
+
   int _radioPopularityRank(_KMTvChannel channel) {
     final name = channel.name.toLowerCase()
         .replaceAll('á', 'a').replaceAll('à', 'a').replaceAll('ã', 'a')
@@ -8061,9 +8096,10 @@ Future<void> activateForTab() async {
           final validUrl = uri != null && (uri.scheme == 'http' || uri.scheme == 'https');
           if (validUrl) {
             final item = _KMTvChannel(name: name!, url: line, id: id ?? '', logo: logo ?? '', group: group ?? '');
-            if (_isRadioChannel(name!, group ?? '')) radioSearchCatalog.add(item);
+            final isRadio = _isRadioChannel(name!, group ?? '') && _isMainRadioStation(name!);
+            if (isRadio) radioSearchCatalog.add(item);
             if (_isPortugueseTvChannel(name!, group ?? '', line, id ?? '')) tvSearchCatalog.add(item);
-            final matches = _isRadio ? _isRadioChannel(name!, group ?? '')
+            final matches = _isRadio ? isRadio
                 : _isPortugueseTvChannel(name!, group ?? '', line, id ?? '');
             if (matches) channels.add(item);
           }
@@ -8330,6 +8366,7 @@ Future<void> activateForTab() async {
               ],
             ),
           ),
+        if (_isRadio) _radioFavoritesStrip(tv),
         Expanded(
           child: _loading
             ? const Center(child: CircularProgressIndicator(color: kBluePrimary))
