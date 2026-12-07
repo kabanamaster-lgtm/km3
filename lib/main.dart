@@ -2492,12 +2492,19 @@ class _HomeScreenState extends State<HomeScreen>
     ]);
   }
 
+  void _navigateFromMediaDetail(int tab) {
+    final navigator = Navigator.of(context, rootNavigator: true);
+    if (navigator.canPop()) navigator.pop();
+    _selectTab(tab);
+  }
+
   Future<void> _openGlobalMedia(KmMediaItem item) async {
     _selectTab(item.kind == KmMediaKind.movie ? 5 : 6);
     await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => KmMediaDetailsScreen(
       item: item, api: _globalMediaApi,
       wideLayout: _isTvDevice || (MediaQuery.sizeOf(context).width >= 700 && MediaQuery.sizeOf(context).width > MediaQuery.sizeOf(context).height),
       isFavorite: _isFavMedia, onToggleFavorite: _toggleFavMedia,
+      onNavigate: _navigateFromMediaDetail,
     )));
   }
 
@@ -2507,10 +2514,10 @@ class _HomeScreenState extends State<HomeScreen>
       const SizedBox(height: 18),
       Text(title, style: TextStyle(color: Colors.white, fontSize: tv ? 19 : 16.5, fontWeight: FontWeight.w800)),
       const SizedBox(height: 10),
-      SizedBox(height: tv ? 174 : 142, child: ListView.separated(
+      SizedBox(height: tv ? 255 : 220, child: ListView.separated(
         scrollDirection: Axis.horizontal, itemCount: items.length,
         separatorBuilder: (_, __) => const SizedBox(width: 11),
-        itemBuilder: (_, i) => KmMediaPoster(item: items[i], tv: tv, landscape: true,
+        itemBuilder: (_, i) => KmMediaPoster(item: items[i], tv: tv, landscape: false,
           onTap: () => _openGlobalMedia(items[i]), isFavorite: _isFavMedia(items[i]),
           onToggleFavorite: () => _toggleFavMedia(items[i])),
       )),
@@ -3553,6 +3560,11 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
+  Map<String, String> _headersFrom(dynamic raw) {
+    if (raw is! Map) return <String, String>{};
+    return raw.map((key, value) => MapEntry(key.toString(), value.toString()));
+  }
+
   Future<bool> _startAudioOnly(
     String videoId,
     int seq, {
@@ -3571,6 +3583,7 @@ class _HomeScreenState extends State<HomeScreen>
     }
     var audioUrl = (prefetched?['audioUrl'] ?? '').toString().trim();
     var audioMimeType = (prefetched?['audioMimeType'] ?? '').toString();
+    var audioHeaders = _headersFrom(prefetched?['headers']);
     var newPipeSource = audioUrl.startsWith('http');
 
     if (!audioUrl.startsWith('http')) {
@@ -3580,18 +3593,22 @@ class _HomeScreenState extends State<HomeScreen>
         ).timeout(const Duration(seconds: 14));
         audioUrl = (streams?['audioUrl'] ?? '').toString().trim();
         audioMimeType = (streams?['audioMimeType'] ?? '').toString();
+        audioHeaders = _headersFrom(streams?['headers']);
         newPipeSource = audioUrl.startsWith('http');
       } catch (_) {
         audioUrl = '';
       }
     }
 
-    Future<bool> tryAudioUrl(String url, String mimeType) async {
+    Future<bool> tryAudioUrl(String url, String mimeType,
+        {Map<String, String> headers = const <String, String>{}}) async {
       if (!url.startsWith('http') || !mounted || seq != _playSeq) return false;
       try {
         await _newPipeChannel.invokeMethod('playAudioNative', {
           'audioUrl': url,
           'audioMimeType': mimeType,
+          'headers': headers,
+          'useYoutubeHeaders': true,
           'startPositionMs': startPositionMs,
           'playWhenReady': playWhenReady,
         }).timeout(const Duration(seconds: 8));
@@ -3602,10 +3619,11 @@ class _HomeScreenState extends State<HomeScreen>
       }
     }
 
-    if (await tryAudioUrl(audioUrl, audioMimeType)) {
+    if (await tryAudioUrl(audioUrl, audioMimeType, headers: audioHeaders)) {
       _currentAudioStream = {
         'audioUrl': audioUrl,
         'audioMimeType': audioMimeType,
+        'headers': audioHeaders,
       };
       _musicVideoMode = false;
       _startNativeStatePolling();
@@ -3635,6 +3653,7 @@ class _HomeScreenState extends State<HomeScreen>
           _currentAudioStream = {
             'audioUrl': fallbackUrl,
             'audioMimeType': '',
+            'headers': <String, String>{},
           };
           _musicVideoMode = false;
           _startNativeStatePolling();
@@ -3747,6 +3766,7 @@ class _HomeScreenState extends State<HomeScreen>
         final result = <String, dynamic>{
           'audioUrl': audioUrl,
           'audioMimeType': (streams?['audioMimeType'] ?? '').toString(),
+          'headers': _headersFrom(streams?['headers']),
         };
         _nativeAudioCache[videoId] = result;
         return result;
@@ -3791,6 +3811,8 @@ class _HomeScreenState extends State<HomeScreen>
         await _newPipeChannel.invokeMethod('playAudioNative', {
           'audioUrl': audio['audioUrl'],
           'audioMimeType': audio['audioMimeType'] ?? '',
+          'headers': audio['headers'] ?? const <String, String>{},
+          'useYoutubeHeaders': true,
           'startPositionMs': resumeAt,
           'playWhenReady': wasPlaying,
         }).timeout(const Duration(seconds: 10));
@@ -3814,6 +3836,8 @@ class _HomeScreenState extends State<HomeScreen>
           await _newPipeChannel.invokeMethod('playAudioNative', {
             'audioUrl': audio['audioUrl'],
             'audioMimeType': audio['audioMimeType'] ?? '',
+            'headers': audio['headers'] ?? const <String, String>{},
+            'useYoutubeHeaders': true,
             'startPositionMs': resumeAt,
             'playWhenReady': wasPlaying,
           }).timeout(const Duration(seconds: 10));
@@ -5123,43 +5147,6 @@ class _HomeScreenState extends State<HomeScreen>
     return result;
   }
 
-  Widget _homeQuickAccess(bool tv) {
-    Widget shortcut(String label, IconData icon, int tab) => _CardBtn(
-      radius: 16,
-      onTap: () => _selectTab(tab),
-      child: Container(
-        width: tv ? 156 : 104,
-        padding: EdgeInsets.symmetric(horizontal: tv ? 14 : 9, vertical: tv ? 15 : 12),
-        decoration: BoxDecoration(
-          color: kCardDark,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: Colors.white10),
-        ),
-        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-          Icon(icon, color: kBlueSoft, size: tv ? 21 : 18),
-          const SizedBox(width: 7),
-          Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: Colors.white, fontSize: tv ? 13 : 11,
-              fontWeight: FontWeight.w800))),
-        ]),
-      ),
-    );
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 22),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('Explorar KM', style: TextStyle(color: Colors.white,
-          fontSize: tv ? 20 : 17, fontWeight: FontWeight.w900)),
-        const SizedBox(height: 10),
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          shortcut('Rádios', Icons.radio_rounded, 4),
-          shortcut('Filmes', Icons.movie_rounded, 5),
-          shortcut('Séries', Icons.tv_rounded, 6),
-          shortcut('Favoritos', Icons.favorite_rounded, 7),
-        ]),
-      ]),
-    );
-  }
-
   Widget _homeView(bool tv) {
     final hasContent = _portugalTracks.isNotEmpty || _worldTracks.isNotEmpty ||
         _portugalArtists.isNotEmpty || _worldArtists.isNotEmpty ||
@@ -5176,7 +5163,6 @@ class _HomeScreenState extends State<HomeScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _homeQuickAccess(tv),
         _spotlightPlaylistCard(tv),
         Padding(
           padding: const EdgeInsets.fromLTRB(3, 0, 3, 8),
@@ -5251,6 +5237,43 @@ class _HomeScreenState extends State<HomeScreen>
               }, child: const Text('Tentar novamente')),
             ])),
           ),
+        _tvScreenKey.currentState?.buildHomePreview(
+          tv,
+          onOpen: (channel, {required radios}) => _openGlobalChannel(channel, radios: radios),
+          onViewAll: (radios) {
+            _selectTab(3);
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!mounted || _tab != 3) return;
+              if (radios) {
+                unawaited(_tvScreenKey.currentState?.showRadios());
+              } else {
+                unawaited(_tvScreenKey.currentState?.showTv());
+              }
+            });
+          },
+        ) ?? const SizedBox.shrink(),
+        const SizedBox(height: 28),
+        KmMediaHomePreview(
+          kind: KmMediaKind.movie,
+          api: _globalMediaApi,
+          wideLayout: tv,
+          isFavorite: _isFavMedia,
+          onToggleFavorite: _toggleFavMedia,
+          onOpen: _openGlobalMedia,
+          onViewAll: () => _selectTab(5),
+        ),
+        const SizedBox(height: 24),
+        KmMediaHomePreview(
+          kind: KmMediaKind.series,
+          api: _globalMediaApi,
+          wideLayout: tv,
+          isFavorite: _isFavMedia,
+          onToggleFavorite: _toggleFavMedia,
+          onOpen: _openGlobalMedia,
+          onViewAll: () => _selectTab(6),
+        ),
+        const SizedBox(height: 30),
+        _favoritesView(tv),
       ],
     );
   }
@@ -5676,6 +5699,7 @@ class _HomeScreenState extends State<HomeScreen>
         wideLayout: tv,
         isFavorite: _isFavMedia,
         onToggleFavorite: _toggleFavMedia,
+        onNavigate: _navigateFromMediaDetail,
       ),
     )).whenComplete(api.dispose);
   }
@@ -6911,68 +6935,6 @@ class _HomeScreenState extends State<HomeScreen>
                                 alignment: Alignment.centerLeft,
                                 child: _logoBadge(size: 46),
                               ),
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(30),
-                                child: BackdropFilter(
-                                  filter: ImageFilter.blur(
-                                      sigmaX: 14, sigmaY: 14),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 13, vertical: 8),
-                                    decoration: BoxDecoration(
-                                      color: Colors.transparent,
-                                      borderRadius: BorderRadius.circular(30),
-                                      border: Border.all(
-                                          color: Colors.transparent),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        for (final e in const [
-                                          MapEntry('Início', 0),
-                                          MapEntry('TV', 3),
-                                          MapEntry('Filmes', 5),
-                                          MapEntry('Séries', 6),
-                                          MapEntry('Favoritos', 7),
-                                        ])
-                                          Padding(
-                                            padding: const EdgeInsets.symmetric(
-                                                horizontal: 3),
-                                            child: _CardBtn(
-                                              radius: 22,
-                                              active: _tab == e.value,
-                                              autofocus: e.key == 0 && _tab == 0,
-                                              onTap: () => _selectTab(e.value),
-                                              child: Container(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                        horizontal: 12,
-                                                        vertical: 6),
-                                                decoration: BoxDecoration(
-                                                  color: Colors.transparent,
-                                                  borderRadius:
-                                                      BorderRadius.circular(22),
-                                                ),
-                                                child: Text(e.key,
-                                                    style: TextStyle(
-                                                        color: _tab == e.value
-                                                            ? Colors.white
-                                                            : Colors.white.withOpacity(0.72),
-                                                        fontSize: 12,
-                                                        fontWeight:
-                                                            _tab == e.value
-                                                                ? FontWeight
-                                                                    .w700
-                                                                : FontWeight
-                                                                    .w500)),
-                                              ),
-                                            ),
-                                          ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
                               Align(
                                 alignment: Alignment.centerRight,
                                 child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -7242,6 +7204,7 @@ class _HomeScreenState extends State<HomeScreen>
                                 wideLayout: wideLayout,
                                 isFavorite: _isFavMedia,
                                 onToggleFavorite: _toggleFavMedia,
+                                onNavigate: _navigateFromMediaDetail,
                               ),
                               KmMediaHubScreen(
                                 key: const PageStorageKey('km-series-hub'),
@@ -7249,6 +7212,7 @@ class _HomeScreenState extends State<HomeScreen>
                                 wideLayout: wideLayout,
                                 isFavorite: _isFavMedia,
                                 onToggleFavorite: _toggleFavMedia,
+                                onNavigate: _navigateFromMediaDetail,
                               ),
                             ]),
                   ),
@@ -7336,45 +7300,6 @@ class _RadioWaveformState extends State<_RadioWaveform>
   );
 }
 
-class _TvPill extends StatelessWidget {
-  final String label;
-  final IconData icon;
-  final bool active;
-  final VoidCallback onTap;
-  const _TvPill({required this.label, required this.icon, required this.active, required this.onTap});
-  @override
-  Widget build(BuildContext context) => Focus(
-    canRequestFocus: true,
-    skipTraversal: false,
-    child: Builder(builder: (context) {
-      final focused = Focus.of(context).hasFocus;
-      return InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(30),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-          decoration: BoxDecoration(
-            color: active ? kBluePrimary.withOpacity(0.18) : Colors.white.withOpacity(0.045),
-            borderRadius: BorderRadius.circular(30),
-            border: Border.all(
-              color: focused ? kBlueSoft
-                  : active ? kBluePrimary.withOpacity(0.55)
-                  : Colors.white.withOpacity(0.08),
-              width: focused ? 2 : 1,
-            ),
-          ),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(icon, size: 16, color: active ? kBluePrimary : Colors.white60),
-            const SizedBox(width: 7),
-            Text(label, style: TextStyle(color: active ? Colors.white : Colors.white60, fontSize: 11, fontWeight: FontWeight.w800)),
-          ]),
-        ),
-      );
-    }),
-  );
-}
-
 class _KMTvChannel {
   final String name, url, id, logo, group;
   final Map<String, String> headers;
@@ -7384,11 +7309,6 @@ class _KMTvChannel {
     required this.group, this.headers = const {}, this.drmScheme = '',
     this.drmLicenseUrl = '',
   });
-}
-class _KMTvProgramme {
-  final String title, channelId;
-  final DateTime start, stop;
-  const _KMTvProgramme(this.title, this.channelId, this.start, this.stop);
 }
 class KMTvScreen extends StatefulWidget {
   final bool embedded;
@@ -7404,25 +7324,21 @@ class KMTvScreen extends StatefulWidget {
 }
 class _KMTvScreenState extends State<KMTvScreen> {
   static const _m3uUrl = 'https://m3upt.com/iptv';
-  static const _epgUrl = 'https://m3upt.com/epg';
   final _client = http.Client();
   final _channels = <_KMTvChannel>[];
   List<_KMTvChannel> _tvChannelsCache = <_KMTvChannel>[];
   List<_KMTvChannel> _radioChannelsCache = <_KMTvChannel>[];
-  final _programmes = <_KMTvProgramme>[];
-  final Map<String, String> _epgChannelAliases = {};
   final _tvPlayFocus = FocusNode(debugLabel: 'KM TV reproduzir ou pausar');
   final _tvPreviewFocus = FocusNode(debugLabel: 'KM TV abrir vídeo em ecrã completo');
   VideoPlayerController? _player;
   int _selected = -1;
   bool _loading = true, _starting = false, _fullScreen = false, _controls = true;
   bool _playerRouteOpen = false;
-  bool _showGuide = false, _muted = false;
-  int _tvSection = 0;
+  bool _muted = false;
   String? _message;
   final Set<String> _radioFavorites = <String>{};
   Timer? _hideTimer;
-  Timer? _epgRefreshTimer;
+  Timer? _channelRefreshTimer;
   bool _showRadios = false;
   final List<_KMTvChannel> _savedRadioChannels = <_KMTvChannel>[];
   bool get _isRadio => widget.radioMode || _showRadios;
@@ -7477,6 +7393,95 @@ class _KMTvScreenState extends State<KMTvScreen> {
     final source = radios ? _radioChannelsCache : _tvChannelsCache;
     return source.where((channel) => '${channel.name} ${channel.group}'.toLowerCase().contains(q)).take(12).toList();
   }
+  Widget buildHomePreview(
+    bool tv, {
+    required void Function(_KMTvChannel channel, {required bool radios}) onOpen,
+    required ValueChanged<bool> onViewAll,
+  }) {
+    Widget channelRow(String title, List<_KMTvChannel> items, bool radios) {
+      if (items.isEmpty) return const SizedBox.shrink();
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: 9),
+          child: Row(children: [
+            Expanded(child: Text(title, style: TextStyle(
+              color: Colors.white, fontSize: tv ? 20 : 17, fontWeight: FontWeight.w900,
+            ))),
+            TextButton(
+              onPressed: () => onViewAll(radios),
+              child: const Text('Ver tudo', style: TextStyle(color: Colors.white70, fontWeight: FontWeight.w700)),
+            ),
+          ]),
+        ),
+        SizedBox(
+          height: tv ? 86 : 76,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: items.take(12).length,
+            separatorBuilder: (_, __) => const SizedBox(width: 9),
+            itemBuilder: (_, i) {
+              final channel = items[i];
+              final favorite = radios && _savedRadioChannels.any(
+                (saved) => _radioFavoriteKey(saved) == _radioFavoriteKey(channel),
+              );
+              return _CardBtn(
+                radius: 12,
+                onTap: () => onOpen(channel, radios: radios),
+                child: Container(
+                  width: tv ? 220 : 175,
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(color: kCardDark, borderRadius: BorderRadius.circular(12)),
+                  child: Row(children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: SizedBox(
+                        width: tv ? 56 : 48,
+                        height: tv ? 56 : 48,
+                        child: channel.logo.isEmpty
+                            ? Icon(radios ? Icons.radio_rounded : Icons.live_tv_rounded, color: Colors.white54)
+                            : CachedNetworkImage(
+                                imageUrl: channel.logo,
+                                fit: BoxFit.contain,
+                                errorWidget: (_, __, ___) => Icon(radios ? Icons.radio_rounded : Icons.live_tv_rounded, color: Colors.white54),
+                              ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text(channel.name, maxLines: 2, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800))),
+                    if (radios)
+                      IconButton(
+                        tooltip: favorite ? 'Remover dos favoritos' : 'Guardar rádio',
+                        visualDensity: VisualDensity.compact,
+                        constraints: const BoxConstraints.tightFor(width: 32, height: 34),
+                        onPressed: () => unawaited(toggleFavoriteRadio(channel)),
+                        icon: Icon(favorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                          color: favorite ? kBluePrimary : Colors.white60, size: 17),
+                      ),
+                  ]),
+                ),
+              );
+            },
+          ),
+        ),
+      ]);
+    }
+
+    if (_loading && _tvChannelsCache.isEmpty && _radioChannelsCache.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 22),
+        child: Center(child: CircularProgressIndicator(color: kBluePrimary)),
+      );
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const SizedBox(height: 30),
+      channelRow('TV', _tvChannelsCache, false),
+      if (_tvChannelsCache.isNotEmpty && _radioChannelsCache.isNotEmpty)
+        const SizedBox(height: 18),
+      channelRow('Rádios', _radioChannelsCache, true),
+    ]);
+  }
+
   bool get hasSelection => _selected >= 0 && _selected < _channels.length;
   Future<void> stopPlayback() async {
     if (_fullScreen) await _returnToChannels();
@@ -7637,14 +7642,14 @@ Future<void> activateForTab() async {
     };
     _loadChannels();
     unawaited(_loadRadioFavorites());
-    _epgRefreshTimer = Timer.periodic(const Duration(minutes: 30), (_) {
+    _channelRefreshTimer = Timer.periodic(const Duration(minutes: 30), (_) {
       if (mounted) _loadChannels();
     });
   }
   @override
   void dispose() {
     _hideTimer?.cancel();
-    _epgRefreshTimer?.cancel();
+    _channelRefreshTimer?.cancel();
     _player?.dispose();
     _client.close();
     _tvPlayFocus.dispose();
@@ -7866,7 +7871,7 @@ Future<void> activateForTab() async {
   Future<void> _loadChannels() async {
     if (mounted) setState(() { _loading = true; _message = null; });
     try {
-      // Apenas a lista M3U é necessária para TV e rádios; não carregar programação/EPG.
+      // Atualizar apenas a lista M3U de canais de TV e rádios.
       final playlistResponse = await _client.get(Uri.parse(_m3uUrl)).timeout(const Duration(seconds: 30));
       if (playlistResponse.statusCode < 200 || playlistResponse.statusCode >= 300) throw Exception('M3U HTTP error');
       final channels = <_KMTvChannel>[];
@@ -7937,7 +7942,6 @@ Future<void> activateForTab() async {
         _channels..clear()..addAll(channels);
         _tvChannelsCache = tvSearchCatalog;
         _radioChannelsCache = radioSearchCatalog;
-        _programmes.clear();
         _loading = false;
       });
       widget.onStateChanged?.call();
@@ -7950,211 +7954,6 @@ Future<void> activateForTab() async {
     } catch (_) {
       if (mounted) setState(() { _loading = false; _message = 'Não foi possível obter a lista de canais. Confirma a ligação e tenta novamente.'; });
     }
-  }
-
-  Future<void> _loadOfficialTviEpg(
-    List<_KMTvChannel> channels,
-    List<_KMTvProgramme> programmes,
-  ) async {
-    final tviChannels = channels.where((channel) =>
-      channel.name.toLowerCase().trim() == 'tvi' ||
-      channel.name.toLowerCase().trim() == 'tvi hd').toList();
-    if (tviChannels.isEmpty) return;
-    final today = DateTime.now();
-    final date = '${today.year}-${today.month.toString().padLeft(2, '0')}-${today.day.toString().padLeft(2, '0')}';
-    for (final channel in tviChannels) {
-      try {
-        final uri = Uri.https('tvi.iol.pt', '/emissao/dia/tvi', {'data': date});
-        final response = await _client.get(uri).timeout(const Duration(seconds: 9));
-        if (response.statusCode < 200 || response.statusCode >= 300) continue;
-        final html = utf8.decode(response.bodyBytes, allowMalformed: true);
-        final rowPattern = RegExp(
-          r'''<[^>]*class=["'][^"']*guiatv-linha[^"']*["'][^>]*>([\s\S]*?)(?=<[^>]*class=["'][^"']*guiatv-linha|$)''',
-          caseSensitive: false,
-        );
-        final rows = rowPattern.allMatches(html).toList();
-        final items = <({String title, DateTime start})>[];
-        String plainText(String value) => _decode(value
-          .replaceAll(RegExp(r'<[^>]*>'), ' ')
-          .replaceAll('&nbsp;', ' ')
-          .replaceAll('&#160;', ' ')
-          .replaceAll(RegExp(r'\s+'), ' ')).trim();
-        for (final match in rows) {
-          final row = match.group(1) ?? '';
-          final timeMatch = RegExp(
-            r'''class=["'][^"']*hora[^"']*["'][^>]*>([\s\S]*?)</''',
-            caseSensitive: false,
-          ).firstMatch(row);
-          final titleMatch = RegExp(
-            r'''class=["'][^"']*guiatv-programa[^"']*["'][^>]*>[\s\S]*?<h2[^>]*>([\s\S]*?)</h2>''',
-            caseSensitive: false,
-          ).firstMatch(row);
-          final time = plainText(timeMatch?.group(1) ?? '');
-          final title = plainText(titleMatch?.group(1) ?? '');
-          final clock = RegExp(r'^(\d{1,2}):(\d{2})$').firstMatch(time);
-          if (clock == null || title.isEmpty) continue;
-          final start = DateTime(today.year, today.month, today.day,
-            int.parse(clock.group(1)!), int.parse(clock.group(2)!));
-          items.add((title: title, start: start));
-        }
-        items.sort((a, b) => a.start.compareTo(b.start));
-        for (var i = 0; i < items.length; i++) {
-          final start = items[i].start;
-          final stop = i + 1 < items.length
-            ? items[i + 1].start
-            : start.add(const Duration(minutes: 30));
-          if (stop.isAfter(start)) {
-            programmes.add(_KMTvProgramme(items[i].title, channel.id,
-              start.toUtc(), stop.toUtc()));
-          }
-        }
-      } catch (_) {
-        // A grelha XMLTV mantém-se como alternativa se o site oficial falhar.
-      }
-    }
-  }
-
-  Future<void> _loadOfficialRtpEpg(
-    List<_KMTvChannel> channels,
-    List<_KMTvProgramme> programmes,
-  ) async {
-    final rtpChannels = <_KMTvChannel, String>{};
-    for (final channel in channels) {
-      final name = channel.name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
-      if (name.startsWith('rtp1')) rtpChannels[channel] = '1';
-      else if (name.startsWith('rtp2')) rtpChannels[channel] = '8';
-      else if (name.startsWith('rtp3') || name.startsWith('rtpnoticias')) rtpChannels[channel] = '7';
-    }
-    if (rtpChannels.isEmpty) return;
-    final today = DateTime.now();
-    final date = '${today.day}-${today.month}-${today.year}';
-    await Future.wait(rtpChannels.entries.map((entry) async {
-      final channel = entry.key;
-      final code = entry.value;
-      try {
-        final uri = Uri.https('www.rtp.pt',
-          '/EPG/json/rtp-channels-page/list-grid/tv/$code/$date/lis');
-        final response = await _client.get(uri).timeout(const Duration(seconds: 9));
-        if (response.statusCode < 200 || response.statusCode >= 300) return;
-        final data = jsonDecode(utf8.decode(response.bodyBytes));
-        if (data is! Map || data['result'] is! Map) return;
-        final result = data['result'] as Map;
-        final items = <Map>[];
-        for (final value in result.values) {
-          if (value is List) items.addAll(value.whereType<Map>());
-        }
-        final entries = <({String title, DateTime start})>[];
-        for (final item in items) {
-          final title = (item['name'] ?? '').toString().trim();
-          final rawDate = (item['date'] ?? '').toString().trim();
-          final start = DateTime.tryParse(rawDate);
-          if (title.isNotEmpty && start != null) entries.add((title: title, start: start));
-        }
-        entries.sort((a, b) => a.start.compareTo(b.start));
-        for (var i = 0; i < entries.length; i++) {
-          final current = entries[i];
-          final stop = i + 1 < entries.length
-            ? entries[i + 1].start
-            : current.start.add(const Duration(minutes: 30));
-          if (!stop.isAfter(current.start)) continue;
-          programmes.add(_KMTvProgramme(
-            current.title,
-            channel.id,
-            current.start.toUtc(),
-            stop.toUtc(),
-          ));
-        }
-      } catch (_) {
-        // Manter o XMLTV se a API oficial da RTP estiver temporariamente indisponível.
-      }
-    }));
-  }
-
-  Future<void> _loadOfficialSicEpg(
-    List<_KMTvChannel> channels,
-    List<_KMTvProgramme> programmes,
-  ) async {
-    final sicChannels = channels.where((channel) => channel.name.toLowerCase().startsWith('sic')).toList();
-    if (sicChannels.isEmpty) return;
-    final officialIds = <String, String>{};
-    try {
-      final response = await _client.get(Uri.https('opto.sic.pt', '/api/v1/content/channel')).timeout(const Duration(seconds: 10));
-      if (response.statusCode >= 200 && response.statusCode < 300) {
-        final data = jsonDecode(utf8.decode(response.bodyBytes));
-        if (data is List) for (final item in data.whereType<Map>()) {
-          final id = (item['id'] ?? '').toString().trim();
-          final name = (item['name'] ?? '').toString().toLowerCase().trim();
-          if (id.isNotEmpty && name.isNotEmpty) officialIds[name] = id;
-        }
-      }
-    } catch (_) {}
-    final start = DateTime.now().toUtc();
-    final end = start.add(const Duration(days: 1));
-    final startEpoch = start.millisecondsSinceEpoch ~/ 1000;
-    final endEpoch = end.millisecondsSinceEpoch ~/ 1000;
-    await Future.wait(sicChannels.map((channel) async {
-      final name = channel.name.toLowerCase();
-      final matches = officialIds.entries.where((entry) => name == entry.key || name.contains(entry.key) || entry.key.contains(name)).toList()
-        ..sort((a, b) {
-          final aExact = name == a.key ? 1 : 0;
-          final bExact = name == b.key ? 1 : 0;
-          if (aExact != bExact) return bExact.compareTo(aExact);
-          return b.key.length.compareTo(a.key.length);
-        });
-      final sicId = matches.isEmpty ? '' : matches.first.value;
-      if (sicId.isEmpty) return;
-      try {
-        final uri = Uri.https('opto.sic.pt', '/api/v1/content/epg', {
-          'startDate': '$startEpoch',
-          'endDate': '$endEpoch',
-          'channels': sicId,
-        });
-        final response = await _client.get(uri).timeout(const Duration(seconds: 9));
-        if (response.statusCode < 200 || response.statusCode >= 300) return;
-        final data = jsonDecode(utf8.decode(response.bodyBytes));
-        if (data is! List) return;
-        for (final item in data.whereType<Map>()) {
-          final title = (item['title'] ?? '').toString().trim();
-          final startValue = int.tryParse((item['start_time'] ?? '').toString());
-          final stopValue = int.tryParse((item['end_time'] ?? '').toString());
-          if (title.isEmpty || startValue == null || stopValue == null || stopValue <= startValue) continue;
-          programmes.add(_KMTvProgramme(
-            title,
-            channel.id,
-            DateTime.fromMillisecondsSinceEpoch(startValue * 1000, isUtc: true),
-            DateTime.fromMillisecondsSinceEpoch(stopValue * 1000, isUtc: true),
-          ));
-        }
-      } catch (_) {
-        // Se a fonte oficial estiver indisponível, manter a grelha XMLTV existente.
-      }
-    }));
-  }
-
-  DateTime? _parseXmlTvDate(String value) {
-    final m = RegExp(r'^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(?:\s*([+-])(\d{2})(\d{2}))?').firstMatch(value);
-    if (m == null) return null;
-    try {
-      final date = DateTime.utc(int.parse(m[1]!), int.parse(m[2]!), int.parse(m[3]!), int.parse(m[4]!), int.parse(m[5]!), int.parse(m[6]!));
-      if (m[7] == null) return date;
-      final offset = Duration(hours: int.parse(m[8]!), minutes: int.parse(m[9]!));
-      return m[7] == '+' ? date.subtract(offset) : date.add(offset);
-    } catch (_) { return null; }
-  }
-  _KMTvProgramme? _programme(_KMTvChannel channel, {bool next = false}) {
-    if (channel.id.isEmpty) return null;
-    final now = DateTime.now().toUtc();
-    String key(String value) => value.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
-    final channelKeys = {
-      key(channel.id), key(channel.name),
-      _epgChannelAliases[key(channel.id)] ?? '',
-      _epgChannelAliases[key(channel.name)] ?? '',
-    }..remove('');
-    final list = _programmes.where((p) =>
-      channelKeys.contains(key(p.channelId))).toList()
-      ..sort((a,b) => a.start.compareTo(b.start));
-    for (final p in list) { if (next ? p.start.isAfter(now) : (!now.isBefore(p.start) && now.isBefore(p.stop))) return p; }
-    return null;
   }
 
   void _openFullscreenRoute(bool tv) {
@@ -8321,28 +8120,13 @@ Future<void> activateForTab() async {
   Widget _channelMenu(bool tv) {
     final allMatching = List<_KMTvChannel>.from(_channels);
     final shown = allMatching;
-    final now = DateTime.now();
-    Widget tab(String label, IconData icon, bool active, VoidCallback onTap) =>
-      _TvPill(label: label, icon: icon, active: active, onTap: onTap);
-
     final hasPlayer = _player != null && _selected >= 0 && _selected < _channels.length;
     final playlist = _channelPlaylist(shown, tv);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(
-          padding: EdgeInsets.fromLTRB(tv ? 30 : 4, 0, tv ? 30 : 4, 10),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(children: [
-              tab('Em direto', Icons.live_tv_rounded, !_isRadio, () => unawaited(showTv())),
-              const SizedBox(width: 8),
-              tab('Rádios', Icons.radio_rounded, _isRadio, () => unawaited(showRadios())),
-            ]),
-          ),
-        ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 8),
         Expanded(
           child: _loading
             ? const Center(child: CircularProgressIndicator(color: kBluePrimary))
@@ -8421,7 +8205,6 @@ Future<void> activateForTab() async {
       itemBuilder: (context, i) {
         final channel = shown[i];
         final index = _channels.indexOf(channel);
-        final current = _programme(channel);
         final selected = index == _selected;
         return Focus(
           canRequestFocus: true,
@@ -8481,7 +8264,7 @@ Future<void> activateForTab() async {
                           color: kBlueSoft, size: 17),
                       ]),
                       const SizedBox(height: 4),
-                      Text(_isRadio ? 'Emissão de rádio' : (current?.title ?? 'Emissão em direto'),
+                      Text(_isRadio ? 'Emissão de rádio' : 'Emissão em direto',
                         maxLines: 1, overflow: TextOverflow.ellipsis,
                         style: const TextStyle(color: Colors.white60, fontSize: 10)),
                       if (selected)
@@ -8648,7 +8431,6 @@ Future<void> activateForTab() async {
     final channel = _channels[_selected];
     final controller = _player;
     final ready = controller?.value.isInitialized == true;
-    final current = _programme(channel);
     return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -8711,103 +8493,12 @@ Future<void> activateForTab() async {
               Text(channel.name, maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: tv ? 16 : 14)),
               const SizedBox(height: 3),
-              Text(current?.title ?? 'Emissão em direto', maxLines: 1, overflow: TextOverflow.ellipsis,
+              const Text('Emissão em direto', maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: const TextStyle(color: Colors.white60, fontSize: 10)),
             ])),
           ]),
         ],
       );
-  }
-
-  Widget _guideView(List<_KMTvChannel> shown, bool tv, DateTime now) {
-    if (_programmes.isEmpty) {
-      return Center(child: Text(
-        'A programação EPG não está disponível neste momento.\nPodes continuar a ver os canais.',
-        textAlign: TextAlign.center,
-        style: const TextStyle(color: Colors.white60, height: 1.5),
-      ));
-    }
-    return ListView.separated(
-      padding: EdgeInsets.fromLTRB(tv ? 30 : 4, 4, tv ? 30 : 4, 24),
-      itemCount: shown.length,
-      separatorBuilder: (_, __) => Divider(color: Colors.white.withOpacity(0.07), height: 1),
-      itemBuilder: (context, i) {
-        final channel = shown[i];
-        final current = _programme(channel);
-        final next = _programme(channel, next: true);
-        final progress = current == null ? 0.0 :
-          ((now.toUtc().difference(current.start).inSeconds /
-            current.stop.difference(current.start).inSeconds).clamp(0.0, 1.0));
-        return Focus(
-          autofocus: tv && i == 0,
-          canRequestFocus: true,
-          skipTraversal: false,
-          onFocusChange: (focused) {
-            if (focused) {
-              Scrollable.ensureVisible(
-                context,
-                duration: const Duration(milliseconds: 140),
-                alignment: 0.35,
-              );
-            }
-          },
-          child: Builder(builder: (focusContext) {
-            final focused = Focus.of(focusContext).hasFocus;
-            return InkWell(
-          onTap: () => _playChannel(_channels.indexOf(channel)),
-          borderRadius: BorderRadius.circular(15),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 140),
-            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
-            decoration: BoxDecoration(
-              color: focused ? Colors.white.withOpacity(0.08) : Colors.transparent,
-              borderRadius: BorderRadius.circular(15),
-              border: Border.all(
-                color: focused ? kBlueSoft : Colors.white.withOpacity(0.06),
-                width: focused ? 1.8 : 1,
-              ),
-            ),
-            child: Row(children: [
-              SizedBox(width: tv ? 112 : 76, height: 48,
-                child: channel.logo.isNotEmpty
-                  ? CachedNetworkImage(imageUrl: channel.logo, fit: BoxFit.contain,
-                      errorWidget: (_, __, ___) => const Icon(Icons.live_tv_rounded, color: Colors.white54))
-                  : const Icon(Icons.live_tv_rounded, color: Colors.white54)),
-              const SizedBox(width: 12),
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(channel.name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
-                const SizedBox(height: 5),
-                if (current != null) ...[
-                  Row(children: [
-                    const Text('AGORA', style: TextStyle(color: kBluePrimary, fontSize: 9, fontWeight: FontWeight.w900)),
-                    const SizedBox(width: 7),
-                    Expanded(child: Text(current.title, maxLines: 1, overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: Colors.white, fontSize: 12))),
-                    Text('${TimeOfDay.fromDateTime(current.start.toLocal()).format(context)}',
-                      style: const TextStyle(color: Colors.white38, fontSize: 10)),
-                  ]),
-                  const SizedBox(height: 6),
-                  ClipRRect(borderRadius: BorderRadius.circular(5),
-                    child: LinearProgressIndicator(value: progress, minHeight: 3,
-                      backgroundColor: Colors.white12, valueColor: const AlwaysStoppedAnimation(kBluePrimary))),
-                ] else
-                  const Text('Sem informação do programa atual', style: TextStyle(color: Colors.white38, fontSize: 10)),
-                if (next != null) Padding(
-                  padding: const EdgeInsets.only(top: 5),
-                  child: Text('A seguir · ${TimeOfDay.fromDateTime(next.start.toLocal()).format(context)}  ${next.title}',
-                    maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white54, fontSize: 10)),
-                ),
-              ])),
-              const SizedBox(width: 8),
-              const Icon(Icons.play_circle_outline_rounded, color: Colors.white70, size: 25),
-            ]),
-          ),
-        );
-          }),
-        );
-      },
-    );
   }
 
   Widget _playerView(bool tv) {
@@ -8817,7 +8508,6 @@ Future<void> activateForTab() async {
         MediaQuery.sizeOf(context).shortestSide >= 600;
     final channel = _channels[_selected]; final c = _player;
     final ready = c?.value.isInitialized == true; final playing = ready && c!.value.isPlaying;
-    final current = _programme(channel); final upcoming = _programme(channel, next: true);
     return Focus(autofocus: !tv, onKeyEvent: (_, event) {
       if (event is KeyDownEvent) {
         final key = event.logicalKey;
@@ -8887,7 +8577,7 @@ Future<void> activateForTab() async {
           IconButton(onPressed: _returnToChannels, icon: const Icon(Icons.arrow_back, color: Colors.white, size: 28)), const SizedBox(width: 8),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(channel.name, style: TextStyle(color: Colors.white, fontSize: tv ? 22 : 17, fontWeight: FontWeight.w900)),
-            if (current != null) Text('EM DIRETO · ${current.title}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+            const Text('EM DIRETO · KM TV', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.white70, fontSize: 12)),
           ])),
           IconButton(onPressed: () => _changeChannel(-1), icon: const Icon(Icons.skip_previous, color: Colors.white)),
           IconButton(onPressed: () => _changeChannel(1), icon: const Icon(Icons.skip_next_rounded, color: Colors.white)),
@@ -8928,7 +8618,7 @@ Future<void> activateForTab() async {
           IconButton(iconSize: tv ? 46 : 38, onPressed: () => _changeChannel(1), icon: const Icon(Icons.chevron_right, color: Colors.white)),
         ]),
         Padding(padding: EdgeInsets.fromLTRB(20, 10, 20, tv ? 26 : 16), child: Row(children: [
-          Expanded(child: Text(upcoming == null ? 'KM TV' : 'A seguir: ${upcoming.title}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70))),
+          const Expanded(child: Text('KM TV', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.white70))),
           Text('${_selected + 1} / ${_channels.length}', style: const TextStyle(color: Colors.white54)),
         ])),
       ])),

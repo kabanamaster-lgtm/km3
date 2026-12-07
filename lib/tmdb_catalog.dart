@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:webview_flutter/webview_flutter.dart';
-import 'streaming_addons.dart';
+import 'nuvio_providers.dart';
 
 const _accent = Color(0xFFE50935);
 const _surface = Color(0xFF111111);
@@ -141,11 +141,12 @@ class KmTmdbService {
 }
 
 class KmMediaHubScreen extends StatefulWidget {
-  const KmMediaHubScreen({super.key, required this.kind, required this.isFavorite, required this.onToggleFavorite, this.wideLayout = false});
+  const KmMediaHubScreen({super.key, required this.kind, required this.isFavorite, required this.onToggleFavorite, this.wideLayout = false, this.onNavigate});
   final KmMediaKind kind;
   final bool wideLayout;
   final bool Function(KmMediaItem) isFavorite;
   final ValueChanged<KmMediaItem> onToggleFavorite;
+  final ValueChanged<int>? onNavigate;
   @override
   State<KmMediaHubScreen> createState() => _KmMediaHubScreenState();
 }
@@ -209,7 +210,8 @@ class _KmMediaHubScreenState extends State<KmMediaHubScreen> {
   Future<void> _details(KmMediaItem item) async {
     await Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (_) => KmMediaDetailsScreen(item: item, api: _api, wideLayout: widget.wideLayout,
-        isFavorite: widget.isFavorite, onToggleFavorite: widget.onToggleFavorite)));
+        isFavorite: widget.isFavorite, onToggleFavorite: widget.onToggleFavorite,
+        onNavigate: widget.onNavigate)));
     // Clear stale search state when returning from a movie or series.
     if (!mounted) return;
     setState(() {
@@ -273,10 +275,10 @@ class _KmMediaHubScreenState extends State<KmMediaHubScreen> {
           SliverToBoxAdapter(child: _Hero(item: (_sections[_category] ?? const []).isEmpty ? null : _sections[_category]!.first, tv: tv, onTap: () { final l = _sections[_category] ?? []; if (l.isNotEmpty) _details(l.first); })),
           for (final c in (_category == 'Em destaque' ? _categories.where((c) => c != 'Em destaque').toList() : <String>[_category])) if ((_sections[c] ?? const []).isNotEmpty) ...[
             SliverToBoxAdapter(child: Padding(padding: EdgeInsets.fromLTRB(tv ? 34 : 18, 20, 18, 8), child: Text(c, style: TextStyle(color: Colors.white, fontSize: tv ? 21 : 18, fontWeight: FontWeight.w900)))),
-            SliverToBoxAdapter(child: SizedBox(height: tv ? 172 : 132, child: ListView.separated(
+            SliverToBoxAdapter(child: SizedBox(height: tv ? 255 : 220, child: ListView.separated(
               padding: EdgeInsets.symmetric(horizontal: tv ? 34 : 18, vertical: 5), scrollDirection: Axis.horizontal,
               itemCount: _sections[c]!.length, separatorBuilder: (_, __) => const SizedBox(width: 12),
-              itemBuilder: (_, i) => KmMediaPoster(item: _sections[c]![i], tv: tv, landscape: true, onTap: () => _details(_sections[c]![i]), isFavorite: widget.isFavorite(_sections[c]![i]), onToggleFavorite: () => widget.onToggleFavorite(_sections[c]![i]))))),
+              itemBuilder: (_, i) => KmMediaPoster(item: _sections[c]![i], tv: tv, landscape: false, onTap: () => _details(_sections[c]![i]), isFavorite: widget.isFavorite(_sections[c]![i]), onToggleFavorite: () => widget.onToggleFavorite(_sections[c]![i]))))),
           ],
         ],
         const SliverToBoxAdapter(child: Padding(
@@ -289,13 +291,109 @@ class _KmMediaHubScreenState extends State<KmMediaHubScreen> {
   }
 }
 
+class KmMediaHomePreview extends StatefulWidget {
+  const KmMediaHomePreview({
+    super.key,
+    required this.kind,
+    required this.api,
+    required this.wideLayout,
+    required this.isFavorite,
+    required this.onToggleFavorite,
+    required this.onOpen,
+    required this.onViewAll,
+  });
+
+  final KmMediaKind kind;
+  final KmTmdbService api;
+  final bool wideLayout;
+  final bool Function(KmMediaItem) isFavorite;
+  final ValueChanged<KmMediaItem> onToggleFavorite;
+  final ValueChanged<KmMediaItem> onOpen;
+  final VoidCallback onViewAll;
+
+  @override
+  State<KmMediaHomePreview> createState() => _KmMediaHomePreviewState();
+}
+
+class _KmMediaHomePreviewState extends State<KmMediaHomePreview> {
+  List<KmMediaItem> _items = [];
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final values = await Future.wait([
+        widget.api.catalogue(widget.kind, 'Em destaque'),
+        widget.api.catalogue(widget.kind, 'Populares'),
+      ]);
+      final seen = <int>{};
+      final items = <KmMediaItem>[];
+      for (final item in values.expand((list) => list)) {
+        if (seen.add(item.id)) items.add(item);
+      }
+      if (mounted) setState(() { _items = items.take(18).toList(); _loading = false; });
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_loading && _items.isEmpty) return const SizedBox.shrink();
+    final tv = widget.wideLayout;
+    final label = widget.kind == KmMediaKind.movie ? 'Filmes' : 'Séries';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(children: [
+          Expanded(child: Text(label, style: TextStyle(
+            color: Colors.white, fontSize: tv ? 22 : 19, fontWeight: FontWeight.w900,
+          ))),
+          TextButton(
+            onPressed: widget.onViewAll,
+            child: const Text('Ver tudo', style: TextStyle(color: Colors.white70, fontWeight: FontWeight.w700)),
+          ),
+        ]),
+        if (_loading && _items.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 22),
+            child: Center(child: CircularProgressIndicator(color: _accent)),
+          )
+        else
+          SizedBox(
+            height: tv ? 255 : 220,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: _items.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 12),
+              itemBuilder: (_, i) => KmMediaPoster(
+                item: _items[i],
+                tv: tv,
+                landscape: false,
+                isFavorite: widget.isFavorite(_items[i]),
+                onToggleFavorite: () => widget.onToggleFavorite(_items[i]),
+                onTap: () => widget.onOpen(_items[i]),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 class KmMediaDetailsScreen extends StatefulWidget {
-  const KmMediaDetailsScreen({super.key, required this.item, required this.api, required this.isFavorite, required this.onToggleFavorite, this.wideLayout = false});
+  const KmMediaDetailsScreen({super.key, required this.item, required this.api, required this.isFavorite, required this.onToggleFavorite, this.wideLayout = false, this.onNavigate});
   final KmMediaItem item;
   final KmTmdbService api;
   final bool wideLayout;
   final bool Function(KmMediaItem) isFavorite;
   final ValueChanged<KmMediaItem> onToggleFavorite;
+  final ValueChanged<int>? onNavigate;
   @override
   State<KmMediaDetailsScreen> createState() => _KmMediaDetailsScreenState();
 }
@@ -306,9 +404,13 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
   bool _loading = true;
   bool _playbackBusy = false;
   int? _season;
+  late final KmNuvioProviderRegistry _registry;
 
   @override
-  void initState() { super.initState(); _load(); }
+  void initState() { super.initState(); _registry = KmNuvioProviderRegistry(); _load(); }
+
+  @override
+  void dispose() { _registry.dispose(); super.dispose(); }
   Future<void> _load() async {
     try {
       final d = await widget.api.details(widget.item);
@@ -346,38 +448,26 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
         (seasonNumber == null || episodeNumber == null)) return;
     setState(() => _playbackBusy = true);
     try {
-      final externalIds = _data?['external_ids'] as Map?;
-      final imdbId = (externalIds?['imdb_id'] ?? '').toString().trim();
-      if (imdbId.isEmpty) {
-        throw Exception('O TMDb não forneceu o identificador IMDb necessário para procurar fontes.');
-      }
-      final type = widget.item.kind == KmMediaKind.movie ? 'movie' : 'series';
-      final addonId = type == 'movie'
-          ? imdbId
-          : '$imdbId:$seasonNumber:$episodeNumber';
-      final registry = KmStreamingAddonRegistry();
-      late List<KmAddonStream> directStreams;
-      late List<KmAddonSubtitle> subtitles;
-      try {
-        final allStreams = await registry.findStreams(type: type, id: addonId);
-        directStreams = allStreams
-            .where((stream) => stream.isDirectHttp || stream.needsTorrentEngine)
-            .toList();
-        if (directStreams.isEmpty) {
-          throw Exception('Não foram encontradas fontes compatíveis para este título. Tenta novamente mais tarde.');
-        }
-        subtitles = await registry.findSubtitles(type: type, id: addonId);
-      } finally {
-        registry.dispose();
-      }
+      final mediaType = widget.item.kind == KmMediaKind.movie ? 'movie' : 'tv';
+      final directStreams = await _registry.findStreams(
+        tmdbId: widget.item.id,
+        mediaType: mediaType,
+        seasonNumber: seasonNumber,
+        episodeNumber: episodeNumber,
+      );
+      final subtitles = KmNuvioRules.prioritizePortuguese(
+        directStreams.expand((stream) => stream.subtitles),
+      );
       if (!mounted) return;
+      final playableStreams = directStreams.where((stream) => stream.isDirectHttp).toList();
+      if (playableStreams.isEmpty) throw Exception('Os plugins não devolveram ligações HTTP reproduzíveis.');
       final playbackTitle = episodeTitle == null
           ? widget.item.title
           : '${widget.item.title} · T${seasonNumber}E${episodeNumber} · $episodeTitle';
       await Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => KmMediaPlayerScreen(
           title: playbackTitle,
-          streams: directStreams,
+          streams: playableStreams,
           subtitles: subtitles,
           wideLayout: widget.wideLayout,
         ),
@@ -452,7 +542,13 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
         .map((e) => KmMediaItem.fromJson(Map<String, dynamic>.from(e), widget.item.kind))
         .where((e) => e.id > 0 && e.title.isNotEmpty && e.id != widget.item.id)
         .take(14).toList();
-    return Scaffold(backgroundColor: Colors.black, body: _loading ? const Center(child: CircularProgressIndicator(color: _accent)) : CustomScrollView(slivers: [
+    return Scaffold(backgroundColor: Colors.black, body: Stack(children: [
+      Positioned(right: 0, bottom: 0, child: Opacity(opacity: 0.01, child: _registry.hostWidget)),
+      _loading ? const Center(child: CircularProgressIndicator(color: _accent)) : CustomScrollView(slivers: [
+      SliverPersistentHeader(pinned: true, delegate: _KmDetailNavigationDelegate(
+        tv: tv, currentTab: widget.item.kind == KmMediaKind.movie ? 5 : 6,
+        onNavigate: widget.onNavigate,
+      )),
       SliverToBoxAdapter(child: SizedBox(height: tv ? 410 : 300, child: Stack(fit: StackFit.expand, children: [
         if (backdrop != null && backdrop.isNotEmpty) CachedNetworkImage(imageUrl: 'https://image.tmdb.org/t/p/original' + backdrop, fit: BoxFit.cover),
         const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x55000000), Colors.black]))),
@@ -531,12 +627,12 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
           const SizedBox(height: 24),
           const Text('Relacionados', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900)),
           const SizedBox(height: 10),
-          SizedBox(height: tv ? 160 : 124, child: ListView.separated(
+          SizedBox(height: tv ? 255 : 220, child: ListView.separated(
             scrollDirection: Axis.horizontal,
             itemCount: relatedItems.length,
             separatorBuilder: (_, __) => const SizedBox(width: 10),
             itemBuilder: (_, i) => KmMediaPoster(
-              item: relatedItems[i], tv: tv, landscape: true,
+              item: relatedItems[i], tv: tv, landscape: false,
               isFavorite: widget.isFavorite(relatedItems[i]),
               onToggleFavorite: () => widget.onToggleFavorite(relatedItems[i]),
               onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => KmMediaDetailsScreen(
@@ -563,8 +659,60 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
         ],
       ]))),
       const SliverToBoxAdapter(child: SizedBox(height: 40)),
-    ]));
+    ])]));
   }
+}
+
+class _KmDetailNavigationDelegate extends SliverPersistentHeaderDelegate {
+  const _KmDetailNavigationDelegate({required this.tv, required this.currentTab, this.onNavigate});
+  final bool tv;
+  final int currentTab;
+  final ValueChanged<int>? onNavigate;
+  @override double get minExtent => tv ? 58 : 52;
+  @override double get maxExtent => minExtent;
+  @override
+  Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
+    const items = <(String, IconData, int)>[
+      ('Início', Icons.home_rounded, 0),
+      ('Pesquisa', Icons.search_rounded, 1),
+      ('TV', Icons.live_tv_rounded, 3),
+      ('Filmes', Icons.movie_rounded, 5),
+      ('Séries', Icons.tv_rounded, 6),
+      ('Favoritos', Icons.favorite_rounded, 7),
+    ];
+    return Container(
+      color: Colors.black,
+      padding: EdgeInsets.symmetric(horizontal: tv ? 30 : 10, vertical: 5),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(children: [
+          for (final item in items)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 3),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(22),
+                onTap: onNavigate == null ? null : () => onNavigate!(item.$3),
+                child: Container(
+                  padding: EdgeInsets.symmetric(horizontal: tv ? 16 : 11, vertical: 9),
+                  decoration: BoxDecoration(
+                    color: currentTab == item.$3 ? _accent.withOpacity(.18) : Colors.white.withOpacity(.045),
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(color: currentTab == item.$3 ? _accent : Colors.white12),
+                  ),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(item.$2, size: tv ? 18 : 16, color: currentTab == item.$3 ? Colors.white : Colors.white70),
+                    const SizedBox(width: 6),
+                    Text(item.$1, style: TextStyle(color: Colors.white, fontSize: tv ? 12 : 11, fontWeight: FontWeight.w700)),
+                  ]),
+                ),
+              ),
+            ),
+        ]),
+      ),
+    );
+  }
+  @override bool shouldRebuild(covariant _KmDetailNavigationDelegate oldDelegate) =>
+      oldDelegate.tv != tv || oldDelegate.currentTab != currentTab || oldDelegate.onNavigate != onNavigate;
 }
 
 class _Pill extends StatelessWidget {
@@ -676,8 +824,8 @@ class KmMediaPlayerScreen extends StatefulWidget {
     this.wideLayout = false,
   });
   final String title;
-  final List<KmAddonStream> streams;
-  final List<KmAddonSubtitle> subtitles;
+  final List<KmMediaStream> streams;
+  final List<KmMediaSubtitle> subtitles;
   final bool wideLayout;
 
   @override
@@ -686,7 +834,6 @@ class KmMediaPlayerScreen extends StatefulWidget {
 
 class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
   static const MethodChannel _channel = MethodChannel('km.newpipe/extractor');
-  static const MethodChannel _torrentChannel = MethodChannel('km.torrent/engine');
   Timer? _pollTimer;
   Timer? _hideTimer;
   Timer? _bufferingTimer;
@@ -701,8 +848,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
   bool _sourcePromptOpen = false;
   bool _sourcePromptShown = false;
   String? _error;
-  String? _torrentStreamId;
-  KmAddonSubtitle? _selectedSubtitle;
+  KmMediaSubtitle? _selectedSubtitle;
   double _subtitleSize = 0.052;
 
   @override
@@ -729,7 +875,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
 
   bool _forcedLandscape = false;
 
-  KmAddonSubtitle? _preferredSubtitle() {
+  KmMediaSubtitle? _preferredSubtitle() {
     for (final subtitle in widget.subtitles) {
       if (subtitle.isEuropeanPortuguese) return subtitle;
     }
@@ -739,7 +885,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
     return null;
   }
 
-  String _subtitleMime(KmAddonSubtitle subtitle) {
+  String _subtitleMime(KmMediaSubtitle subtitle) {
     final format = (subtitle.format ?? subtitle.url.split('?').first.split('.').last).toLowerCase();
     if (format == 'vtt' || format == 'webvtt') return 'text/vtt';
     if (format == 'ttml' || format == 'xml') return 'application/ttml+xml';
@@ -762,13 +908,6 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
     });
   }
 
-  Future<void> _stopTorrentStream() async {
-    _torrentStreamId = null;
-    try {
-      await _torrentChannel.invokeMethod('stopStream').timeout(const Duration(seconds: 5));
-    } catch (_) {}
-  }
-
   Future<void> _startAt(int index, {int startPositionMs = 0, bool playWhenReady = true}) async {
     if (index < 0 || index >= widget.streams.length || _switching) return;
     if (!mounted) return;
@@ -782,40 +921,17 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
       _error = null;
     });
     String lastError = 'A fonte não respondeu a tempo.';
-    await _stopTorrentStream();
     for (var candidate = index; candidate < widget.streams.length; candidate++) {
       final stream = widget.streams[candidate];
-      if (!stream.isDirectHttp && !stream.needsTorrentEngine) continue;
+      if (!stream.isDirectHttp) continue;
       try {
         if (!mounted) { _switching = false; return; }
         setState(() => _sourceIndex = candidate);
-        String playbackUrl;
-        String mimeType;
-        Map<String, String> headers = stream.requestHeaders;
-        if (stream.isDirectHttp) {
-          playbackUrl = stream.url!;
-          mimeType = playbackUrl.toLowerCase().contains('.m3u8')
-              ? 'application/x-mpegURL'
-              : '';
-        } else {
-          final magnet = stream.torrentUri;
-          if (magnet == null) throw Exception('A fonte torrent não tem uma ligação magnet válida.');
-          final torrent = await _torrentChannel.invokeMapMethod<String, dynamic>(
-            'startStream',
-            {
-              'uri': magnet,
-              'fileIndex': stream.fileIdx,
-              'allowMobileData': true,
-            },
-          ).timeout(const Duration(seconds: 20));
-          playbackUrl = (torrent?['localUrl'] ?? '').toString();
-          mimeType = (torrent?['mimeType'] ?? '').toString();
-          _torrentStreamId = (torrent?['id'] ?? '').toString();
-          if (!playbackUrl.startsWith('http://127.0.0.1:')) {
-            throw Exception('O motor torrent não disponibilizou o vídeo local.');
-          }
-          headers = const {};
-        }
+        final playbackUrl = stream.url!;
+        final mimeType = playbackUrl.toLowerCase().contains('.m3u8')
+            ? 'application/x-mpegURL'
+            : '';
+        final headers = stream.requestHeaders;
         final args = <String, dynamic>{
           'videoUrl': playbackUrl,
           'videoMimeType': mimeType,
@@ -857,7 +973,6 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
         }
         throw TimeoutException('Tempo de ligação excedido.');
       } catch (error) {
-        await _stopTorrentStream();
         if (!mounted) { _switching = false; return; }
         lastError = error.toString().replaceFirst('Exception: ', '');
       }
@@ -940,7 +1055,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
             ListTile(
               leading: Icon(i == _sourceIndex ? Icons.radio_button_checked : Icons.radio_button_off, color: i == _sourceIndex ? _accent : Colors.white54),
               title: Text(widget.streams[i].name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
-              subtitle: Text('${widget.streams[i].quality}${widget.streams[i].seeders == null ? '' : ' · ${widget.streams[i].seeders} seeds'} · ${widget.streams[i].addon}', style: const TextStyle(color: Colors.white54, fontSize: 11)),
+              subtitle: Text('${widget.streams[i].quality}${} · ${widget.streams[i].addon}', style: const TextStyle(color: Colors.white54, fontSize: 11)),
               onTap: () => Navigator.pop(context, i),
             ),
         ],
@@ -1030,7 +1145,6 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
     _pollTimer?.cancel();
     _hideTimer?.cancel();
     _bufferingTimer?.cancel();
-    await _stopTorrentStream();
     try { await _channel.invokeMethod('stopNative'); } catch (_) {}
     if (mounted) Navigator.of(context).pop();
   }
@@ -1041,7 +1155,6 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
     _hideTimer?.cancel();
     _bufferingTimer?.cancel();
     _channel.invokeMethod('stopNative').catchError((_) {});
-    _torrentChannel.invokeMethod('stopStream').catchError((_) {});
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     if (_forcedLandscape) SystemChrome.setPreferredOrientations(const []);
     super.dispose();

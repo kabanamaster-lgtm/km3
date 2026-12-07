@@ -119,10 +119,19 @@ internal object KMNativePlayer {
         val audioUrl = args["audioUrl"]?.toString().orEmpty()
         require(audioUrl.startsWith("http")) { "URL de áudio inválido." }
         val p = getOrCreate(ctx)
+        val requestHeaders = (args["headers"] as? Map<*, *>)?.entries
+            ?.mapNotNull { entry ->
+                val key = entry.key?.toString()?.trim().orEmpty()
+                val value = entry.value?.toString()?.trim().orEmpty()
+                if (key.isEmpty() || value.isEmpty()) null else key to value
+            }?.toMap() ?: emptyMap()
+        val useYoutubeHeaders = args["useYoutubeHeaders"] as? Boolean ?: true
+        val factory = mediaFactory(ctx, requestHeaders, useYoutubeHeaders)
         val builder = MediaItem.Builder().setUri(audioUrl)
         args["audioMimeType"]?.toString()?.takeIf { it.isNotBlank() }?.let { builder.setMimeType(it) }
+        val audioSource = factory.createMediaSource(builder.build())
         lastError = null
-        p.setMediaItem(builder.build())
+        p.setMediaSource(audioSource)
         p.prepare()
         val start = (args["startPositionMs"] as? Number)?.toLong() ?: 0L
         if (start > 0) p.seekTo(start)

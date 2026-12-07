@@ -39,7 +39,7 @@ internal object InnerTubeXExtractorBridge {
         Thread {
             try {
                 val data = runBlocking(Dispatchers.IO) {
-                    withTimeout(35_000L) {
+                    withTimeout(12_000L) {
                         val stream = extractor.extract(
                             videoId = videoId,
                             hints = ContentHints(wantVideo = false).withStreamCapabilities(

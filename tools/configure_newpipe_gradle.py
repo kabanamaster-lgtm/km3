@@ -207,12 +207,6 @@ exoplayer_dependencies = [
     "io.ktor:ktor-client-okhttp:3.6.0",
     "io.ktor:ktor-client-content-negotiation:3.6.0",
     "io.ktor:ktor-serialization-kotlinx-json:3.6.0",
-    "org.libtorrent4j:libtorrent4j:2.1.0-31",
-    "org.libtorrent4j:libtorrent4j-android-arm64:2.1.0-31",
-    "org.libtorrent4j:libtorrent4j-android-arm:2.1.0-31",
-    "org.libtorrent4j:libtorrent4j-android-x86:2.1.0-31",
-    "org.libtorrent4j:libtorrent4j-android-x86_64:2.1.0-31",
-    "org.nanohttpd:nanohttpd:2.3.1",
 ]
 match = re.search(r"dependencies\s*\{", text)
 if not match:
@@ -229,4 +223,4 @@ if additions:
     text = text[:match.end()] + "\n    " + "\n    ".join(additions) + "\n" + text[match.end():]
 
 app_gradle.write_text(text)
-print("Configured JitPack, NewPipe Extractor, InnerTubeX, Ktor, ExoPlayer, libtorrent4j, NanoHTTPD, Java 17, desugaring and targeted R8 JavaBeans rule.")
+print("Configured JitPack, NewPipe Extractor, InnerTubeX, Ktor, ExoPlayer, Java 17, desugaring and targeted R8 JavaBeans rule.")

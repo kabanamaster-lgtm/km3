@@ -6,11 +6,8 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
-    private var torrentEngine: KMTorrentStreamEngine? = null
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        torrentEngine?.dispose()
-        torrentEngine = KMTorrentStreamEngine(this, flutterEngine.dartExecutor.binaryMessenger)
         val playerEvents = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "km.player/events")
         flutterEngine.platformViewsController.registry.registerViewFactory("km.exoplayer/player", KMExoPlayerViewFactory(playerEvents))
 
@@ -38,7 +35,17 @@ class MainActivity : FlutterActivity() {
                 "extractYouTubeAudio" -> {
                     val id = call.argument<String>("videoId")?.trim().orEmpty()
                     if (id.isEmpty()) result.error("INVALID_VIDEO_ID", "Missing YouTube video ID", null)
-                    else NewPipeExtractorBridge.extractYouTubeAudio(id, result)
+                    else {
+                        InnerTubeXExtractorBridge.extractAudio(id, object : MethodChannel.Result {
+                            override fun success(value: Any?) { result.success(value) }
+                            override fun error(code: String, message: String?, details: Any?) {
+                                NewPipeExtractorBridge.extractYouTubeAudio(id, result)
+                            }
+                            override fun notImplemented() {
+                                NewPipeExtractorBridge.extractYouTubeAudio(id, result)
+                            }
+                        })
+                    }
                 }
                 "extractYouTubeStreams" -> {
                     val id = call.argument<String>("videoId")?.trim().orEmpty()
@@ -86,8 +93,6 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
-        torrentEngine?.dispose()
-        torrentEngine = null
         super.onDestroy()
     }
 }
