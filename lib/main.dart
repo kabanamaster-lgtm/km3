@@ -2736,6 +2736,27 @@ class _HomeScreenState extends State<HomeScreen>
     ]);
   }
 
+  List<Widget> _searchMusicSections(bool tv) => [
+    if (_searchAlbums.isNotEmpty) ...[
+      const SizedBox(height: 18),
+      _carouselItems(title: 'Álbuns', items: _searchAlbums,
+        tv: tv, favAlbum: true,
+        firstItemFocusNode: tv ? _searchAlbumResultFocus : null),
+    ],
+    if (_searchArtists.isNotEmpty) ...[
+      const SizedBox(height: 18),
+      _carouselItems(title: 'Artistas', items: _searchArtists,
+        tv: tv, circle: true,
+        firstItemFocusNode: tv ? _searchArtistResultFocus : null),
+    ],
+    if (_searchTracks.isNotEmpty) ...[
+      const SizedBox(height: 20),
+      _trackList(title: 'Músicas', tracks: _searchTracks,
+        tv: tv, queueTitle: 'Pesquisa',
+        firstItemFocusNode: tv ? _searchTrackResultFocus : null),
+    ],
+  ];
+
   void _focusSearchResult() {
     if (!mounted || !_focusSearchResultsWhenReady) return;
     _focusSearchResultsWhenReady = false;
@@ -3612,19 +3633,49 @@ class _HomeScreenState extends State<HomeScreen>
       final category = track.category.trim();
       final queries = <String>[
         if (artist.isNotEmpty) 'artist:"$artist"',
+        if (track.title.trim().isNotEmpty && artist.isNotEmpty)
+          'track:"${track.title}" artist:"$artist"',
         if (artist.isNotEmpty && category.isNotEmpty) '$artist $category',
         if (artist.isNotEmpty) artist,
+        if (track.title.trim().isNotEmpty) '${track.title} $artist',
+        if (category.isNotEmpty) '$category popular music',
       ];
       final seen = <String>{track.favKey};
       final related = <KMTrack>[];
       for (final query in queries) {
-        final data = await _deezerGet('search', query: {'q': query, 'limit': '30'});
+        final data = await _deezerGet('search', query: {'q': query, 'limit': '50'});
         if (!mounted || seq != _playSeq) return;
         final matches = _mapDeezerTracks((data?['data'] as List?) ?? const [], 'Relacionadas · $artist');
         for (final item in matches) {
           if (seen.add(item.favKey)) related.add(item);
         }
-        if (related.length >= 12) break;
+        if (related.length >= 18) break;
+      }
+      // Use the artist's chart as a reliable fallback when only the current
+      // song is available from the initial related-track search.
+      if (artist.isNotEmpty && related.length < 8) {
+        final artistData = await _deezerGet('search/artist',
+            query: {'q': artist, 'limit': '8'});
+        if (!mounted || seq != _playSeq) return;
+        final artists = (artistData?['data'] as List?) ?? const [];
+        Map? bestArtist;
+        for (final raw in artists) {
+          if (raw is! Map) continue;
+          final name = (raw['name'] ?? '').toString().trim().toLowerCase();
+          if (name == artist.toLowerCase()) { bestArtist = raw; break; }
+          bestArtist ??= raw;
+        }
+        final artistId = bestArtist?['id']?.toString() ?? '';
+        if (artistId.isNotEmpty) {
+          final top = await _deezerGet('artist/$artistId/top',
+              query: {'limit': '30'});
+          if (!mounted || seq != _playSeq) return;
+          final topTracks = _mapDeezerTracks(
+              (top?['data'] as List?) ?? const [], 'Relacionadas · $artist');
+          for (final item in topTracks) {
+            if (seen.add(item.favKey)) related.add(item);
+          }
+        }
       }
       if (!mounted || seq != _playSeq) return;
       final sameArtist = related.where((item) =>
@@ -3634,13 +3685,12 @@ class _HomeScreenState extends State<HomeScreen>
       final ordered = [...sameArtist, ...otherRelated].take(12).toList();
       if (ordered.isEmpty) {
         if (startPlayback) {
-          _relatedQueuePrepared = true;
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('Não foram encontradas músicas relacionadas para continuar.'),
+            content: Text('Não foram encontradas músicas relacionadas. A música atual não será interrompida.'),
             duration: Duration(seconds: 3),
           ));
         }
-        // If the early prefetch found nothing, allow one fresh attempt at track end.
+        // Keep the queue eligible for another attempt; never stop the current track.
         return;
       }
       final nextQueue = <KMTrack>[track, ...ordered];
@@ -5883,10 +5933,6 @@ class _HomeScreenState extends State<HomeScreen>
           ]),
         ),
       if (hasMedia) ...[
-        const Padding(
-          padding: EdgeInsets.only(left: 4, bottom: 8),
-          child: Text('Filmes & Séries', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800)),
-        ),
         if (_favMovies.isNotEmpty) _mediaFavoritesCarousel('Filmes', _favMovies, tv),
         if (_favSeries.isNotEmpty) _mediaFavoritesCarousel('Séries', _favSeries, tv),
       ],
@@ -6921,6 +6967,14 @@ class _HomeScreenState extends State<HomeScreen>
     final tv = _isTvDevice;
     final mediaSize = MediaQuery.sizeOf(context);
     final searchQuery = _searchCtrl.text.trim();
+    final normalizedSearch = _normaliseVideoText(searchQuery);
+    final musicSearchFirst = normalizedSearch.isNotEmpty && (
+      _searchArtists.any((item) => _normaliseVideoText(item.title) == normalizedSearch) ||
+      _searchAlbums.any((item) => _normaliseVideoText(item.title) == normalizedSearch) ||
+      _searchTracks.any((item) =>
+        _normaliseVideoText(item.artist) == normalizedSearch ||
+        _normaliseVideoText(item.title) == normalizedSearch)
+    );
     final globalTvMatches = _tvScreenKey.currentState?.searchCatalog(searchQuery, radios: false) ?? const <_KMTvChannel>[];
     final globalRadioMatches = _tvScreenKey.currentState?.searchCatalog(searchQuery, radios: true) ?? const <_KMTvChannel>[];
     final wideLayout = tv ||
@@ -6970,7 +7024,7 @@ class _HomeScreenState extends State<HomeScreen>
                 ),
                 child: Row(
                   children: [
-                    _mobileNavItem(Icons.home_rounded, 'Início', 0),
+                    _mobileNavItem(Icons.music_note_rounded, 'Música', 0),
                     _mobileNavItem(Icons.search_rounded, 'Pesquisa', 1),
                     _mobileNavItem(Icons.live_tv_rounded, 'TV', 3),
                     _mobileNavItem(Icons.movie_rounded, 'Filmes', 5),
@@ -7008,7 +7062,7 @@ class _HomeScreenState extends State<HomeScreen>
                                   alignment: Alignment.center,
                                   child: Row(mainAxisSize: MainAxisSize.min, children: [
                                     for (final item in const [
-                                      ('Início', 0), ('TV', 3),
+                                      ('Música', 0), ('TV', 3),
                                       ('Filmes', 5), ('Séries', 6), ('Favoritos', 7),
                                     ])
                                       Padding(
@@ -7218,6 +7272,7 @@ class _HomeScreenState extends State<HomeScreen>
                                                         firstItemFocusNode: tv ? _searchTrackResultFocus : null,
                                                       ),
                                                     ],
+                                                    if (musicSearchFirst) ..._searchMusicSections(wideLayout),
                                                     if (_searchMovies.isNotEmpty || _searchSeries.isNotEmpty) ...[
                                                       const Padding(
                                                         padding: EdgeInsets.only(left: 4, top: 8, bottom: 8),
@@ -7229,24 +7284,7 @@ class _HomeScreenState extends State<HomeScreen>
                                                       if (_searchSeries.isNotEmpty)
                                                         _searchMediaCarousel('Séries', _searchSeries, wideLayout),
                                                     ],
-                                                    if (_searchAlbums.isNotEmpty) ...[
-                                                      const SizedBox(height: 18),
-                                                      _carouselItems(title: 'Álbuns', items: _searchAlbums,
-                                                        tv: wideLayout, favAlbum: true,
-                                                        firstItemFocusNode: tv ? _searchAlbumResultFocus : null),
-                                                    ],
-                                                    if (_searchArtists.isNotEmpty) ...[
-                                                      const SizedBox(height: 18),
-                                                      _carouselItems(title: 'Artistas', items: _searchArtists,
-                                                        tv: wideLayout, circle: true,
-                                                        firstItemFocusNode: tv ? _searchArtistResultFocus : null),
-                                                    ],
-                                                    if (_searchTracks.isNotEmpty) ...[
-                                                      const SizedBox(height: 20),
-                                                      _trackList(title: 'Músicas', tracks: _searchTracks,
-                                                        tv: wideLayout, queueTitle: 'Pesquisa',
-                                                        firstItemFocusNode: tv ? _searchTrackResultFocus : null),
-                                                    ],
+                                                    if (!musicSearchFirst) ..._searchMusicSections(wideLayout),
                                                     if (globalTvMatches.isNotEmpty)
                                                       _searchChannelCarousel('Televisão', globalTvMatches, wideLayout, radios: false),
                                                     if (globalRadioMatches.isNotEmpty)

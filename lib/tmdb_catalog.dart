@@ -6,8 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
-import 'package:webview_flutter/webview_flutter.dart';
-import 'package:webview_flutter_android/webview_flutter_android.dart';
+import 'package:video_player/video_player.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 import 'nuvio_providers.dart' show KmMediaStream, KmMediaSubtitle, KmNuvioRules;
 
@@ -653,7 +652,13 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
     if (_trailerBusy) return;
     setState(() => _trailerBusy = true);
     try {
-      String? videoKey = _videos.isNotEmpty ? _videos.first['key']?.toString() : null;
+      final trailerEntry = _videos.cast<Map<String, dynamic>>().where((video) =>
+          (video['site'] ?? '').toString().toLowerCase() == 'youtube' &&
+          (video['type'] ?? '').toString().toLowerCase() == 'trailer' &&
+          (video['key'] ?? '').toString().trim().isNotEmpty).toList();
+      String? videoKey = trailerEntry.isNotEmpty
+          ? trailerEntry.first['key']?.toString()
+          : null;
       if (videoKey == null || videoKey.isEmpty) {
         final yt = YoutubeExplode();
         try {
@@ -1848,9 +1853,11 @@ class KmTrailerScreen extends StatefulWidget {
 }
 
 class _KmTrailerScreenState extends State<KmTrailerScreen> {
-  late final WebViewController _controller;
+  VideoPlayerController? _controller;
   bool _loading = true;
   bool _forcedLandscape = false;
+  String? _error;
+
   @override
   void initState() {
     super.initState();
@@ -1861,23 +1868,44 @@ class _KmTrailerScreenState extends State<KmTrailerScreen> {
         DeviceOrientation.landscapeRight,
       ]);
     }
-    _controller = WebViewController()
-      ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setBackgroundColor(Colors.black);
-    final platformController = _controller.platform;
-    if (platformController is AndroidWebViewController) {
-      unawaited(platformController.setMediaPlaybackRequiresUserGesture(false));
+    unawaited(_loadTrailer());
+  }
+
+  Future<void> _loadTrailer() async {
+    final yt = YoutubeExplode();
+    VideoPlayerController? player;
+    try {
+      final manifest = await yt.videos.streamsClient
+          .getManifest(widget.videoKey)
+          .timeout(const Duration(seconds: 20));
+      final stream = manifest.muxed.withHighestBitrate();
+      player = VideoPlayerController.networkUrl(stream.url);
+      await player.initialize().timeout(const Duration(seconds: 25));
+      if (!mounted) {
+        await player.dispose();
+        return;
+      }
+      setState(() {
+        _controller = player;
+        _loading = false;
+      });
+      await player.play();
+    } catch (_) {
+      await player?.dispose();
+      if (mounted) {
+        setState(() {
+          _error = 'Não foi possível reproduzir este trailer. Tenta novamente mais tarde.';
+          _loading = false;
+        });
+      }
+    } finally {
+      yt.close();
     }
-    _controller
-      ..setNavigationDelegate(NavigationDelegate(
-        onPageFinished: (_) { if (mounted) setState(() => _loading = false); },
-      ))
-      ..loadRequest(Uri.parse('https://www.youtube-nocookie.com/embed/' + widget.videoKey +
-        '?autoplay=1&rel=0&cc_load_policy=0&hl=pt-PT&cc_lang_pref=pt&iv_load_policy=3&playsinline=0'));
   }
 
   @override
   void dispose() {
+    _controller?.dispose();
     if (_forcedLandscape) {
       SystemChrome.setPreferredOrientations(const [DeviceOrientation.portraitUp]);
     }
@@ -1885,20 +1913,67 @@ class _KmTrailerScreenState extends State<KmTrailerScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: Colors.black,
-    body: Stack(children: [
-      Positioned.fill(child: WebViewWidget(controller: _controller)),
-      if (_loading) const Center(child: CircularProgressIndicator(color: _accent)),
-      Positioned(
-        top: MediaQuery.paddingOf(context).top + 8,
-        left: 8,
-        child: IconButton(
-          tooltip: 'Voltar',
-          onPressed: () => Navigator.of(context).pop(),
-          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+  Widget build(BuildContext context) {
+    final controller = _controller;
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: Stack(children: [
+        Positioned.fill(
+          child: Center(
+            child: _loading
+                ? const CircularProgressIndicator(color: _accent)
+                : _error != null
+                    ? Padding(
+                        padding: const EdgeInsets.all(28),
+                        child: Text(_error!, textAlign: TextAlign.center,
+                          style: const TextStyle(color: Colors.white70)),
+                      )
+                    : controller != null && controller.value.isInitialized
+                        ? AspectRatio(
+                            aspectRatio: controller.value.aspectRatio,
+                            child: VideoPlayer(controller),
+                          )
+                        : const SizedBox.shrink(),
+          ),
         ),
-      ),
-    ]),
-  );
+        if (controller != null && controller.value.isInitialized)
+          Positioned(
+            left: 16, right: 16, bottom: 18,
+            child: Row(children: [
+              IconButton(
+                tooltip: controller.value.isPlaying ? 'Pausar' : 'Reproduzir',
+                onPressed: () => setState(() {
+                  controller.value.isPlaying ? controller.pause() : controller.play();
+                }),
+                icon: Icon(controller.value.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                  color: Colors.white, size: 30),
+              ),
+              Expanded(child: VideoProgressIndicator(controller,
+                allowScrubbing: true, colors: const VideoProgressColors(
+                  playedColor: _accent, bufferedColor: Colors.white38,
+                  backgroundColor: Colors.white12,
+                ))),
+              const SizedBox(width: 10),
+              Text(_trailerTime(controller.value.position),
+                style: const TextStyle(color: Colors.white70, fontSize: 12)),
+            ]),
+          ),
+        Positioned(
+          top: MediaQuery.paddingOf(context).top + 8,
+          left: 8,
+          child: IconButton(
+            tooltip: 'Voltar',
+            onPressed: () => Navigator.of(context).pop(),
+            icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+          ),
+        ),
+      ]),
+    );
+  }
+
+  String _trailerTime(Duration value) {
+    final minutes = value.inMinutes;
+    final seconds = value.inSeconds.remainder(60);
+    return '$minutes:${seconds.toString().padLeft(2, '0')}';
+  }
 }
