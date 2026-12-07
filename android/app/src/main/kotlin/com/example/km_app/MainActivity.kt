@@ -79,6 +79,21 @@ class MainActivity : FlutterActivity() {
                 "nativeState" -> result.success(KMNativePlayer.state())
                 "pauseNative" -> { KMNativePlayer.pause(); result.success(true) }
                 "resumeNative" -> { KMNativePlayer.resume(); result.success(true) }
+                "audioTracksNative" -> result.success(KMNativePlayer.audioTracks())
+                "selectAudioTrackNative" -> {
+                    val group = call.argument<Number>("groupIndex")?.toInt() ?: -1
+                    val track = call.argument<Number>("trackIndex")?.toInt() ?: -1
+                    result.success(KMNativePlayer.selectAudioTrack(group, track))
+                }
+                "setPlaybackSpeedNative" -> {
+                    val speed = call.argument<Number>("speed")?.toFloat() ?: 1f
+                    KMNativePlayer.setPlaybackSpeed(speed)
+                    result.success(true)
+                }
+                "setVideoResizeModeNative" -> {
+                    KMNativePlayer.setVideoResizeMode(call.argument<String>("mode") ?: "fit")
+                    result.success(true)
+                }
                 "setVolumeNative" -> {
                     val volume = call.argument<Number>("volume")?.toFloat() ?: 1f
                     KMNativePlayer.setVolume(volume)
