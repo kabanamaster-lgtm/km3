@@ -5388,7 +5388,7 @@ class _HomeScreenState extends State<HomeScreen>
             if (_spotifyNewReleases.isNotEmpty) ...[
               const SizedBox(height: 22),
               _carouselItems(
-                title: 'Novos álbuns e singles',
+                title: 'Novos lançamentos globais',
                 items: _spotifyNewReleases,
                 tv: tv,
                 favAlbum: true,
