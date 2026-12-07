@@ -1961,12 +1961,30 @@ class _KmTrailerScreenState extends State<KmTrailerScreen> {
   }
 
   Future<void> _loadTrailer() async {
-    VideoPlayerController? pendingController;
-    try {
-      Uri? streamUri;
+    VideoPlayerController? controller;
 
-      // Prefer the extractor bundled with KM on Android. It resolves a
-      // playable HLS/muxed stream without opening the YouTube application.
+    Future<VideoPlayerController?> tryInitialize(Uri url) async {
+      final candidate = VideoPlayerController.networkUrl(
+        url,
+        httpHeaders: const {
+          'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36',
+          'Referer': 'https://www.youtube.com/',
+          'Origin': 'https://www.youtube.com',
+        },
+        videoPlayerOptions: VideoPlayerOptions(allowBackgroundPlayback: false),
+      );
+      try {
+        await candidate.initialize().timeout(const Duration(seconds: 30));
+        return candidate;
+      } catch (_) {
+        await candidate.dispose();
+        return null;
+      }
+    }
+
+    try {
+      // Prefer KM's bundled NewPipe extractor on Android. If the returned
+      // stream itself cannot be opened, continue to the YoutubeExplode fallback.
       if (defaultTargetPlatform == TargetPlatform.android) {
         try {
           final extracted = await const MethodChannel('km.newpipe/extractor')
@@ -1983,48 +2001,42 @@ class _KmTrailerScreenState extends State<KmTrailerScreen> {
           final parsed = Uri.tryParse(rawUrl);
           if (parsed != null &&
               (parsed.scheme == 'https' || parsed.scheme == 'http')) {
-            streamUri = parsed;
+            controller = await tryInitialize(parsed);
           }
         } catch (_) {
           // Fall through to the secondary extractor below.
         }
       }
 
-      // Keep playback inside KM on every platform, including fallback.
-      if (streamUri == null) {
+      if (controller == null) {
         final yt = YoutubeExplode();
         try {
           final manifest = await yt.videos.streamsClient
               .getManifest(widget.videoKey)
               .timeout(const Duration(seconds: 25));
-          streamUri = manifest.muxed.withHighestBitrate().url;
+          controller = await tryInitialize(
+            manifest.muxed.withHighestBitrate().url,
+          );
         } finally {
           yt.close();
         }
       }
 
-      final controller = VideoPlayerController.networkUrl(
-        streamUri,
-        httpHeaders: const {
-          'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36',
-          'Referer': 'https://www.youtube.com/',
-          'Origin': 'https://www.youtube.com',
-        },
-        videoPlayerOptions: VideoPlayerOptions(allowBackgroundPlayback: false),
-      );
-      pendingController = controller;
-      await controller.initialize().timeout(const Duration(seconds: 30));
+      final readyController = controller;
+      if (readyController == null) {
+        throw Exception('Nenhuma fonte de vídeo conseguiu abrir o trailer.');
+      }
       if (!mounted) {
-        await controller.dispose();
+        await readyController.dispose();
         return;
       }
       setState(() {
-        _controller = controller;
+        _controller = readyController;
         _loading = false;
       });
-      await controller.play();
+      await readyController.play();
     } catch (_) {
-      await pendingController?.dispose();
+      await controller?.dispose();
       if (mounted) {
         setState(() {
           _controller = null;
