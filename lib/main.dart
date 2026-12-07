@@ -2793,6 +2793,12 @@ class _HomeScreenState extends State<HomeScreen>
   Widget _searchMusicResults(bool tv) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
+      if (_searchTracks.isNotEmpty) ...[
+        const SizedBox(height: 20),
+        _trackList(title: 'Músicas', tracks: _searchTracks,
+          tv: tv, queueTitle: 'Pesquisa',
+          firstItemFocusNode: tv ? _searchTrackResultFocus : null),
+      ],
       if (_searchAlbums.isNotEmpty) ...[
         const SizedBox(height: 18),
         _carouselItems(title: 'Álbuns', items: _searchAlbums,
@@ -2804,12 +2810,6 @@ class _HomeScreenState extends State<HomeScreen>
         _carouselItems(title: 'Artistas', items: _searchArtists,
           tv: tv, circle: true,
           firstItemFocusNode: tv ? _searchArtistResultFocus : null),
-      ],
-      if (_searchTracks.isNotEmpty) ...[
-        const SizedBox(height: 20),
-        _trackList(title: 'Músicas', tracks: _searchTracks,
-          tv: tv, queueTitle: 'Pesquisa',
-          firstItemFocusNode: tv ? _searchTrackResultFocus : null),
       ],
     ],
   );
@@ -2837,12 +2837,12 @@ class _HomeScreenState extends State<HomeScreen>
     _focusSearchResultsWhenReady = false;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _tab != 1) return;
-      if (_searchArtists.isNotEmpty) {
-        _searchArtistResultFocus.requestFocus();
+      if (_searchTracks.isNotEmpty) {
+        _searchTrackResultFocus.requestFocus();
       } else if (_searchAlbums.isNotEmpty) {
         _searchAlbumResultFocus.requestFocus();
-      } else if (_searchTracks.isNotEmpty) {
-        _searchTrackResultFocus.requestFocus();
+      } else if (_searchArtists.isNotEmpty) {
+        _searchArtistResultFocus.requestFocus();
       } else {
         _searchFocus.requestFocus();
       }
@@ -2879,6 +2879,15 @@ class _HomeScreenState extends State<HomeScreen>
           .whereType<String>().where((value) => value.isNotEmpty).join(' ');
       final musicSearch = [musicQuery, musicQualifiers]
           .where((value) => value.isNotEmpty).join(' ').trim();
+      if (musicQuery.isEmpty) {
+        if (mounted) setState(() {
+          _searchTracks = [];
+          _searchArtists = [];
+          _searchAlbums = [];
+          _searching = false;
+        });
+        return;
+      }
       // Correspondência imediata com as faixas e coleções já carregadas nos Charts
       final lower = musicQuery.toLowerCase();
       final localTracks = _catalogTracksPool()
@@ -7331,7 +7340,7 @@ class _HomeScreenState extends State<HomeScreen>
                                                   ),
                                                   const Padding(
                                                     padding: EdgeInsets.only(left: 5, top: 7),
-                                                    child: Text('Filtros: ano:2024  género:ação  género:comédia',
+                                                    child: Text('Filtros: ano:2024 ou género:ação (ex.: Avatar ano:2009)',
                                                       style: TextStyle(color: Colors.white38, fontSize: 11)),
                                                   ),
                                                   if (_searching)
