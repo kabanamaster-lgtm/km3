@@ -483,13 +483,14 @@ class _KmMediaHomePreviewState extends State<KmMediaHomePreview> {
 }
 
 class KmMediaDetailsScreen extends StatefulWidget {
-  const KmMediaDetailsScreen({super.key, required this.item, required this.api, required this.isFavorite, required this.onToggleFavorite, this.wideLayout = false, this.onNavigate});
+  const KmMediaDetailsScreen({super.key, required this.item, required this.api, required this.isFavorite, required this.onToggleFavorite, this.wideLayout = false, this.onNavigate, this.onSettings});
   final KmMediaItem item;
   final KmTmdbService api;
   final bool wideLayout;
   final bool Function(KmMediaItem) isFavorite;
   final ValueChanged<KmMediaItem> onToggleFavorite;
   final ValueChanged<int>? onNavigate;
+  final VoidCallback? onSettings;
   @override
   State<KmMediaDetailsScreen> createState() => _KmMediaDetailsScreenState();
 }
@@ -744,6 +745,7 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
       SliverPersistentHeader(pinned: true, delegate: _KmDetailNavigationDelegate(
         tv: tv, currentTab: widget.item.kind == KmMediaKind.movie ? 5 : 6,
         onNavigate: widget.onNavigate,
+        onSettings: widget.onSettings,
       )),
       if (_loading)
         const SliverFillRemaining(child: Center(child: CircularProgressIndicator(color: _accent)))
@@ -839,6 +841,7 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
                 item: relatedItems[i], api: widget.api, wideLayout: widget.wideLayout,
                 isFavorite: widget.isFavorite, onToggleFavorite: widget.onToggleFavorite,
                 onNavigate: widget.onNavigate,
+                onSettings: widget.onSettings,
               ))),
             ),
           )),
@@ -866,25 +869,107 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
 }
 
 class _KmDetailNavigationDelegate extends SliverPersistentHeaderDelegate {
-  const _KmDetailNavigationDelegate({required this.tv, required this.currentTab, this.onNavigate});
+  const _KmDetailNavigationDelegate({
+    required this.tv,
+    required this.currentTab,
+    this.onNavigate,
+    this.onSettings,
+  });
   final bool tv;
   final int currentTab;
   final ValueChanged<int>? onNavigate;
-  @override double get minExtent => tv ? 58 : 52;
+  final VoidCallback? onSettings;
+  @override double get minExtent => tv ? 74 : 52;
   @override double get maxExtent => minExtent;
+
   @override
   Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
-    const items = <(String, IconData, int)>[
-      ('Início', Icons.home_rounded, 0),
-      ('Pesquisa', Icons.search_rounded, 1),
-      ('TV', Icons.live_tv_rounded, 3),
-      ('Filmes', Icons.movie_rounded, 5),
-      ('Séries', Icons.tv_rounded, 6),
-      ('Favoritos', Icons.favorite_rounded, 7),
+    const items = <(String, int)>[
+      ('Início', 0), ('Pesquisa', 1), ('TV', 3),
+      ('Filmes', 5), ('Séries', 6), ('Favoritos', 7),
     ];
+    if (tv) {
+      return Container(
+        color: Colors.black,
+        padding: const EdgeInsets.fromLTRB(20, 10, 20, 8),
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Container(
+                width: 46, height: 46,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: const Color(0xFF090909),
+                  borderRadius: BorderRadius.circular(13),
+                  border: Border.all(color: _accent.withOpacity(.78), width: 1.35),
+                ),
+                child: const Text('KM', style: TextStyle(
+                  color: Colors.white, fontSize: 18,
+                  fontWeight: FontWeight.w900, letterSpacing: -1,
+                )),
+              ),
+            ),
+            Align(
+              alignment: Alignment.center,
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                for (final item in items)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 3),
+                    child: Focus(
+                      canRequestFocus: true,
+                      child: Builder(builder: (context) {
+                        final focused = Focus.of(context).hasFocus;
+                        return InkWell(
+                          borderRadius: BorderRadius.circular(18),
+                          onTap: onNavigate == null ? null : () => onNavigate!(item.$2),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                            decoration: BoxDecoration(
+                              color: currentTab == item.$2 ? Colors.white.withOpacity(.12) : Colors.transparent,
+                              borderRadius: BorderRadius.circular(18),
+                              border: Border.all(
+                                color: focused ? _accent.withOpacity(.9) :
+                                  currentTab == item.$2 ? _accent.withOpacity(.85) : Colors.white.withOpacity(.08),
+                                width: focused ? 1.8 : 1,
+                              ),
+                            ),
+                            child: Text(item.$1, style: TextStyle(
+                              color: currentTab == item.$2 ? Colors.white : Colors.white70,
+                              fontSize: 12,
+                              fontWeight: currentTab == item.$2 ? FontWeight.w800 : FontWeight.w600,
+                            )),
+                          ),
+                        );
+                      }),
+                    ),
+                  ),
+              ]),
+            ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                IconButton(
+                  tooltip: 'Pesquisa',
+                  onPressed: onNavigate == null ? null : () => onNavigate!(1),
+                  icon: Icon(Icons.search_rounded,
+                    color: currentTab == 1 ? Colors.white : Colors.white70, size: 25),
+                ),
+                IconButton(
+                  tooltip: 'Definições',
+                  onPressed: onSettings,
+                  icon: const Icon(Icons.tune_rounded, color: Colors.white70, size: 22),
+                ),
+              ]),
+            ),
+          ],
+        ),
+      );
+    }
     return Container(
       color: Colors.black,
-      padding: EdgeInsets.symmetric(horizontal: tv ? 30 : 10, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: Row(children: [
@@ -893,19 +978,17 @@ class _KmDetailNavigationDelegate extends SliverPersistentHeaderDelegate {
               padding: const EdgeInsets.symmetric(horizontal: 3),
               child: InkWell(
                 borderRadius: BorderRadius.circular(22),
-                onTap: onNavigate == null ? null : () => onNavigate!(item.$3),
+                onTap: onNavigate == null ? null : () => onNavigate!(item.$2),
                 child: Container(
-                  padding: EdgeInsets.symmetric(horizontal: tv ? 16 : 11, vertical: 9),
+                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
                   decoration: BoxDecoration(
-                    color: currentTab == item.$3 ? _accent.withOpacity(.18) : Colors.white.withOpacity(.045),
+                    color: currentTab == item.$2 ? _accent.withOpacity(.18) : Colors.white.withOpacity(.045),
                     borderRadius: BorderRadius.circular(22),
-                    border: Border.all(color: currentTab == item.$3 ? _accent : Colors.white12),
+                    border: Border.all(color: currentTab == item.$2 ? _accent : Colors.white12),
                   ),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(item.$2, size: tv ? 18 : 16, color: currentTab == item.$3 ? Colors.white : Colors.white70),
-                    const SizedBox(width: 6),
-                    Text(item.$1, style: TextStyle(color: Colors.white, fontSize: tv ? 12 : 11, fontWeight: FontWeight.w700)),
-                  ]),
+                  child: Text(item.$1, style: const TextStyle(
+                    color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700,
+                  )),
                 ),
               ),
             ),
@@ -913,8 +996,11 @@ class _KmDetailNavigationDelegate extends SliverPersistentHeaderDelegate {
       ),
     );
   }
-  @override bool shouldRebuild(covariant _KmDetailNavigationDelegate oldDelegate) =>
-      oldDelegate.tv != tv || oldDelegate.currentTab != currentTab || oldDelegate.onNavigate != onNavigate;
+
+  @override
+  bool shouldRebuild(covariant _KmDetailNavigationDelegate oldDelegate) =>
+      oldDelegate.tv != tv || oldDelegate.currentTab != currentTab ||
+      oldDelegate.onNavigate != onNavigate || oldDelegate.onSettings != onSettings;
 }
 
 class _Pill extends StatelessWidget {
