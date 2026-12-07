@@ -238,8 +238,11 @@ internal object KMNativePlayer {
                     .build()
             ))
         }
-        val source = DefaultMediaSourceFactory(TorrentInputDataSource.Factory(torrent))
-            .createMediaSource(itemBuilder.build())
+        val torrentFileSize = (args?.get("torrentFileSize") as? Number)?.toLong()
+            ?: file.length()
+        val source = DefaultMediaSourceFactory(
+            TorrentInputDataSource.Factory(torrent, torrentFileSize)
+        ).createMediaSource(itemBuilder.build())
         lastError = null
         p.setMediaSource(source)
         p.prepare()
@@ -343,19 +346,39 @@ internal class KMExoPlayerPlatformView(
     override fun dispose() { KMNativePlayer.detach(playerView) }
 }
 
-private class TorrentInputDataSource(private val torrent: Torrent) : DataSource {
+private class TorrentInputDataSource(
+    private val torrent: Torrent,
+    private val totalLength: Long
+) : DataSource {
     private var input: InputStream? = null
     private var currentUri: Uri? = null
-    private var fileLength = C.LENGTH_UNSET.toLong()
+    private var bytesRemaining = C.LENGTH_UNSET.toLong()
 
     override fun addTransferListener(transferListener: TransferListener) = Unit
 
     override fun open(dataSpec: DataSpec): Long {
         currentUri = dataSpec.uri
-        val file = torrent.videoFile
-        fileLength = file.length().takeIf { it > 0L } ?: C.LENGTH_UNSET.toLong()
+        val actualLength = totalLength.takeIf { it > 0L }
+            ?: torrent.videoFile.length().takeIf { it > 0L }
+            ?: C.LENGTH_UNSET.toLong()
+        val lengthFromPosition = if (actualLength != C.LENGTH_UNSET.toLong()) {
+            (actualLength - dataSpec.position).coerceAtLeast(0L)
+        } else {
+            C.LENGTH_UNSET.toLong()
+        }
+        bytesRemaining = when {
+            dataSpec.length != C.LENGTH_UNSET.toLong() &&
+                lengthFromPosition != C.LENGTH_UNSET.toLong() ->
+                minOf(dataSpec.length, lengthFromPosition)
+            dataSpec.length != C.LENGTH_UNSET.toLong() -> dataSpec.length
+            else -> lengthFromPosition
+        }
+
         val stream = torrent.videoStream
-        torrent.setInterestedBytes(dataSpec.position)
+        if (lengthFromPosition == C.LENGTH_UNSET.toLong() ||
+            lengthFromPosition > 0L) {
+            torrent.setInterestedBytes(dataSpec.position)
+        }
         var remaining = dataSpec.position
         while (remaining > 0L) {
             val skipped = stream.skip(remaining)
@@ -368,19 +391,22 @@ private class TorrentInputDataSource(private val torrent: Torrent) : DataSource 
             }
         }
         input = stream
-        return when {
-            dataSpec.length != C.LENGTH_UNSET.toLong() -> dataSpec.length
-            fileLength != C.LENGTH_UNSET.toLong() ->
-                (fileLength - dataSpec.position).coerceAtLeast(0L)
-            else -> C.LENGTH_UNSET.toLong()
-        }
+        return bytesRemaining
     }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
         if (length == 0) return 0
+        if (bytesRemaining == 0L) return C.RESULT_END_OF_INPUT
         val stream = input ?: throw IOException("Torrent stream is not open.")
-        val count = stream.read(buffer, offset, length)
-        return if (count < 0) C.RESULT_END_OF_INPUT else count
+        val requested = if (bytesRemaining > 0L) {
+            minOf(length.toLong(), bytesRemaining).toInt()
+        } else {
+            length
+        }
+        val count = stream.read(buffer, offset, requested)
+        if (count < 0) return C.RESULT_END_OF_INPUT
+        if (bytesRemaining != C.LENGTH_UNSET.toLong()) bytesRemaining -= count
+        return count
     }
 
     override fun getUri(): Uri? = currentUri
@@ -393,11 +419,16 @@ private class TorrentInputDataSource(private val torrent: Torrent) : DataSource 
         } finally {
             input = null
             currentUri = null
+            bytesRemaining = C.LENGTH_UNSET.toLong()
         }
     }
 
-    class Factory(private val torrent: Torrent) : DataSource.Factory {
-        override fun createDataSource(): DataSource = TorrentInputDataSource(torrent)
+    class Factory(
+        private val torrent: Torrent,
+        private val totalLength: Long
+    ) : DataSource.Factory {
+        override fun createDataSource(): DataSource =
+            TorrentInputDataSource(torrent, totalLength)
     }
 }
 

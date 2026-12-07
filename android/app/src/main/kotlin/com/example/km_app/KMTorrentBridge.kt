@@ -50,11 +50,22 @@ internal object KMTorrentBridge {
                 if (currentGeneration != generation) return
                 try {
                     val files = torrent.fileNames
-                    if (selectedFileIndex >= 0 && selectedFileIndex < files.size) {
-                        torrent.setSelectedFileIndex(selectedFileIndex)
+                    val fileStorage = torrent.torrentHandle.torrentFile().files()
+                    val chosenIndex = if (selectedFileIndex >= 0 &&
+                        selectedFileIndex < fileStorage.numFiles()) {
+                        selectedFileIndex
                     } else {
-                        torrent.setLargestFile()
+                        (0 until fileStorage.numFiles())
+                            .maxByOrNull { fileStorage.fileSize(it) } ?: 0
                     }
+                    torrent.setSelectedFileIndex(chosenIndex)
+                    val fileSize = fileStorage.fileSize(chosenIndex)
+                    val playbackArgs = mutableMapOf<String, Any?>()
+                    activeArgs?.forEach { (key, value) ->
+                        if (key != null) playbackArgs[key.toString()] = value
+                    }
+                    playbackArgs["torrentFileSize"] = fileSize
+                    activeArgs = playbackArgs
                     torrent.startDownload()
                 } catch (error: Exception) {
                     if (currentGeneration == generation) {
