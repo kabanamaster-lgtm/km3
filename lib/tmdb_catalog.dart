@@ -1831,7 +1831,9 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
 
   void _scheduleHide() {
     _hideTimer?.cancel();
-    if (!_playing) return;
+    // Keep controls available to a TV remote: hiding the focused control can
+    // strand D-pad focus on a widget that no longer exists.
+    if (!_playing || widget.wideLayout) return;
     _hideTimer = Timer(const Duration(seconds: 6), () {
       if (mounted && _playing) setState(() => _controlsVisible = false);
     });
