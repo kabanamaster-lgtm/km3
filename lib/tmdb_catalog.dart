@@ -2202,14 +2202,14 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
           if (_controlsVisible)
             SafeArea(child: Column(children: [
               Row(children: [
-                IconButton(onPressed: _close, icon: const Icon(Icons.arrow_back_rounded, color: Colors.white)),
+                IconButton(autofocus: widget.wideLayout, iconSize: widget.wideLayout ? 30 : 24, onPressed: _close, icon: const Icon(Icons.arrow_back_rounded, color: Colors.white)),
                 Expanded(child: Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis,
                   style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800))),
-                IconButton(tooltip: 'Escolher fonte', onPressed: _showSources,
+                IconButton(iconSize: widget.wideLayout ? 30 : 24, tooltip: 'Escolher fonte', onPressed: _showSources,
                   icon: const Icon(Icons.video_library_rounded, color: Colors.white70)),
-                IconButton(tooltip: 'Legendas e tamanho', onPressed: _showSubtitles,
+                IconButton(iconSize: widget.wideLayout ? 30 : 24, tooltip: 'Legendas e tamanho', onPressed: _showSubtitles,
                   icon: Icon(Icons.subtitles_rounded, color: _selectedSubtitle == null ? Colors.white70 : _accent)),
-                IconButton(tooltip: 'Opções do leitor', onPressed: _showPlayerOptions,
+                IconButton(iconSize: widget.wideLayout ? 30 : 24, tooltip: 'Opções do leitor', onPressed: _showPlayerOptions,
                   icon: const Icon(Icons.tune_rounded, color: Colors.white70)),
               ]),
               const Spacer(),
@@ -2237,7 +2237,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
                   ]),
                   const SizedBox(height: 8),
                   Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    IconButton(onPressed: () => _seekTo(_positionMs - 10000), icon: const Icon(Icons.replay_10_rounded, color: Colors.white, size: 30)),
+                    IconButton(iconSize: widget.wideLayout ? 42 : 30, onPressed: () => _seekTo(_positionMs - 10000), icon: Icon(Icons.replay_10_rounded, color: Colors.white, size: widget.wideLayout ? 38 : 30)),
                     const SizedBox(width: 18),
                     IconButton(
                       focusNode: _playPauseFocusNode,
@@ -2246,7 +2246,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
                       icon: Icon(_playing ? Icons.pause_circle_filled_rounded : Icons.play_circle_fill_rounded, color: Colors.white),
                     ),
                     const SizedBox(width: 18),
-                    IconButton(onPressed: () => _seekTo(_positionMs + 30000), icon: const Icon(Icons.forward_30_rounded, color: Colors.white, size: 30)),
+                    IconButton(iconSize: widget.wideLayout ? 42 : 30, onPressed: () => _seekTo(_positionMs + 30000), icon: Icon(Icons.forward_30_rounded, color: Colors.white, size: widget.wideLayout ? 38 : 30)),
                   ]),
                   const SizedBox(height: 6),
                   Text(widget.streams[_sourceIndex].name, maxLines: 1, overflow: TextOverflow.ellipsis,
