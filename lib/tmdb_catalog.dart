@@ -1,3 +1,4 @@
+import 'stremio_addons.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -509,14 +510,45 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
     setState(() => _playbackBusy = true);
     try {
       final mediaType = widget.item.kind == KmMediaKind.movie ? 'movie' : 'tv';
-      final directStreams = await _registry.findStreams(
+      final nuvioStreams = await _registry.findStreams(
         tmdbId: widget.item.id,
         mediaType: mediaType,
         seasonNumber: seasonNumber,
         episodeNumber: episodeNumber,
-      );
+      ).catchError((_) => <KmMediaStream>[]);
+      final imdbId = (_data?['external_ids'] as Map?)?['imdb_id']?.toString();
+      var stremioStreams = <KmMediaStream>[];
+      if (imdbId != null && imdbId.startsWith('tt')) {
+        final addonUrls = await KmStremioAddonSettings.load();
+        if (addonUrls.isNotEmpty) {
+          final client = KmStremioAddonClient();
+          try {
+            stremioStreams = await client.findStreams(
+              manifestUrls: addonUrls,
+              mediaType: widget.item.kind == KmMediaKind.movie ? 'movie' : 'series',
+              imdbId: imdbId,
+              seasonNumber: seasonNumber,
+              episodeNumber: episodeNumber,
+            );
+          } finally { client.dispose(); }
+        }
+      }
       if (!mounted) return;
-      final playableStreams = directStreams.where((stream) => stream.isDirectHttp).toList();
+      final combined = <String, KmMediaStream>{};
+      for (final stream in [...nuvioStreams, ...stremioStreams]) {
+        if (stream.isDirectHttp) combined.putIfAbsent(stream.url!, () => stream);
+      }
+      final playableStreams = combined.values.toList()
+        ..sort((a, b) {
+          int rank(KmMediaStream s) {
+            if (s.qualityHeight == 1080) return 0;
+            if (s.qualityHeight == 720) return 1;
+            if (s.quality == 'Auto') return 2;
+            if (s.qualityHeight != null) return 3;
+            return 4;
+          }
+          return rank(a).compareTo(rank(b));
+        });
       if (playableStreams.isEmpty) throw Exception('Os plugins não devolveram ligações HTTP reproduzíveis.');
       final playbackTitle = episodeTitle == null
           ? widget.item.title
