@@ -796,6 +796,7 @@ class _HomeScreenState extends State<HomeScreen>
   double _musicVideoAspectRatio = 16 / 9;
   KMTrack? _cur;
   final GlobalKey<_KMTvScreenState> _tvScreenKey = GlobalKey<_KMTvScreenState>();
+  final GlobalKey<_KMTvScreenState> _radioScreenKey = GlobalKey<_KMTvScreenState>();
 
   @override
   void initState() {
@@ -2207,15 +2208,19 @@ class _HomeScreenState extends State<HomeScreen>
 
   Future<void> _syncPlaybackForTab(int idx, int previousTab) async {
     if (idx == 3) {
-      // Entrar na TV interrompe imediatamente qualquer música e remove
-      // o miniplayer antes de iniciar/retomar o canal selecionado.
+      await _radioScreenKey.currentState?.pauseForTab();
       await _pauseMusicForTv();
       await _tvScreenKey.currentState?.activateForTab();
       return;
     }
+    if (idx == 4) {
+      await _tvScreenKey.currentState?.pauseForTab();
+      await _pauseMusicForTv();
+      await _radioScreenKey.currentState?.activateForTab();
+      return;
+    }
+    if (previousTab == 4) await _radioScreenKey.currentState?.pauseForTab();
     if (previousTab == 3) {
-      // A emissão TV permanece ativa em segundo plano e passa para o mini
-      // player. Só _playAt, ao iniciar outra música, a interrompe.
       if (_tvScreenKey.currentState?.hasPlayer == true) {
         if (mounted) setState(() => _lastMiniPlayer = 'tv');
       } else if (_cur != null) {
@@ -2225,11 +2230,11 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   void _selectTab(int idx) {
-    if (idx < 0 || idx > 3) return;
+    if (idx < 0 || idx > 4) return;
     final previousTab = _tab;
     setState(() {
       _tab = idx;
-      if (idx == 3) {
+      if (idx == 3 || idx == 4) {
         _minimized = false;
         _miniPlayerControlsVisible = false;
         _lastMiniPlayer = 'none';
@@ -6940,6 +6945,7 @@ class _HomeScreenState extends State<HomeScreen>
                     _mobileNavItem(Icons.search_rounded, 'Pesquisa', 1),
                     _mobileNavItem(Icons.favorite_rounded, 'Favoritos', 2),
                     _mobileNavItem(Icons.live_tv_rounded, 'TV', 3),
+                    _mobileNavItem(Icons.radio_rounded, 'Rádios', 4),
                   ],
                 ),
               ),
@@ -6987,16 +6993,17 @@ class _HomeScreenState extends State<HomeScreen>
                                         for (final e in [
                                           'Início',
                                           'Favoritos',
-                                          'TV'
+                                          'TV',
+                                          'Rádios',
                                         ].asMap().entries)
                                           Padding(
                                             padding: const EdgeInsets.symmetric(
                                                 horizontal: 3),
                                             child: _CardBtn(
                                               radius: 22,
-                                              active: _tab == (e.key == 0 ? 0 : e.key + 1),
+                                              active: _tab == (e.key == 0 ? 0 : e.key == 1 ? 2 : e.key == 2 ? 3 : 4),
                                               autofocus: e.key == 0 && _tab == 0,
-                                              onTap: () => _selectTab(e.key == 0 ? 0 : e.key + 1),
+                                              onTap: () => _selectTab(e.key == 0 ? 0 : e.key == 1 ? 2 : e.key == 2 ? 3 : 4),
                                               child: Container(
                                                 padding:
                                                     const EdgeInsets.symmetric(
@@ -7009,12 +7016,12 @@ class _HomeScreenState extends State<HomeScreen>
                                                 ),
                                                 child: Text(e.value,
                                                     style: TextStyle(
-                                                        color: _tab == (e.key == 0 ? 0 : e.key + 1)
+                                                        color: _tab == (e.key == 0 ? 0 : e.key == 1 ? 2 : e.key == 2 ? 3 : 4)
                                                             ? Colors.white
                                                             : Colors.white.withOpacity(0.72),
                                                         fontSize: 12,
                                                         fontWeight:
-                                                            _tab == (e.key == 0 ? 0 : e.key + 1)
+                                                            _tab == (e.key == 0 ? 0 : e.key == 1 ? 2 : e.key == 2 ? 3 : 4)
                                                                 ? FontWeight
                                                                     .w700
                                                                 : FontWeight
@@ -7101,7 +7108,7 @@ class _HomeScreenState extends State<HomeScreen>
                             child: CircularProgressIndicator(
                                 color: kBluePrimary))
                         : IndexedStack(
-                            index: _tab == 3 ? 1 : 0,
+                            index: _tab == 3 ? 1 : _tab == 4 ? 2 : 0,
                             children: [
                               Center(
                             child: ConstrainedBox(
@@ -7296,6 +7303,25 @@ class _HomeScreenState extends State<HomeScreen>
                                  isTvDevice: tv,
                                  wideLayout: wideLayout,
                               ),
+
+                              KMTvScreen(
+                                key: _radioScreenKey,
+                                embedded: true,
+                                radioMode: true,
+                                onPlaybackStarted: () {
+                                  if (!mounted) return;
+                                  unawaited(_tvScreenKey.currentState?.pauseForTab());
+                                  unawaited(_newPipeChannel.invokeMethod('pauseNative').catchError((_) {}));
+                                  setState(() {
+                                    _nativePlaying = false;
+                                    _lastMiniPlayer = 'none';
+                                    _minimized = false;
+                                    _miniPlayerControlsVisible = false;
+                                  });
+                                },
+                                isTvDevice: tv,
+                                wideLayout: wideLayout,
+                              ),
                             ]),
                   ),
                   if (_tab != 3 && _lastMiniPlayer == 'tv' &&
@@ -7325,6 +7351,45 @@ class _HomeScreenState extends State<HomeScreen>
 
 
 
+
+class _RadioWaveform extends StatefulWidget {
+  final bool active;
+  const _RadioWaveform({required this.active});
+  @override
+  State<_RadioWaveform> createState() => _RadioWaveformState();
+}
+class _RadioWaveformState extends State<_RadioWaveform>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(vsync: this,
+      duration: const Duration(milliseconds: 1050))..repeat();
+  }
+  @override
+  void dispose() { _controller.dispose(); super.dispose(); }
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: _controller,
+    builder: (context, _) => SizedBox(height: 34, width: 190,
+      child: Row(mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: List.generate(25, (i) {
+          final phase = _controller.value * math.pi * 2 + i * 0.62;
+          final pulse = math.sin(phase).abs() * 0.72 + 0.18;
+          return Container(
+            width: 3, height: widget.active ? 5 + pulse * 26 : 4,
+            margin: const EdgeInsets.symmetric(horizontal: 1.4),
+            decoration: BoxDecoration(
+              color: widget.active ? kBlueSoft.withOpacity(0.9) : Colors.white24,
+              borderRadius: BorderRadius.circular(4)),
+          );
+        }),
+      ),
+    ),
+  );
+}
 
 class _TvPill extends StatelessWidget {
   final String label;
@@ -7387,7 +7452,8 @@ class KMTvScreen extends StatefulWidget {
   final VoidCallback? onStateChanged;
   final VoidCallback? onOpenTvTab;
   final bool isTvDevice;
-  const KMTvScreen({super.key, this.embedded = false, this.wideLayout = false, this.onPlaybackStarted, this.onStateChanged, this.onOpenTvTab, this.isTvDevice = false});
+  final bool radioMode;
+  const KMTvScreen({super.key, this.embedded = false, this.wideLayout = false, this.onPlaybackStarted, this.onStateChanged, this.onOpenTvTab, this.isTvDevice = false, this.radioMode = false});
   @override
   State<KMTvScreen> createState() => _KMTvScreenState();
 }
@@ -7411,6 +7477,7 @@ class _KMTvScreenState extends State<KMTvScreen> {
   String _filter = '';
   Timer? _hideTimer;
   Timer? _epgRefreshTimer;
+  bool get _isRadio => widget.radioMode;
   bool get hasPlayer => _player != null && _selected >= 0 && _selected < _channels.length;
   bool get hasSelection => _selected >= 0 && _selected < _channels.length;
   Future<void> stopPlayback() async {
@@ -7451,6 +7518,17 @@ class _KMTvScreenState extends State<KMTvScreen> {
   }
 
 Future<void> activateForTab() async {
+    if (_isRadio) {
+      if (_channels.isEmpty) return;
+      if (_selected >= 0 && _selected < _channels.length) {
+        final controller = _player;
+        if (controller != null && controller.value.isInitialized && !controller.value.isPlaying) {
+          await controller.play();
+          if (mounted) setState(() {});
+        }
+      }
+      return;
+    }
     if (_channels.isEmpty) {
       if (!_loading) {
         await _loadChannels();
@@ -7580,15 +7658,20 @@ Future<void> activateForTab() async {
   // Só canais nacionais portugueses; exclui rádios, áudio e canais estrangeiros.
   bool _isPortugueseTvChannel(String name, String group, String url, String tvgId) {
     final n = name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
-    // Grupo TVI + CNN Portugal + CNN Internacional.
-    return n.startsWith('tvi') ||
-        n.startsWith('vmaistvi') ||
-        n.startsWith('vtvi') ||
-        n == 'cnn' ||
-        n == 'cnninternational' ||
-        n.startsWith('cnnint') ||
-        n == 'cnnportugal' ||
+    return n.startsWith('tvi') || n.startsWith('vmaistvi') ||
+        n.startsWith('vtvi') || n == 'cnn' || n == 'cnninternational' ||
+        n.startsWith('cnnint') || n == 'cnnportugal' ||
         n.startsWith('cnnportugalhd');
+  }
+
+  bool _isRadioChannel(String name, String group) {
+    final g = group.toLowerCase().replaceAll('á', 'a').replaceAll('ã', 'a')
+        .replaceAll('é', 'e').replaceAll('ó', 'o');
+    final n = name.toLowerCase().replaceAll('á', 'a').replaceAll('ã', 'a')
+        .replaceAll('é', 'e').replaceAll('ó', 'o');
+    return g.contains('radio') ||
+        (g.trim().isEmpty && (n.contains('radio') ||
+          RegExp(r'\b(fm|am)\b').hasMatch(n)));
   }
 
 
@@ -7606,6 +7689,10 @@ Future<void> activateForTab() async {
         return false;
       }
       final contentType = (response.headers['content-type'] ?? '').toLowerCase();
+      if (contentType.startsWith('audio/')) {
+        await response.stream.listen((_) {}).cancel();
+        return true;
+      }
       if (contentType.contains('text/html') ||
           contentType.contains('application/json')) {
         await response.stream.listen((_) {}).cancel();
@@ -7640,7 +7727,7 @@ Future<void> activateForTab() async {
     try {
       // A grelha de canais e a reprodução arrancam sem esperar pelo EPG.
       // O guia é carregado em paralelo e atualizado depois do primeiro canal iniciar.
-      final epgFuture = _client.get(Uri.parse(_epgUrl)).timeout(const Duration(seconds: 40));
+      final epgFuture = _isRadio ? null : _client.get(Uri.parse(_epgUrl)).timeout(const Duration(seconds: 40));
       final playlistResponse = await _client.get(Uri.parse(_m3uUrl)).timeout(const Duration(seconds: 30));
       if (playlistResponse.statusCode < 200 || playlistResponse.statusCode >= 300) throw Exception('M3U HTTP error');
       final channels = <_KMTvChannel>[];
@@ -7654,13 +7741,15 @@ Future<void> activateForTab() async {
           name = line.contains(',') ? _decode(line.substring(line.lastIndexOf(',') + 1)) : 'Canal';
         } else if (line.isNotEmpty && !line.startsWith('#') && name != null) {
           final uri = Uri.tryParse(line);
-          if (uri != null && (uri.scheme == 'http' || uri.scheme == 'https') &&
-              _isPortugueseTvChannel(name!, group ?? '', line, id ?? '')) {
-            channels.add(_KMTvChannel(name: name!, url: line, id: id ?? '', logo: logo ?? '', group: group ?? 'Portugal'));
+          final matches = _isRadio ? _isRadioChannel(name!, group ?? '')
+              : _isPortugueseTvChannel(name!, group ?? '', line, id ?? '');
+          if (uri != null && (uri.scheme == 'http' || uri.scheme == 'https') && matches) {
+            channels.add(_KMTvChannel(name: name!, url: line, id: id ?? '', logo: logo ?? '', group: group ?? (_isRadio ? 'Rádios' : 'Portugal')));
           }
           name = null; id = null; logo = null; group = null;
         }
       }
+      if (_isRadio) channels.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
       // CNN Portugal fica no topo; CNN Internacional fica no fim.
       int priority(_KMTvChannel channel) {
         final n = channel.name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
@@ -7671,30 +7760,27 @@ Future<void> activateForTab() async {
         return 3;
       }
 
-      channels.sort((a, b) {
-        final p = priority(a).compareTo(priority(b));
-        return p != 0 ? p : a.name.toLowerCase().compareTo(b.name.toLowerCase());
-      });
+      if (!_isRadio) {
+        channels.sort((a, b) {
+          final p = priority(a).compareTo(priority(b));
+          return p != 0 ? p : a.name.toLowerCase().compareTo(b.name.toLowerCase());
+        });
+      }
 
       // Não mostrar entradas que sejam páginas web, streams mortos ou respostas
       // HTML de portais. Testar um pequeno intervalo do stream antes de o listar.
-      final candidates = channels.take(80).toList();
+      final candidates = channels.take(_isRadio ? 120 : 80).toList();
       final playableChannels = <_KMTvChannel>[];
-      // Validar em lotes até obter o máximo de 35 canais apresentados.
-      // Evita testar dezenas de streams desnecessários e acelera o arranque.
-      for (var start = 0;
-          start < candidates.length && playableChannels.length < 35;
-          start += 10) {
+      final displayLimit = _isRadio ? 80 : 35;
+      for (var start = 0; start < candidates.length && playableChannels.length < displayLimit; start += 10) {
         final batch = candidates.skip(start).take(10).toList();
         final checks = await Future.wait(batch.map(_isPlayableStream));
         for (var i = 0; i < batch.length; i++) {
           if (checks[i]) playableChannels.add(batch[i]);
         }
       }
-      channels
-        ..clear()
-        ..addAll(playableChannels);
-      if (channels.length > 35) channels.removeRange(35, channels.length);
+      channels..clear()..addAll(playableChannels);
+      if (channels.length > displayLimit) channels.removeRange(displayLimit, channels.length);
       if (!mounted) return;
       setState(() {
         _channels..clear()..addAll(channels);
@@ -7706,12 +7792,10 @@ Future<void> activateForTab() async {
         return;
       }
 
-      // A lista e o guia carregam em segundo plano; a emissão só começa
-      // quando o utilizador abre explicitamente o separador TV.
-
+      if (_isRadio) return;
       final programmes = <_KMTvProgramme>[];
       try {
-        final epgResponse = await epgFuture;
+        final epgResponse = await epgFuture!;
         if (epgResponse.statusCode >= 200 && epgResponse.statusCode < 300) {
           final xml = XmlDocument.parse(utf8.decode(epgResponse.bodyBytes, allowMalformed: true));
           String normaliseEpgName(String value) =>
@@ -8128,7 +8212,7 @@ Future<void> activateForTab() async {
 
     final hasPlayer = _player != null && _selected >= 0 && _selected < _channels.length;
     final playlist = _channelPlaylist(shown, tv);
-    final guide = _tvSection == 1 ? _guideView(allMatching, tv, now) : null;
+    final guide = !_isRadio && _tvSection == 1 ? _guideView(allMatching, tv, now) : null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -8138,13 +8222,14 @@ Future<void> activateForTab() async {
           child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(children: [
-              tab('Em direto', Icons.live_tv_rounded, _tvSection == 0,
-                () => setState(() { _tvSection = 0; _showGuide = false; })),
-              const SizedBox(width: 7),
-              tab('Programação', Icons.calendar_month_rounded, _tvSection == 1,
-                () => setState(() { _tvSection = 1; _showGuide = true; })),
-
-              if (!_loading && _programmes.isNotEmpty) ...[
+              if (!_isRadio) ...[
+                tab('Em direto', Icons.live_tv_rounded, _tvSection == 0,
+                  () => setState(() { _tvSection = 0; _showGuide = false; })),
+                const SizedBox(width: 7),
+                tab('Programação', Icons.calendar_month_rounded, _tvSection == 1,
+                  () => setState(() { _tvSection = 1; _showGuide = true; })),
+              ],
+              if (!_isRadio && !_loading && _programmes.isNotEmpty) ...[
                 const SizedBox(width: 12),
                 const Row(children: [
                   Icon(Icons.circle, color: Color(0xFFE50935), size: 7),
@@ -8162,7 +8247,7 @@ Future<void> activateForTab() async {
             onChanged: (v) => setState(() => _filter = v),
             style: const TextStyle(color: Colors.white, fontSize: 14),
             decoration: InputDecoration(
-              hintText: 'Pesquisar canais',
+              hintText: _isRadio ? 'Pesquisar rádios' : 'Pesquisar canais',
               hintStyle: const TextStyle(color: Colors.white38),
               prefixIcon: const Icon(Icons.search_rounded, color: Colors.white54),
               filled: true, fillColor: Colors.white.withOpacity(0.055),
@@ -8184,9 +8269,9 @@ Future<void> activateForTab() async {
               ? Center(child: Padding(
                   padding: const EdgeInsets.all(24),
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    const Icon(Icons.live_tv_rounded, color: Colors.white38, size: 44),
+                    Icon(_isRadio ? Icons.radio_rounded : Icons.live_tv_rounded, color: Colors.white38, size: 44),
                     const SizedBox(height: 12),
-                    Text(_message ?? 'Não foram encontrados canais nesta lista.',
+                    Text(_message ?? (_isRadio ? 'Não foram encontradas rádios nesta lista.' : 'Não foram encontrados canais nesta lista.'),
                       textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70)),
                     const SizedBox(height: 16),
                     FilledButton.icon(onPressed: _loadChannels,
@@ -8217,7 +8302,7 @@ Future<void> activateForTab() async {
                               children: [
                                 const Padding(
                                   padding: EdgeInsets.only(bottom: 10),
-                                  child: Text('CANAIS', style: TextStyle(
+                                  child: Text(_isRadio ? 'RÁDIOS' : 'CANAIS', style: TextStyle(
                                     color: Colors.white70, fontSize: 12,
                                     fontWeight: FontWeight.w900, letterSpacing: 1.2)),
                                 ),
@@ -8340,6 +8425,7 @@ Future<void> activateForTab() async {
   }
 
   Future<void> _openChannelFullscreen() async {
+    if (_isRadio) return;
     // Ecrã completo por OK/comando na Android TV e por toque em tablets.
     // Os telemóveis mantêm o comportamento integrado habitual.
     final tablet = MediaQuery.sizeOf(context).shortestSide >= 600;
@@ -8368,7 +8454,75 @@ Future<void> activateForTab() async {
     _openFullscreenRoute(cleanFullscreen);
   }
 
+  Widget _radioPlayerPanel(bool tv) {
+    final channel = _channels[_selected];
+    final controller = _player;
+    final ready = controller?.value.isInitialized == true;
+    final playing = ready && controller!.value.isPlaying;
+    final logo = channel.logo;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      AspectRatio(
+        aspectRatio: 16 / 9,
+        child: Container(
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: const Color(0xFF080808),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: kBluePrimary.withOpacity(0.48), width: 1.3),
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft, end: Alignment.bottomRight,
+              colors: [Color(0xFF241018), Color(0xFF090909), Color(0xFF120B0E)],
+            ),
+          ),
+          child: Stack(fit: StackFit.expand, children: [
+            Positioned(top: 16, left: 18, child: Row(children: [
+              Container(width: 7, height: 7,
+                decoration: BoxDecoration(color: playing ? const Color(0xFF35D07F) : Colors.white38,
+                  shape: BoxShape.circle)),
+              const SizedBox(width: 7),
+              Text(playing ? 'EM EMISSÃO' : 'RÁDIO KM',
+                style: const TextStyle(color: Colors.white70, fontSize: 9,
+                  fontWeight: FontWeight.w900, letterSpacing: 1.2)),
+            ])),
+            Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Container(
+                width: 180, height: 116, padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(color: Colors.black.withOpacity(0.36),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: Colors.white.withOpacity(0.12))),
+                child: logo.isNotEmpty
+                  ? CachedNetworkImage(imageUrl: logo, fit: BoxFit.contain,
+                      errorWidget: (_, __, ___) => const Icon(Icons.radio_rounded, color: Colors.white70, size: 52))
+                  : const Icon(Icons.radio_rounded, color: Colors.white70, size: 52),
+              ),
+              const SizedBox(height: 17),
+              _RadioWaveform(active: playing),
+            ])),
+            if (_starting) const Center(child: CircularProgressIndicator(color: kBluePrimary)),
+            Positioned(right: 16, bottom: 13, child: IconButton(
+              tooltip: playing ? 'Pausar rádio' : 'Retomar rádio',
+              onPressed: !ready ? null : () async {
+                if (playing) { await controller.pause(); } else { await controller.play(); }
+                if (mounted) setState(() {});
+              },
+              icon: Icon(playing ? Icons.pause_circle_filled_rounded : Icons.play_circle_fill_rounded,
+                color: Colors.white, size: tv ? 34 : 30),
+            )),
+          ]),
+        ),
+      ),
+      const SizedBox(height: 10),
+      Text(channel.name, maxLines: 1, overflow: TextOverflow.ellipsis,
+        style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: tv ? 17 : 14)),
+      const SizedBox(height: 3),
+      const Text('RÁDIO EM DIRETO · KM',
+        style: TextStyle(color: Colors.white54, fontSize: 9,
+          fontWeight: FontWeight.w800, letterSpacing: 0.8)),
+    ]);
+  }
+
   Widget _miniChannelPlayer(bool tv) {
+    if (_isRadio) return _radioPlayerPanel(tv);
     final touchFullscreen = tv || widget.wideLayout ||
         MediaQuery.sizeOf(context).shortestSide >= 600;
     final channel = _channels[_selected];
