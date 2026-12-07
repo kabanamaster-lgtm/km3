@@ -8,6 +8,12 @@ import 'package:path_provider/path_provider.dart';
 import 'nuvio_providers.dart';
 
 /// Persists user-configured Stremio manifest URLs on this device.
+class KmStremioAddonEntry {
+  const KmStremioAddonEntry({required this.url, required this.enabled});
+  final String url;
+  final bool enabled;
+}
+
 class KmStremioAddonSettings {
   static Future<File> _file() async {
     final directory = await getApplicationSupportDirectory();
@@ -22,31 +28,60 @@ class KmStremioAddonSettings {
         uri.userInfo.isEmpty;
   }
 
-  static Future<List<String>> load() async {
+  static Future<List<KmStremioAddonEntry>> loadEntries() async {
     try {
       final file = await _file();
-      if (!await file.exists()) return <String>[];
-      final value = jsonDecode(await file.readAsString());
-      if (value is! List) return <String>[];
-      return value
-          .map((entry) => entry.toString().trim())
-          .where(_isHttpUrl)
-          .toSet()
-          .toList();
+      if (!await file.exists()) return <KmStremioAddonEntry>[];
+      final decoded = jsonDecode(await file.readAsString());
+      List<dynamic> rawUrls;
+      List<dynamic> rawDisabled = const [];
+      if (decoded is List) {
+        rawUrls = decoded;
+      } else if (decoded is Map) {
+        rawUrls = decoded['addons'] is List ? decoded['addons'] as List : const [];
+        rawDisabled = decoded['disabled'] is List ? decoded['disabled'] as List : const [];
+      } else {
+        return <KmStremioAddonEntry>[];
+      }
+      final disabled = rawDisabled.map((v) => v.toString()).toSet();
+      final seen = <String>{};
+      return rawUrls.map((entry) {
+        final url = entry.toString().trim();
+        if (!_isHttpUrl(url) || !seen.add(url)) return null;
+        return KmStremioAddonEntry(url: url, enabled: !disabled.contains(url));
+      }).whereType<KmStremioAddonEntry>().toList();
     } catch (_) {
-      return <String>[];
+      return <KmStremioAddonEntry>[];
     }
   }
 
-  static Future<void> save(Iterable<String> urls) async {
-    final values = urls
-        .map((value) => value.trim())
-        .where(_isHttpUrl)
-        .toSet()
-        .toList();
+  static Future<List<String>> load() async =>
+      (await loadEntries()).where((entry) => entry.enabled).map((entry) => entry.url).toList();
+
+  static Future<void> _write(List<KmStremioAddonEntry> entries) async {
     final file = await _file();
     await file.parent.create(recursive: true);
-    await file.writeAsString(jsonEncode(values), flush: true);
+    await file.writeAsString(jsonEncode({
+      'addons': entries.map((entry) => entry.url).toList(),
+      'disabled': entries.where((entry) => !entry.enabled).map((entry) => entry.url).toList(),
+    }), flush: true);
+  }
+
+  static Future<void> save(Iterable<String> urls) async {
+    final previous = {for (final entry in await loadEntries()) entry.url: entry.enabled};
+    final seen = <String>{};
+    final entries = urls.map((value) => value.trim())
+        .where((url) => _isHttpUrl(url) && seen.add(url))
+        .map((url) => KmStremioAddonEntry(url: url, enabled: previous[url] ?? true))
+        .toList();
+    await _write(entries);
+  }
+
+  static Future<void> setEnabled(String url, bool enabled) async {
+    final entries = await loadEntries();
+    await _write(entries.map((entry) => entry.url == url
+        ? KmStremioAddonEntry(url: entry.url, enabled: enabled)
+        : entry).toList());
   }
 }
 

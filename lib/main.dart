@@ -1764,7 +1764,9 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _showStremioAddonSettings() async {
-    final urls = (await KmStremioAddonSettings.load()).toList();
+    final entries = (await KmStremioAddonSettings.loadEntries()).toList();
+    final urls = entries.map((entry) => entry.url).toList();
+    final enabledByUrl = <String, bool>{for (final entry in entries) entry.url: entry.enabled};
     final controller = TextEditingController();
     if (!mounted) { controller.dispose(); return; }
     var installing = false;
@@ -1879,14 +1881,28 @@ class _HomeScreenState extends State<HomeScreen>
                                 style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
                               subtitle: Text(urls[index], maxLines: 1, overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(color: Colors.white38, fontSize: 10)),
-                              trailing: IconButton(
-                                tooltip: 'Remover addon',
-                                onPressed: () async {
-                                  urls.removeAt(index);
-                                  await KmStremioAddonSettings.save(urls);
-                                  setDialogState(() {});
-                                },
-                                icon: const Icon(Icons.delete_outline_rounded, color: Colors.white54),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Switch(
+                                    value: enabledByUrl[urls[index]] ?? true,
+                                    activeColor: kBlueSoft,
+                                    onChanged: (enabled) async {
+                                      await KmStremioAddonSettings.setEnabled(urls[index], enabled);
+                                      setDialogState(() => enabledByUrl[urls[index]] = enabled);
+                                    },
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Remover addon',
+                                    onPressed: () async {
+                                      urls.removeAt(index);
+                                      enabledByUrl.removeWhere((key, _) => !urls.contains(key));
+                                      await KmStremioAddonSettings.save(urls);
+                                      setDialogState(() {});
+                                    },
+                                    icon: const Icon(Icons.delete_outline_rounded, color: Colors.white54),
+                                  ),
+                                ],
                               ),
                             ),
                           ),
