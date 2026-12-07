@@ -771,6 +771,7 @@ class _HomeScreenState extends State<HomeScreen>
   Timer? _backResetTimer;
   double _dragMs = 0;
   int _tab = 0;
+  final List<int> _tabHistory = [];
 
   Timer? _nativeStateTimer;
   Timer? _playbackStartRetryTimer;
@@ -2272,6 +2273,11 @@ class _HomeScreenState extends State<HomeScreen>
   void _selectTab(int idx) {
     if (idx < 0 || idx > 7) return;
     final previousTab = _tab;
+    if (idx != previousTab) {
+      _tabHistory.removeWhere((tab) => tab == idx);
+      _tabHistory.add(previousTab);
+      if (_tabHistory.length > 20) _tabHistory.removeAt(0);
+    }
     setState(() {
       _tab = idx;
       if (idx == 3 || idx == 4) {
@@ -2348,9 +2354,9 @@ class _HomeScreenState extends State<HomeScreen>
     }
     if (_tab != 0) {
       final previousTab = _tab;
-      setState(() => _tab = 0);
-      unawaited(_syncPlaybackForTab(0, previousTab));
-      _armBackExit();
+      final targetTab = _tabHistory.isNotEmpty ? _tabHistory.removeLast() : 0;
+      setState(() => _tab = targetTab);
+      unawaited(_syncPlaybackForTab(targetTab, previousTab));
       return false;
     }
     if (!_backArmed) {
