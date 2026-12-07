@@ -2219,7 +2219,10 @@ class _HomeScreenState extends State<HomeScreen>
       await _radioScreenKey.currentState?.activateForTab();
       return;
     }
-    if (previousTab == 4) await _radioScreenKey.currentState?.pauseForTab();
+    if (previousTab == 4) {
+      await _radioScreenKey.currentState?.pauseForTab();
+      if (_cur != null && mounted) setState(() => _lastMiniPlayer = 'music');
+    }
     if (previousTab == 3) {
       if (_tvScreenKey.currentState?.hasPlayer == true) {
         if (mounted) setState(() => _lastMiniPlayer = 'tv');
@@ -7324,7 +7327,7 @@ class _HomeScreenState extends State<HomeScreen>
                               ),
                             ]),
                   ),
-                  if (_tab != 3 && _lastMiniPlayer == 'tv' &&
+                  if (_tab != 3 && _tab != 4 && _lastMiniPlayer == 'tv' &&
                       _tvScreenKey.currentState?.hasPlayer == true)
                     ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 1280),
@@ -8300,8 +8303,8 @@ Future<void> activateForTab() async {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Padding(
-                                  padding: EdgeInsets.only(bottom: 10),
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 10),
                                   child: Text(_isRadio ? 'RÁDIOS' : 'CANAIS', style: TextStyle(
                                     color: Colors.white70, fontSize: 12,
                                     fontWeight: FontWeight.w900, letterSpacing: 1.2)),
@@ -8384,7 +8387,7 @@ Future<void> activateForTab() async {
                     child: channel.logo.isNotEmpty
                       ? CachedNetworkImage(imageUrl: channel.logo, fit: BoxFit.contain,
                           errorWidget: (_, __, ___) => const Icon(Icons.live_tv_rounded, color: Colors.white60))
-                      : const Icon(Icons.live_tv_rounded, color: Colors.white60),
+                      : Icon(_isRadio ? Icons.radio_rounded : Icons.live_tv_rounded, color: Colors.white60),
                   ),
                   const SizedBox(width: 10),
                   Expanded(child: Column(
@@ -8400,7 +8403,7 @@ Future<void> activateForTab() async {
                           color: kBlueSoft, size: 17),
                       ]),
                       const SizedBox(height: 4),
-                      Text(current?.title ?? 'Emissão em direto',
+                      Text(_isRadio ? 'Emissão de rádio' : (current?.title ?? 'Emissão em direto'),
                         maxLines: 1, overflow: TextOverflow.ellipsis,
                         style: const TextStyle(color: Colors.white60, fontSize: 10)),
                       if (selected)
@@ -8413,7 +8416,7 @@ Future<void> activateForTab() async {
                     ],
                   )),
                   const SizedBox(width: 5),
-                  Icon(selected ? Icons.graphic_eq_rounded : Icons.play_arrow_rounded,
+                  Icon(selected ? Icons.graphic_eq_rounded : (_isRadio ? Icons.radio_rounded : Icons.play_arrow_rounded),
                     color: selected ? kBlueSoft : Colors.white38, size: 20),
                 ]),
               ),
