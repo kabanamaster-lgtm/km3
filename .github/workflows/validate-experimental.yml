@@ -1,4 +1,5 @@
 name: KM Experimental Validation
+# Checks the development branch only; this workflow never builds an APK.
 on:
   push:
     branches:
