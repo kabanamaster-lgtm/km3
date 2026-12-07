@@ -106,7 +106,7 @@ class KmStremioAddonClient {
     int? episodeNumber,
   }) async {
     if (!imdbId.startsWith('tt') ||
-        !RegExp(r'[0-9]+').hasMatch(imdbId.substring(2)) ||
+        int.tryParse(imdbId.substring(2)) == null ||
         (mediaType != 'movie' && mediaType != 'series')) return [];
     if (mediaType == 'series' &&
         (seasonNumber == null || episodeNumber == null)) return [];
