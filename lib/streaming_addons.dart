@@ -20,6 +20,7 @@ class KmAddonStream {
     this.subtitles = const [],
     this.behaviorHints,
     this.requestHeaders = const {},
+    this.sources = const [],
   });
 
   final String name;
@@ -33,9 +34,29 @@ class KmAddonStream {
   final List<KmAddonSubtitle> subtitles;
   final Map<String, dynamic>? behaviorHints;
   final Map<String, String> requestHeaders;
+  final List<String> sources;
 
   bool get isMagnet => (url ?? '').toLowerCase().startsWith('magnet:') || (infoHash?.isNotEmpty ?? false);
-  bool get needsTorrentEngine => isMagnet || (url ?? '').startsWith('torrent:');
+  bool get needsTorrentEngine => isMagnet || (url ?? '').toLowerCase().startsWith('torrent:');
+
+  String? get torrentUri {
+    final rawUrl = (url ?? '').trim();
+    if (rawUrl.toLowerCase().startsWith('magnet:')) return rawUrl;
+    var hash = (infoHash ?? '').trim();
+    if (hash.isEmpty && rawUrl.toLowerCase().startsWith('torrent:')) {
+      hash = rawUrl.substring('torrent:'.length).trim();
+    }
+    if (hash.isEmpty) return null;
+    final trackers = sources
+        .where((source) => source.toLowerCase().startsWith('tracker:'))
+        .map((source) => source.substring('tracker:'.length).trim())
+        .where((tracker) => tracker.startsWith('udp://') || tracker.startsWith('http://') || tracker.startsWith('https://'));
+    final buffer = StringBuffer('magnet:?xt=urn:btih:$hash&dn=KM');
+    for (final tracker in trackers) {
+      buffer.write('&tr=${Uri.encodeComponent(tracker)}');
+    }
+    return buffer.toString();
+  }
   bool get isDirectHttp =>
       (url ?? '').startsWith('https://') || (url ?? '').startsWith('http://');
 }
@@ -177,6 +198,7 @@ class KmStremioAddon {
         fileIdx: stream['fileIdx'] is num ? (stream['fileIdx'] as num).toInt() : null,
         behaviorHints: behaviorHints,
         requestHeaders: requestHeaders,
+        sources: sources?.map((source) => source.toString()).toList() ?? const [],
       ));
     }
     results.sort((a, b) {
