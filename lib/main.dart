@@ -7168,18 +7168,35 @@ class _RadioWaveformState extends State<_RadioWaveform>
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: _controller,
-    builder: (context, _) => SizedBox(height: 34, width: 190,
-      child: Row(mainAxisAlignment: MainAxisAlignment.center,
+    builder: (context, _) => SizedBox(
+      height: 42,
+      width: 210,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.center,
-        children: List.generate(25, (i) {
-          final phase = _controller.value * math.pi * 2 + i * 0.62;
-          final pulse = math.sin(phase).abs() * 0.72 + 0.18;
+        children: List.generate(29, (i) {
+          final phase = _controller.value * math.pi * 2.4 + i * 0.48;
+          final envelope = (math.sin((i / 28) * math.pi) * 0.48) + 0.52;
+          final pulse = (math.sin(phase).abs() * 0.72 + 0.18) * envelope;
+          final barHeight = widget.active ? 5 + pulse * 33 : 4;
           return Container(
-            width: 3, height: widget.active ? 5 + pulse * 26 : 4,
-            margin: const EdgeInsets.symmetric(horizontal: 1.4),
+            width: 3,
+            height: barHeight,
+            margin: const EdgeInsets.symmetric(horizontal: 1.15),
             decoration: BoxDecoration(
-              color: widget.active ? kBlueSoft.withOpacity(0.9) : Colors.white24,
-              borderRadius: BorderRadius.circular(4)),
+              gradient: widget.active
+                  ? const LinearGradient(
+                      begin: Alignment.bottomCenter,
+                      end: Alignment.topCenter,
+                      colors: [kBlueDeep, kBluePrimary, kBlueSoft, Color(0xFFFFB8C3)],
+                    )
+                  : null,
+              color: widget.active ? null : Colors.white24,
+              borderRadius: BorderRadius.circular(5),
+              boxShadow: widget.active
+                  ? [BoxShadow(color: kBluePrimary.withOpacity(0.32), blurRadius: 5)]
+                  : const [],
+            ),
           );
         }),
       ),
