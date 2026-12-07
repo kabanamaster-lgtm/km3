@@ -1529,6 +1529,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
   KmMediaSubtitle? _selectedSubtitle;
   double _subtitleSize = 0.052;
   double _playbackSpeed = 1.0;
+  double _playerVolume = 1.0;
   String _videoResizeMode = 'fit';
   final FocusNode _playPauseFocusNode = FocusNode(debugLabel: 'KM movie player play pause');
 
@@ -1913,6 +1914,43 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
     if (mounted) setState(() => _playbackSpeed = selected);
   }
 
+  Future<void> _showVolume() async {
+    var value = _playerVolume;
+    final selected = await showModalBottomSheet<double>(
+      context: context,
+      backgroundColor: const Color(0xFF151515),
+      builder: (sheetContext) => StatefulBuilder(builder: (context, setSheetState) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Row(children: [
+              const Icon(Icons.volume_up_rounded, color: Colors.white70),
+              const SizedBox(width: 12),
+              const Expanded(child: Text('Volume do leitor', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900))),
+              Text('${(value * 100).round()}%', style: const TextStyle(color: Colors.white70)),
+            ]),
+            Slider(
+              value: value, min: 0, max: 1, divisions: 20, activeColor: _accent,
+              onChanged: (next) {
+                setSheetState(() => value = next);
+                _channel.invokeMethod('setVolumeNative', {'volume': next}).catchError((_) {});
+              },
+            ),
+            TextButton(
+              onPressed: () {
+                setSheetState(() => value = 1.0);
+                _channel.invokeMethod('setVolumeNative', {'volume': 1.0}).catchError((_) {});
+              },
+              child: const Text('Repor 100%'),
+            ),
+          ]),
+        ),
+      )),
+    );
+    if (selected != null && mounted) setState(() => _playerVolume = selected);
+    else if (mounted) setState(() => _playerVolume = value);
+  }
+
   Future<void> _showVideoFit() async {
     const modes = <String, String>{
       'fit': 'Ajustar (imagem completa)',
@@ -1954,6 +1992,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
           ListTile(leading: const Icon(Icons.audiotrack, color: Colors.white70), title: const Text('Faixa de áudio', style: TextStyle(color: Colors.white)), onTap: () { Navigator.pop(sheetContext); _showAudioTracks(); }),
           ListTile(leading: const Icon(Icons.subtitles, color: Colors.white70), title: const Text('Legendas e tamanho', style: TextStyle(color: Colors.white)), onTap: () { Navigator.pop(sheetContext); _showSubtitles(); }),
           ListTile(leading: const Icon(Icons.speed, color: Colors.white70), title: Text('Velocidade · ${_playbackSpeed}x', style: const TextStyle(color: Colors.white)), onTap: () { Navigator.pop(sheetContext); _showPlaybackSpeed(); }),
+          ListTile(leading: const Icon(Icons.volume_up, color: Colors.white70), title: const Text('Volume', style: TextStyle(color: Colors.white)), onTap: () { Navigator.pop(sheetContext); _showVolume(); }),
           ListTile(leading: const Icon(Icons.aspect_ratio, color: Colors.white70), title: const Text('Tamanho da imagem', style: TextStyle(color: Colors.white)), onTap: () { Navigator.pop(sheetContext); _showVideoFit(); }),
           ListTile(leading: const Icon(Icons.refresh, color: Colors.white70), title: const Text('Reiniciar fonte atual', style: TextStyle(color: Colors.white)), onTap: () { Navigator.pop(sheetContext); _startAt(_sourceIndex, startPositionMs: 0, playWhenReady: true); }),
           ListTile(leading: const Icon(Icons.skip_next, color: Colors.white70), title: const Text('Tentar próxima fonte', style: TextStyle(color: Colors.white)), onTap: () { Navigator.pop(sheetContext); if (_sourceIndex + 1 < widget.streams.length) { _startAt(_sourceIndex + 1, startPositionMs: _positionMs, playWhenReady: _playing); } else { _showSources(); } }),
