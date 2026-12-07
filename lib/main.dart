@@ -1776,8 +1776,27 @@ class _HomeScreenState extends State<HomeScreen>
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('Adiciona um URL de manifesto por linha. A KM consulta o protocolo Stremio e aceita apenas ligações HTTP/HTTPS diretas reproduzíveis. Torrents, magnet e fontes externas não são processados.',
+              const Text('Descobre addons no catálogo Stremio. Abre a página, escolhe um addon e cola aqui o URL do manifesto para o instalar na KM. A KM valida os recursos declarados e só ativa os que consegue suportar.',
                 style: TextStyle(color: Colors.white70, height: 1.4, fontSize: 12)),
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: () => launchUrl(
+                    Uri.parse('https://stremio-addons.net/addons?sort=popular'),
+                    mode: LaunchMode.externalApplication,
+                  ),
+                  icon: const Icon(Icons.storefront_outlined, color: kBlueSoft),
+                  label: const Text('Explorar catálogo de addons', style: TextStyle(color: kBlueSoft)),
+                ),
+              ),
+              const SizedBox(height: 4),
+              const Row(children: [
+                Icon(Icons.closed_caption_rounded, color: Colors.greenAccent, size: 17),
+                SizedBox(width: 7),
+                Expanded(child: Text('OpenSubtitles incluído · Português prioritário · sempre ativo',
+                  style: TextStyle(color: Colors.white70, fontSize: 11))),
+              ]),
               const SizedBox(height: 12),
               TextField(
                 controller: controller, minLines: 2, maxLines: 6,
