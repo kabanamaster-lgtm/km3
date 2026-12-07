@@ -748,6 +748,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   final List<KMTrack> _favTracks = [];
   final List<KMCollectionItem> _favAlbums = [];
+  final List<KMCollectionItem> _favPlaylists = [];
   final List<KMCollectionItem> _favArtists = [];
   final List<KmMediaItem> _favMovies = [];
   final List<KmMediaItem> _favSeries = [];
@@ -911,11 +912,25 @@ class _HomeScreenState extends State<HomeScreen>
           ..addAll(((s['favTracks'] as List?) ?? [])
               .whereType<Map>()
               .map((e) => KMTrack.fromJson(e)));
+        final storedCollections = ((s['favAlbums'] as List?) ?? [])
+            .whereType<Map>()
+            .map((e) => KMCollectionItem.fromJson(e))
+            .toList();
         _favAlbums
           ..clear()
-          ..addAll(((s['favAlbums'] as List?) ?? [])
-              .whereType<Map>()
-              .map((e) => KMCollectionItem.fromJson(e)));
+          ..addAll(storedCollections.where((item) => item.type == KMCollectionType.album));
+        _favPlaylists
+          ..clear()
+          ..addAll([
+            ...storedCollections.where((item) => item.type == KMCollectionType.playlist),
+            ...((s['favPlaylists'] as List?) ?? [])
+                .whereType<Map>()
+                .map((e) => KMCollectionItem.fromJson(e))
+                .where((item) => item.type == KMCollectionType.playlist),
+          ].fold<List<KMCollectionItem>>([], (items, item) {
+            if (!items.any((saved) => saved.favKey == item.favKey)) items.add(item);
+            return items;
+          }));
         _favArtists
           ..clear()
           ..addAll(((s['favArtists'] as List?) ?? [])
@@ -1685,6 +1700,7 @@ class _HomeScreenState extends State<HomeScreen>
   Future<void> _saveFavs() => _cache.write({
         'favTracks': _favTracks.map((e) => e.toJson()).toList(),
         'favAlbums': _favAlbums.map((e) => e.toJson()).toList(),
+        'favPlaylists': _favPlaylists.map((e) => e.toJson()).toList(),
         'favArtists': _favArtists.map((e) => e.toJson()).toList(),
         'favMovies': _favMovies.map((e) => e.toStoredJson()).toList(),
         'favSeries': _favSeries.map((e) => e.toStoredJson()).toList(),
@@ -2402,8 +2418,10 @@ class _HomeScreenState extends State<HomeScreen>
     _saveFavs();
   }
 
-  bool _isFavAlbum(KMCollectionItem a) =>
-      _favAlbums.any((x) => x.favKey == a.favKey);
+  bool _isFavAlbum(KMCollectionItem a) {
+    final collection = a.type == KMCollectionType.playlist ? _favPlaylists : _favAlbums;
+    return collection.any((x) => x.favKey == a.favKey);
+  }
 
   bool _isFavArtist(KMCollectionItem a) =>
       _favArtists.any((x) => x.favKey == a.favKey);
@@ -2422,12 +2440,13 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   void _toggleFavAlbum(KMCollectionItem a) {
+    final collection = a.type == KMCollectionType.playlist ? _favPlaylists : _favAlbums;
     setState(() {
-      final i = _favAlbums.indexWhere((x) => x.favKey == a.favKey);
+      final i = collection.indexWhere((x) => x.favKey == a.favKey);
       if (i >= 0) {
-        _favAlbums.removeAt(i);
+        collection.removeAt(i);
       } else {
-        _favAlbums.insert(0, a);
+        collection.insert(0, a);
       }
     });
     _saveFavs();
@@ -6055,8 +6074,8 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Widget _favoritesView(bool tv) {
-    final total = _favMovies.length + _favSeries.length + _favAlbums.length +
-        _favArtists.length + _favTracks.length;
+    final total = _favMovies.length + _favSeries.length + _favPlaylists.length +
+        _favAlbums.length + _favArtists.length + _favTracks.length;
     final hasMedia = _favMovies.isNotEmpty || _favSeries.isNotEmpty;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
@@ -6092,10 +6111,15 @@ class _HomeScreenState extends State<HomeScreen>
         if (_favMovies.isNotEmpty) _mediaFavoritesCarousel('Filmes', _favMovies, tv),
         if (_favSeries.isNotEmpty) _mediaFavoritesCarousel('Séries', _favSeries, tv),
       ],
+      if (_favPlaylists.isNotEmpty) ...[
+        const SizedBox(height: 22),
+        _carouselItems(title: 'Playlists', items: _favPlaylists, tv: tv, favAlbum: true,
+          autofocusFirst: tv && !hasMedia, firstItemFocusNode: _favAlbumFocus),
+      ],
       if (_favAlbums.isNotEmpty) ...[
         const SizedBox(height: 22),
         _carouselItems(title: 'Álbuns', items: _favAlbums, tv: tv, favAlbum: true,
-          autofocusFirst: tv, firstItemFocusNode: _favAlbumFocus),
+          autofocusFirst: tv && !hasMedia && _favPlaylists.isEmpty, firstItemFocusNode: _favAlbumFocus),
       ],
       if (_favArtists.isNotEmpty) ...[
         const SizedBox(height: 22),
