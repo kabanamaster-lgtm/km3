@@ -191,9 +191,12 @@ class KMTopicBlock {
 class _Cache {
   static Map<String, dynamic> _mem = {};
   static Future<void> _ioQueue = Future.value();
+  static bool _loaded = false;
 
   Future<File?> _file() async {
     try {
+      // Application Support is private app storage. Android keeps this folder
+      // when an APK update is installed over the existing package.
       final root = await getApplicationSupportDirectory();
       final d = Directory('${root.path}/km_cache');
       if (!await d.exists()) await d.create(recursive: true);
@@ -204,37 +207,45 @@ class _Cache {
   }
 
   Future<Map<String, dynamic>> read() async {
-    if (_mem.isNotEmpty) {
-      return Map<String, dynamic>.from(_mem);
-    }
+    await _ioQueue;
+    if (_loaded) return Map<String, dynamic>.from(_mem);
     try {
       final f = await _file();
       if (f != null && await f.exists()) {
         final txt = await f.readAsString();
         if (txt.trim().isNotEmpty) {
           final dec = json.decode(txt);
-          if (dec is Map) {
-            _mem = Map<String, dynamic>.from(dec);
-            return Map<String, dynamic>.from(_mem);
-          }
+          if (dec is Map) _mem = Map<String, dynamic>.from(dec);
         }
       }
-    } catch (_) {}
+    } catch (_) {
+      // Keep any in-memory values; a malformed cache must not crash startup.
+    }
+    _loaded = true;
     return Map<String, dynamic>.from(_mem);
   }
 
-  Future<void> write(Map<String, dynamic> patch) {
+  Future<void> write(Map<String, dynamic> patch) async {
+    // Load the existing store before applying a patch. This prevents an early
+    // write from replacing other saved collections during app startup.
+    if (!_loaded) await read();
     _mem.addAll(patch);
     final snapshot = Map<String, dynamic>.from(_mem);
     _ioQueue = _ioQueue.then((_) async {
       try {
         final f = await _file();
         if (f != null) {
-          await f.writeAsString(json.encode(snapshot), flush: true);
+          // Write to a temporary file and rename only after the full JSON is
+          // flushed, so an interrupted update cannot leave a half-written DB.
+          final temporary = File('${f.path}.tmp');
+          await temporary.writeAsString(json.encode(snapshot), flush: true);
+          await temporary.rename(f.path);
         }
-      } catch (_) {}
+      } catch (_) {
+        // Storage failures must not interrupt playback or navigation.
+      }
     });
-    return _ioQueue;
+    await _ioQueue;
   }
 }
 
