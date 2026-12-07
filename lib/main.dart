@@ -843,7 +843,10 @@ class _HomeScreenState extends State<HomeScreen>
     if (!mounted) return;
     setState(() => _isTvDevice = isTv);
     if (isTv) {
-      await SystemChrome.setPreferredOrientations(const []);
+      await SystemChrome.setPreferredOrientations(const [
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
       return;
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -5251,7 +5254,7 @@ class _HomeScreenState extends State<HomeScreen>
               Expanded(child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Descobrir música',
+                  Text('Música',
                     style: TextStyle(color: Colors.white,
                       fontSize: tv ? 25 : 22, fontWeight: FontWeight.w900)),
                   const SizedBox(height: 4),
@@ -5307,41 +5310,7 @@ class _HomeScreenState extends State<HomeScreen>
                 unawaited(_fetchCharts());               }, child: const Text('Tentar novamente')),
             ])),
           ),
-        _tvScreenKey.currentState?.buildHomePreview(
-          tv,
-          onOpen: (channel, {required radios}) => _openGlobalChannel(channel, radios: radios),
-          onViewAll: (radios) {
-            _selectTab(3);
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (!mounted || _tab != 3) return;
-              if (radios) {
-                unawaited(_tvScreenKey.currentState?.showRadios());
-              } else {
-                unawaited(_tvScreenKey.currentState?.showTv());
-              }
-            });
-          },
-        ) ?? const SizedBox.shrink(),
-        const SizedBox(height: 28),
-        KmMediaHomePreview(
-          kind: KmMediaKind.movie,
-          api: _globalMediaApi,
-          wideLayout: tv,
-          isFavorite: _isFavMedia,
-          onToggleFavorite: _toggleFavMedia,
-          onOpen: _openGlobalMedia,
-        ),
-        const SizedBox(height: 24),
-        KmMediaHomePreview(
-          kind: KmMediaKind.series,
-          api: _globalMediaApi,
-          wideLayout: tv,
-          isFavorite: _isFavMedia,
-          onToggleFavorite: _toggleFavMedia,
-          onOpen: _openGlobalMedia,
-        ),
-        const SizedBox(height: 30),
-        _favoritesView(tv),
+
       ],
     );
   }
