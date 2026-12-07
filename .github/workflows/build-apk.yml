@@ -44,6 +44,7 @@ jobs:
           cp android/app/src/main/kotlin/com/example/km_app/NewPipeExtractorBridge.kt /tmp/km-android-backup/NewPipeExtractorBridge.kt
           cp android/app/src/main/kotlin/com/example/km_app/InnerTubeXExtractorBridge.kt /tmp/km-android-backup/InnerTubeXExtractorBridge.kt
           cp android/app/src/main/kotlin/com/example/km_app/KMNativePlayer.kt /tmp/km-android-backup/KMNativePlayer.kt
+          cp android/app/src/main/kotlin/com/example/km_app/KMTorrentBridge.kt /tmp/km-android-backup/KMTorrentBridge.kt
           cp android/app/src/main/kotlin/com/example/km_app/KMPlaybackService.kt /tmp/km-android-backup/KMPlaybackService.kt
           flutter create --platforms=android --project-name km_app --org com.example .
           cp /tmp/km-android-backup/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
@@ -53,7 +54,10 @@ jobs:
           cp /tmp/km-android-backup/NewPipeExtractorBridge.kt android/app/src/main/kotlin/com/example/km_app/NewPipeExtractorBridge.kt
           cp /tmp/km-android-backup/InnerTubeXExtractorBridge.kt android/app/src/main/kotlin/com/example/km_app/InnerTubeXExtractorBridge.kt
           cp /tmp/km-android-backup/KMNativePlayer.kt android/app/src/main/kotlin/com/example/km_app/KMNativePlayer.kt
+          cp /tmp/km-android-backup/KMTorrentBridge.kt android/app/src/main/kotlin/com/example/km_app/KMTorrentBridge.kt
           cp /tmp/km-android-backup/KMPlaybackService.kt android/app/src/main/kotlin/com/example/km_app/KMPlaybackService.kt
+          mkdir -p android/app/src/main/java
+          cp -R tools/torrentstream/src/main/java/com android/app/src/main/java/
           python3 tools/configure_newpipe_gradle.py
 
       - name: Flutter version
