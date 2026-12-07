@@ -2460,7 +2460,9 @@ class _HomeScreenState extends State<HomeScreen>
   Future<void> _syncPlaybackForTab(int idx, int previousTab) async {
     if (idx == 3) {
       await _pauseMusicForTv();
-      await _tvScreenKey.currentState?.activateForTab();
+      // The TV tab always opens on CNN Portugal. Radio mode is entered only
+      // through the separate radio action, never inherited from the last view.
+      await _tvScreenKey.currentState?.showTv();
       return;
     }
     if (previousTab == 3) {
