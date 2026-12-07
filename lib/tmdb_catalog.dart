@@ -362,6 +362,28 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
     }
   }
 
+  Future<void> _playPrimary() async {
+    if (widget.item.kind == KmMediaKind.movie) {
+      await _playContent();
+      return;
+    }
+    final season = _season;
+    if (season == null) return;
+    if (_episodes.isEmpty) await _selectSeason(season);
+    if (!mounted || _episodes.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Ainda não foi possível carregar o primeiro episódio.'),
+      ));
+      return;
+    }
+    final first = _episodes.first;
+    await _playContent(
+      seasonNumber: season,
+      episodeNumber: (first['episode_number'] as num?)?.toInt(),
+      episodeTitle: (first['name'] ?? 'Episódio').toString(),
+    );
+  }
+
   Future<void> _trailer() async {
     if (_videos.isEmpty) return;
     Navigator.of(context).push(MaterialPageRoute<void>(
@@ -388,14 +410,14 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
           const SizedBox(height: 12),
           Wrap(spacing: 9, runSpacing: 8, children: [
             _Action(
-              label: _playbackBusy ? 'A procurar torrent…' : 'Ver agora',
+              label: _playbackBusy ? 'A preparar…' : 'Play',
               icon: Icons.play_arrow_rounded,
-              onTap: () => _playContent(),
+              onTap: _playPrimary,
               disabled: _playbackBusy,
               autofocus: true,
             ),
             _Action(label: 'Trailer', icon: Icons.play_circle_outline, onTap: _trailer, disabled: _videos.isEmpty),
-            _Action(label: widget.isFavorite(widget.item) ? 'Guardado' : 'Guardar', icon: widget.isFavorite(widget.item) ? Icons.favorite : Icons.favorite_border,
+            _Action(label: widget.isFavorite(widget.item) ? 'Adicionado' : 'Adicionar à minha lista', icon: widget.isFavorite(widget.item) ? Icons.check_rounded : Icons.add_rounded,
               onTap: () { widget.onToggleFavorite(widget.item); setState(() {}); }),
             _Action(label: 'Voltar', icon: Icons.arrow_back, onTap: () => Navigator.pop(context)),
           ]),
@@ -566,11 +588,23 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
     _selectedSubtitle = _preferredSubtitle();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _startAt(0);
+      if (!mounted) return;
+      // Phones switch to landscape for video; tablets and TVs keep their own layout.
+      if (defaultTargetPlatform == TargetPlatform.android &&
+          MediaQuery.sizeOf(context).shortestSide < 600) {
+        _forcedLandscape = true;
+        SystemChrome.setPreferredOrientations(const [
+          DeviceOrientation.landscapeLeft,
+          DeviceOrientation.landscapeRight,
+        ]);
+      }
+      _startAt(0);
     });
     _pollTimer = Timer.periodic(const Duration(milliseconds: 650), (_) => _refreshState());
     _scheduleHide();
   }
+
+  bool _forcedLandscape = false;
 
   KmAddonSubtitle? _preferredSubtitle() {
     for (final subtitle in widget.subtitles) {
@@ -843,6 +877,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
     _channel.invokeMethod('stopNative').catchError((_) {});
     _torrentChannel.invokeMethod('stopStream').catchError((_) {});
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    if (_forcedLandscape) SystemChrome.setPreferredOrientations(const []);
     super.dispose();
   }
 
