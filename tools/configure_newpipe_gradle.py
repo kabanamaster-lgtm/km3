@@ -210,6 +210,8 @@ exoplayer_dependencies = [
     "org.libtorrent4j:libtorrent4j:2.1.0-31",
     "org.libtorrent4j:libtorrent4j-android-arm64:2.1.0-31",
     "org.libtorrent4j:libtorrent4j-android-arm:2.1.0-31",
+    "org.libtorrent4j:libtorrent4j-android-x86:2.1.0-31",
+    "org.libtorrent4j:libtorrent4j-android-x86_64:2.1.0-31",
     "org.nanohttpd:nanohttpd:2.3.1",
 ]
 match = re.search(r"dependencies\s*\{", text)
