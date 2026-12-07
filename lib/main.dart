@@ -2799,10 +2799,13 @@ class _HomeScreenState extends State<HomeScreen>
     final exactArtist = _searchArtists.any((item) =>
         item.title.toLowerCase().trim() == query ||
         item.subtitle.toLowerCase().trim() == query);
+    final exactAlbum = _searchAlbums.any((item) =>
+        item.title.toLowerCase().trim() == query ||
+        item.subtitle.toLowerCase().trim() == query);
     final exactTrack = _searchTracks.any((item) =>
         item.title.toLowerCase().trim() == query ||
         item.artist.toLowerCase().trim() == query);
-    return exactArtist || exactTrack;
+    return exactArtist || exactAlbum || exactTrack;
   }
 
   Widget _searchMusicResults(bool tv) => Column(
@@ -6589,11 +6592,9 @@ class _HomeScreenState extends State<HomeScreen>
       ),
     );
 
-    final relatedQueueIndices = <int>[
-      if (_qIdx >= 0 && _qIdx < _queue.length) _qIdx,
-      for (var i = 0; i < _queue.length; i++)
-        if (i != _qIdx) i,
-    ];
+    // Keep the queue in its natural playback order; highlight and scroll to
+    // the current item without moving it to the top of the related list.
+    final relatedQueueIndices = List<int>.generate(_queue.length, (i) => i);
 
     final relatedCard = Container(
       padding: EdgeInsets.all(horizontal ? 16 : 9),
