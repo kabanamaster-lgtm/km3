@@ -1182,7 +1182,7 @@ class _HeroState extends State<_Hero> {
                         )
                       : Container(key: ValueKey(item.id), color: _surface),
                 ),
-                const DecoratedBox(
+                DecoratedBox(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       begin: tv ? Alignment.centerRight : Alignment.topCenter,
