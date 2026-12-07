@@ -634,11 +634,14 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
       final playableStreams = combined.values.toList()
         ..sort((a, b) {
           int rank(KmMediaStream s) {
-            if (s.qualityHeight == 1080) return 0;
-            if (s.qualityHeight == 720) return 1;
-            if (s.quality == 'Auto') return 2;
-            if (s.qualityHeight != null) return 3;
-            return 4;
+            // Always try the highest available resolution first. In
+            // particular, 4K must never be placed behind 1080p/720p.
+            if (s.qualityHeight != null && s.qualityHeight! >= 2160) return 0;
+            if (s.qualityHeight != null && s.qualityHeight! >= 1080) return 1;
+            if (s.qualityHeight != null && s.qualityHeight! >= 720) return 2;
+            if (s.quality == 'Auto') return 3;
+            if (s.qualityHeight != null) return 4;
+            return 5;
           }
           return rank(a).compareTo(rank(b));
         });
