@@ -2677,7 +2677,16 @@ class _HomeScreenState extends State<HomeScreen>
       .trim();
 
   Future<void> _searchGlobalMedia(String query, int requestId) async {
-    if (!_globalMediaApi.configured) return;
+    if (!_globalMediaApi.configured) {
+      if (mounted && requestId == _searchRequestId) {
+        setState(() {
+          _searchMovies = [];
+          _searchSeries = [];
+          _mediaSearchLoading = false;
+        });
+      }
+      return;
+    }
     if (mounted) setState(() => _mediaSearchLoading = true);
     try {
       final filters = _parseSearchFilters(query);
