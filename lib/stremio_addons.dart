@@ -75,6 +75,8 @@ class KmStremioAddonClient {
         final decoded = jsonDecode(response.body);
         if (decoded is! Map || decoded['streams'] is! List) continue;
         final addonName = (manifest['name'] ?? manifest['id'] ?? manifestUri.host).toString();
+        final addonIdentity = '${manifest['id'] ?? ''} $addonName ${manifestUri.host}'.toLowerCase();
+        if (addonIdentity.contains('torrentio')) continue;
         for (final raw in decoded['streams'] as List) {
           if (raw is! Map) continue;
           final stream = Map<String, dynamic>.from(raw);
