@@ -548,12 +548,14 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
     setState(() => _playbackBusy = true);
     try {
       final mediaType = widget.item.kind == KmMediaKind.movie ? 'movie' : 'tv';
+      // Preserve provider errors: converting every failure to an empty list
+      // hid whether Nuvio failed to load, execute or return playable sources.
       final nuvioStreams = await _registry.findStreams(
         tmdbId: widget.item.id,
         mediaType: mediaType,
         seasonNumber: seasonNumber,
         episodeNumber: episodeNumber,
-      ).catchError((_) => <KmMediaStream>[]);
+      );
       final imdbId = (_data?['external_ids'] as Map?)?['imdb_id']?.toString();
       var stremioStreams = <KmMediaStream>[];
       if (imdbId != null && imdbId.startsWith('tt')) {
@@ -617,7 +619,12 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
           }
           return rank(a).compareTo(rank(b));
         });
-      if (playableStreams.isEmpty) throw Exception('Os plugins não devolveram ligações HTTP reproduzíveis.');
+      if (playableStreams.isEmpty) {
+        final diagnostics = _registry.lastDiagnostics.take(3).join(' · ');
+        throw Exception(diagnostics.isEmpty
+            ? 'Os fornecedores não devolveram uma ligação HTTP/HTTPS direta reproduzível. Confirma os addons configurados e tenta novamente.'
+            : 'Sem fonte reproduzível. $diagnostics');
+      }
       final playbackTitle = episodeTitle == null
           ? widget.item.title
           : '${widget.item.title} · T${seasonNumber}E${episodeNumber} · $episodeTitle';
