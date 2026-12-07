@@ -68,6 +68,11 @@ class MainActivity : FlutterActivity() {
                 "playAudioNative" -> result.success(KMNativePlayer.playAudio(this, call.arguments as? Map<*, *>))
                 "playNative" -> result.success(KMNativePlayer.play(this, call.arguments as? Map<*, *>))
                 "playTorrentNative" -> {
+                    // Clear the previous ExoPlayer item before starting the
+                    // torrent. Otherwise nativeState() can report the old
+                    // source as READY and Flutter may mistake it for the new
+                    // torrent becoming playable.
+                    KMNativePlayer.clearForTorrent()
                     KMTorrentBridge.start(this, call.arguments as? Map<*, *>)
                     result.success(true)
                 }
