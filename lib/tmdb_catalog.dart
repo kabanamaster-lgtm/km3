@@ -921,6 +921,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
   }
 
   Future<void> _showSubtitles() async {
+    var sheetSubtitleSize = _subtitleSize;
     final selected = await showModalBottomSheet<String>(
       context: context,
       backgroundColor: const Color(0xFF151515),
@@ -945,10 +946,10 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
             ),
           const Divider(color: Colors.white12, height: 24),
           Padding(padding: const EdgeInsets.symmetric(horizontal: 20), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [const Expanded(child: Text('Tamanho da letra', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700))), Text('${(_subtitleSize * 100).round()}%', style: const TextStyle(color: Colors.white70))]),
-            Slider(value: _subtitleSize, min: 0.035, max: 0.085, divisions: 10, activeColor: _accent,
+            Row(children: [const Expanded(child: Text('Tamanho da letra', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700))), Text('${(sheetSubtitleSize * 100).round()}%', style: const TextStyle(color: Colors.white70))]),
+            Slider(value: sheetSubtitleSize, min: 0.035, max: 0.085, divisions: 10, activeColor: _accent,
               onChanged: (value) {
-                setSheetState(() {});
+                setSheetState(() => sheetSubtitleSize = value);
                 setState(() => _subtitleSize = value);
                 _channel.invokeMethod('setSubtitleSize', {'size': value}).catchError((_) {});
               }),
