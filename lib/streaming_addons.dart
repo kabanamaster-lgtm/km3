@@ -65,10 +65,11 @@ class KmAddonSubtitle {
   }
 
   bool get isEuropeanPortuguese {
+    if (isBrazilianPortuguese) return false;
     final value = '${language.toLowerCase()} ${lang ?? ''}'.toLowerCase();
     return value.contains('portugal') ||
         value.contains('pt-pt') ||
-        value.contains('por');
+        (lang?.toLowerCase() == 'por');
   }
 }
 
@@ -196,7 +197,7 @@ class KmStremioAddon {
     http.Client? client,
   }) async {
     if (!supportsSubtitles) return const [];
-    final response = await (client ?? http.Client()).get(endpoint('subtitles', type, id));
+    final response = await (client ?? http.Client()).get(endpoint('subtitles', type, id)).timeout(const Duration(seconds: 18));
     if (response.statusCode != 200) return const [];
     final data = jsonDecode(response.body) as Map<String, dynamic>;
     final entries = data['subtitles'] as List? ?? const [];
@@ -284,6 +285,12 @@ class HttpException implements Exception {
 /// Built-in addon catalogue. Addons are installed by KM automatically; no manual
 /// addon URL entry is exposed in the normal user flow.
 class KmStreamingAddonRegistry {
+  KmStreamingAddonRegistry({http.Client? client}) : _client = client ?? http.Client();
+
+  final http.Client _client;
+
+  void dispose() => _client.close();
+
   static final Uri torrentioManifest =
       Uri.parse('https://torrentio.strem.fun/manifest.json');
   static final Uri openSubtitlesManifest =
@@ -293,10 +300,11 @@ class KmStreamingAddonRegistry {
     http.Client? client,
   }) async {
     final manifests = <Uri>[torrentioManifest, openSubtitlesManifest];
+    final activeClient = client ?? _client;
     final installed = <KmStremioAddon>[];
     for (final manifest in manifests) {
       try {
-        installed.add(await KmStremioAddon.fromManifest(manifest, client: client));
+        installed.add(await KmStremioAddon.fromManifest(manifest, client: activeClient));
       } catch (_) {
         // A temporary addon outage must not prevent the catalogue from opening.
       }
@@ -309,12 +317,13 @@ class KmStreamingAddonRegistry {
     required String id,
     http.Client? client,
   }) async {
-    final addons = await installBuiltIns(client: client);
+    final activeClient = client ?? _client;
+    final addons = await installBuiltIns(client: activeClient);
     final streamAddons = addons.where((addon) => addon.supportsStreams);
     final results = <KmAddonStream>[];
     for (final addon in streamAddons) {
       try {
-        results.addAll(await addon.getStreams(type: type, id: id, client: client));
+        results.addAll(await addon.getStreams(type: type, id: id, client: activeClient));
       } catch (_) {
         // Continue with the remaining providers.
       }
@@ -337,12 +346,13 @@ class KmStreamingAddonRegistry {
     required String id,
     http.Client? client,
   }) async {
-    final addons = await installBuiltIns(client: client);
+    final activeClient = client ?? _client;
+    final addons = await installBuiltIns(client: activeClient);
     final subtitleAddons = addons.where((addon) => addon.supportsSubtitles);
     final results = <KmAddonSubtitle>[];
     for (final addon in subtitleAddons) {
       try {
-        results.addAll(await addon.getSubtitles(type: type, id: id, client: client));
+        results.addAll(await addon.getSubtitles(type: type, id: id, client: activeClient));
       } catch (_) {
         // A subtitle provider failure should not stop other providers.
       }
