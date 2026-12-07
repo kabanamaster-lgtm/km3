@@ -1781,6 +1781,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
           ),
           for (var i = 0; i < widget.streams.length; i++)
             ListTile(
+              autofocus: i == 0,
               leading: Icon(i == _sourceIndex ? Icons.radio_button_checked : Icons.radio_button_off, color: i == _sourceIndex ? _accent : Colors.white54),
               title: Text(widget.streams[i].name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
               subtitle: Text(
@@ -1816,6 +1817,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
             child: Text('Legendas', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w900)),
           ),
           ListTile(
+            autofocus: true,
             leading: Icon(_selectedSubtitle == null ? Icons.radio_button_checked : Icons.radio_button_off, color: Colors.white),
             title: const Text('Sem legendas', style: TextStyle(color: Colors.white)),
             onTap: () => Navigator.pop(context, ''),
@@ -1871,6 +1873,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
             const ListTile(title: Text('Faixa de áudio', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900))),
             for (final item in tracks)
               ListTile(
+                autofocus: item == tracks.first,
                 leading: Icon(item['selected'] == true ? Icons.radio_button_checked : Icons.radio_button_off,
                     color: item['selected'] == true ? _accent : Colors.white54),
                 title: Text('${item['language']} · ${item['label']}', style: const TextStyle(color: Colors.white)),
@@ -1902,6 +1905,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
         const ListTile(title: Text('Velocidade de reprodução', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900))),
         for (final speed in speeds)
           ListTile(
+            autofocus: speed == speeds.first,
             title: Text(speed == 1.0 ? 'Normal (1x)' : '${speed}x',
                 style: TextStyle(color: Colors.white, fontWeight: speed == _playbackSpeed ? FontWeight.w900 : FontWeight.normal)),
             trailing: speed == _playbackSpeed ? const Icon(Icons.check, color: _accent) : null,
@@ -1929,13 +1933,13 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
               const Expanded(child: Text('Volume do leitor', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900))),
               Text('${(value * 100).round()}%', style: const TextStyle(color: Colors.white70)),
             ]),
-            Slider(
+            Focus(autofocus: true, child: Slider(
               value: value, min: 0, max: 1, divisions: 20, activeColor: _accent,
               onChanged: (next) {
                 setSheetState(() => value = next);
                 _channel.invokeMethod('setVolumeNative', {'volume': next}).catchError((_) {});
               },
-            ),
+            )),
             TextButton(
               onPressed: () {
                 setSheetState(() => value = 1.0);
@@ -1964,6 +1968,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
         const ListTile(title: Text('Tamanho da imagem', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900))),
         for (final entry in modes.entries)
           ListTile(
+            autofocus: entry.key == modes.keys.first,
             title: Text(entry.value, style: const TextStyle(color: Colors.white)),
             trailing: entry.key == _videoResizeMode ? const Icon(Icons.check, color: _accent) : null,
             onTap: () => Navigator.pop(context, entry.key),
@@ -1977,29 +1982,69 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
 
   Future<void> _showPlayerOptions() async {
     if (!mounted) return;
-    await showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: const Color(0xFF151515),
-      isScrollControlled: true,
-      builder: (sheetContext) => SafeArea(child: ListView(
+    final panel = FocusTraversalGroup(
+      policy: ReadingOrderTraversalPolicy(),
+      child: ListView(
         shrinkWrap: true,
+        padding: const EdgeInsets.only(bottom: 12),
         children: [
           const Padding(
             padding: EdgeInsets.fromLTRB(20, 18, 20, 8),
-            child: Text('Opções do leitor', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900)),
+            child: Text('Opções do leitor', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w900)),
           ),
-          ListTile(leading: const Icon(Icons.video_library, color: Colors.white70), title: const Text('Mudar fonte', style: TextStyle(color: Colors.white)), onTap: () { Navigator.pop(sheetContext); _showSources(); }),
-          ListTile(leading: const Icon(Icons.audiotrack, color: Colors.white70), title: const Text('Faixa de áudio', style: TextStyle(color: Colors.white)), onTap: () { Navigator.pop(sheetContext); _showAudioTracks(); }),
-          ListTile(leading: const Icon(Icons.subtitles, color: Colors.white70), title: const Text('Legendas e tamanho', style: TextStyle(color: Colors.white)), onTap: () { Navigator.pop(sheetContext); _showSubtitles(); }),
-          ListTile(leading: const Icon(Icons.speed, color: Colors.white70), title: Text('Velocidade · ${_playbackSpeed}x', style: const TextStyle(color: Colors.white)), onTap: () { Navigator.pop(sheetContext); _showPlaybackSpeed(); }),
-          ListTile(leading: const Icon(Icons.volume_up, color: Colors.white70), title: const Text('Volume', style: TextStyle(color: Colors.white)), onTap: () { Navigator.pop(sheetContext); _showVolume(); }),
-          ListTile(leading: const Icon(Icons.aspect_ratio, color: Colors.white70), title: const Text('Tamanho da imagem', style: TextStyle(color: Colors.white)), onTap: () { Navigator.pop(sheetContext); _showVideoFit(); }),
-          ListTile(leading: const Icon(Icons.refresh, color: Colors.white70), title: const Text('Reiniciar fonte atual', style: TextStyle(color: Colors.white)), onTap: () { Navigator.pop(sheetContext); _startAt(_sourceIndex, startPositionMs: 0, playWhenReady: true); }),
-          ListTile(leading: const Icon(Icons.skip_next, color: Colors.white70), title: const Text('Tentar próxima fonte', style: TextStyle(color: Colors.white)), onTap: () { Navigator.pop(sheetContext); if (_sourceIndex + 1 < widget.streams.length) { _startAt(_sourceIndex + 1, startPositionMs: _positionMs, playWhenReady: _playing); } else { _showSources(); } }),
-          ListTile(leading: const Icon(Icons.replay, color: Colors.white70), title: const Text('Voltar ao início', style: TextStyle(color: Colors.white)), onTap: () { Navigator.pop(sheetContext); _seekTo(0); }),
+          ListTile(
+            autofocus: true,
+            leading: const Icon(Icons.video_library, color: Colors.white70),
+            title: const Text('Mudar fonte', style: TextStyle(color: Colors.white, fontSize: 16)),
+            subtitle: const Text('Escolher outro stream', style: TextStyle(color: Colors.white54)),
+            onTap: () { Navigator.pop(context); _showSources(); },
+          ),
+          ListTile(leading: const Icon(Icons.audiotrack, color: Colors.white70), title: const Text('Faixa de áudio', style: TextStyle(color: Colors.white, fontSize: 16)), subtitle: const Text('Idioma e faixa original', style: TextStyle(color: Colors.white54)), onTap: () { Navigator.pop(context); _showAudioTracks(); }),
+          ListTile(leading: const Icon(Icons.subtitles, color: Colors.white70), title: const Text('Legendas e tamanho', style: TextStyle(color: Colors.white, fontSize: 16)), subtitle: const Text('Ativar, escolher idioma e ajustar letra', style: TextStyle(color: Colors.white54)), onTap: () { Navigator.pop(context); _showSubtitles(); }),
+          ListTile(leading: const Icon(Icons.speed, color: Colors.white70), title: Text('Velocidade · ${_playbackSpeed}x', style: const TextStyle(color: Colors.white, fontSize: 16)), onTap: () { Navigator.pop(context); _showPlaybackSpeed(); }),
+          ListTile(leading: const Icon(Icons.volume_up, color: Colors.white70), title: const Text('Volume', style: TextStyle(color: Colors.white, fontSize: 16)), onTap: () { Navigator.pop(context); _showVolume(); }),
+          ListTile(leading: const Icon(Icons.aspect_ratio, color: Colors.white70), title: const Text('Tamanho da imagem', style: TextStyle(color: Colors.white, fontSize: 16)), onTap: () { Navigator.pop(context); _showVideoFit(); }),
+          const Divider(color: Colors.white12, height: 12),
+          ListTile(leading: const Icon(Icons.refresh, color: Colors.white70), title: const Text('Reiniciar fonte atual', style: TextStyle(color: Colors.white, fontSize: 16)), onTap: () { Navigator.pop(context); _startAt(_sourceIndex, startPositionMs: 0, playWhenReady: true); }),
+          ListTile(leading: const Icon(Icons.skip_next, color: Colors.white70), title: const Text('Tentar próxima fonte', style: TextStyle(color: Colors.white, fontSize: 16)), onTap: () { Navigator.pop(context); if (_sourceIndex + 1 < widget.streams.length) { _startAt(_sourceIndex + 1, startPositionMs: _positionMs, playWhenReady: _playing); } else { _showSources(); } }),
+          ListTile(leading: const Icon(Icons.replay, color: Colors.white70), title: const Text('Voltar ao início', style: TextStyle(color: Colors.white, fontSize: 16)), onTap: () { Navigator.pop(context); _seekTo(0); }),
         ],
-      )),
+      ),
     );
+    final sheetTheme = Theme.of(context).copyWith(
+      colorScheme: Theme.of(context).colorScheme.copyWith(primary: _accent),
+      focusColor: _accent.withOpacity(0.24),
+      splashColor: _accent.withOpacity(0.14),
+      highlightColor: _accent.withOpacity(0.10),
+    );
+    if (widget.wideLayout) {
+      await showDialog<void>(
+        context: context,
+        barrierColor: Colors.black87,
+        builder: (dialogContext) => Theme(
+          data: sheetTheme,
+          child: Dialog(
+            backgroundColor: const Color(0xFF151515),
+            insetPadding: const EdgeInsets.symmetric(horizontal: 48, vertical: 32),
+            child: SizedBox(
+              width: 600,
+              height: MediaQuery.of(dialogContext).size.height * 0.78,
+              child: panel,
+            ),
+          ),
+        ),
+      );
+    } else {
+      await showModalBottomSheet<void>(
+        context: context,
+        backgroundColor: const Color(0xFF151515),
+        isScrollControlled: true,
+        builder: (_) => Theme(
+          data: sheetTheme,
+          child: SafeArea(child: panel),
+        ),
+      );
+    }
     _revealControls();
   }
 
