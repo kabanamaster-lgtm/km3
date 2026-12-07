@@ -6275,7 +6275,7 @@ class _HomeScreenState extends State<HomeScreen>
                       padding: const EdgeInsets.symmetric(
                           horizontal: 10, vertical: 8),
                       decoration: BoxDecoration(
-                        color: act ? kBlueDeep.withOpacity(0.58) : Colors.black.withOpacity(0.20),
+                        color: act ? kBluePrimary : Colors.black.withOpacity(0.20),
                         borderRadius: BorderRadius.circular(11),
                         border: Border.all(
                           color: act ? kBlueSoft.withOpacity(0.62) : Colors.white.withOpacity(0.035),
@@ -6308,7 +6308,7 @@ class _HomeScreenState extends State<HomeScreen>
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                        color: act ? kBlueSoft : Colors.white,
+                                        color: Colors.white,
                                         fontWeight: FontWeight.w700,
                                         fontSize: 11.5)),
                                 Text(
@@ -6316,7 +6316,7 @@ class _HomeScreenState extends State<HomeScreen>
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      color: act ? kBlueSoft : Colors.white54,
+                                      color: act ? Colors.white : Colors.white54,
                                       fontSize: 10,
                                       fontWeight: act ? FontWeight.w800 : FontWeight.normal,
                                     )),
