@@ -105,7 +105,71 @@ class KmStremioAddonClient {
     int? seasonNumber,
     int? episodeNumber,
   }) async {
-    if (!RegExp(r'^tt[0-9]+
+    if (!imdbId.startsWith('tt') ||
+        !RegExp(r'[0-9]+').hasMatch(imdbId.substring(2)) ||
+        (mediaType != 'movie' && mediaType != 'series')) return [];
+    if (mediaType == 'series' &&
+        (seasonNumber == null || episodeNumber == null)) return [];
+    final contentId = mediaType == 'movie'
+        ? imdbId
+        : imdbId + ':' + seasonNumber.toString() + ':' + episodeNumber.toString();
+    final manifestUri = Uri.parse(openSubtitlesManifest);
+    try {
+      final manifestResponse = await _client.get(manifestUri,
+          headers: const {'Accept': 'application/json'}).timeout(_manifestTimeout);
+      if (manifestResponse.statusCode != HttpStatus.ok) return [];
+      final manifest = jsonDecode(manifestResponse.body);
+      if (manifest is! Map || !_supportsResource(manifest['resources'], 'subtitles')) return [];
+      final types = manifest['types'];
+      if (types is! List || !types.map((e) => e.toString()).contains(mediaType)) return [];
+      final endpoint = _resourceEndpoint(manifestUri, 'subtitles', mediaType, contentId);
+      if (endpoint == null) return [];
+      final response = await _client.get(endpoint,
+          headers: const {'Accept': 'application/json'}).timeout(_streamTimeout);
+      if (response.statusCode != HttpStatus.ok) return [];
+      final payload = jsonDecode(response.body);
+      if (payload is! Map || payload['subtitles'] is! List) return [];
+      final subtitles = <KmMediaSubtitle>[];
+      for (final raw in (payload['subtitles'] as List).take(100)) {
+        if (raw is! Map) continue;
+        final item = Map<String, dynamic>.from(raw);
+        final url = (item['url'] ?? '').toString().trim();
+        final uri = Uri.tryParse(url);
+        if (!_isHttpUri(uri)) continue;
+        final lang = (item['lang'] ?? item['language'] ?? '').toString().toLowerCase();
+        final langName = (item['langName'] ?? item['languageName'] ?? '').toString();
+        final isPortuguese = lang == 'por' || lang == 'pt' ||
+            lang == 'pt-pt' || lang == 'pob' ||
+            langName.toLowerCase().contains('portugu');
+        if (!isPortuguese) continue;
+        final format = (item['mimeType'] ?? item['format'] ??
+            uri!.path.split('.').last).toString();
+        final isBrazilian = lang == 'pob' || lang == 'pt-br' ||
+            langName.toLowerCase().contains('brasil');
+        subtitles.add(KmMediaSubtitle(
+          id: (item['id'] ?? url).toString(),
+          url: url,
+          language: langName.isEmpty
+              ? (isBrazilian ? 'Português (Brasil)' : 'Português (Portugal)')
+              : langName,
+          lang: isBrazilian ? 'pt-br' : (lang == 'por' ? 'pt-pt' : lang),
+          format: format,
+        ));
+      }
+      return KmNuvioRules.prioritizePortuguese(subtitles);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  bool _supportsResource(dynamic resources, String name) {
+    if (resources is! List) return false;
+    return resources.any((resource) {
+      if (resource is String) return resource == name;
+      return resource is Map && resource['name'] == name;
+    });
+  }
+
   bool _isHttpUri(Uri? uri) =>
       uri != null &&
       (uri.scheme == 'https' || uri.scheme == 'http') &&
