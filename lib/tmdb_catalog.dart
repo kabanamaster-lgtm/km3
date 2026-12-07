@@ -323,19 +323,24 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
           ? imdbId
           : '$imdbId:$seasonNumber:$episodeNumber';
       final registry = KmStreamingAddonRegistry();
-      final allStreams = await registry.findStreams(type: type, id: addonId);
-      final directStreams = allStreams.where((stream) => stream.isDirectHttp).toList();
-      if (directStreams.isEmpty) {
-        if (allStreams.isEmpty) {
-          throw Exception('Não foram encontradas fontes para este título. Tenta novamente mais tarde.');
+      late List<KmAddonStream> directStreams;
+      late List<KmAddonSubtitle> subtitles;
+      try {
+        final allStreams = await registry.findStreams(type: type, id: addonId);
+        directStreams = allStreams.where((stream) => stream.isDirectHttp).toList();
+        if (directStreams.isEmpty) {
+          if (allStreams.isEmpty) {
+            throw Exception('Não foram encontradas fontes para este título. Tenta novamente mais tarde.');
+          }
+          throw Exception(
+            'Foram encontradas ${allStreams.length} fontes, mas são ligações magnet/torrent. '
+            'O leitor ainda precisa de um motor torrent nativo para reproduzir estas fontes.',
+          );
         }
-        throw Exception(
-          'Foram encontradas ${allStreams.length} fontes, mas são ligações magnet/torrent. '
-          'O leitor atual ainda não tem motor torrent integrado; não vou abrir uma fonte que não consiga reproduzir.',
-        );
+        subtitles = await registry.findSubtitles(type: type, id: addonId);
+      } finally {
+        registry.dispose();
       }
-      final subtitles = await registry.findSubtitles(type: type, id: addonId);
-      registry.dispose();
       if (!mounted) return;
       final playbackTitle = episodeTitle == null
           ? widget.item.title
