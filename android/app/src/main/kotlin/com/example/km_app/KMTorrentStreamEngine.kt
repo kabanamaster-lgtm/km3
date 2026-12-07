@@ -100,7 +100,11 @@ internal class KMTorrentStreamEngine(
                 val pieceLength = torrentInfo.pieceLength().toLong()
                 val firstPiece = (fileOffset / pieceLength).toInt()
                 val lastPiece = ((fileOffset + fileSize - 1) / pieceLength).toInt()
-                val file = File(root, files.filePath(selected))
+                val rootPath = root.canonicalPath + File.separator
+                val file = File(root, files.filePath(selected)).canonicalFile
+                if (!file.canonicalPath.startsWith(rootPath)) {
+                    throw IllegalStateException("Caminho de ficheiro torrent inválido.")
+                }
                 file.parentFile?.mkdirs()
                 torrent.resume()
 
@@ -227,6 +231,7 @@ internal class KMTorrentStreamEngine(
             } else {
                 newFixedLengthResponse(status, mime, body, length)
             }
+            response.addHeader("Content-Length", length.toString())
             response.addHeader("Accept-Ranges", "bytes")
             if (range != null) response.addHeader("Content-Range", "bytes $start-$end/$fileSize")
             response.addHeader("Cache-Control", "no-store")
