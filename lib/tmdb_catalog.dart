@@ -978,7 +978,6 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
                 IconButton(onPressed: _close, icon: const Icon(Icons.arrow_back_rounded, color: Colors.white)),
                 Expanded(child: Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis,
                   style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800))),
-                IconButton(tooltip: 'Fontes', onPressed: _showSources, icon: const Icon(Icons.high_quality_rounded, color: Colors.white)),
                 IconButton(tooltip: 'Legendas', onPressed: widget.subtitles.isEmpty ? null : _showSubtitles,
                   icon: Icon(Icons.subtitles_rounded, color: _selectedSubtitle == null ? Colors.white70 : _accent)),
               ]),
