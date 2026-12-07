@@ -78,10 +78,10 @@ text = app_gradle.read_text()
 # Pin the Android package identity. It must not drift between generated builds,
 # otherwise Android treats an update as a different application.
 application_id = "com.example.km_app"
-namespace_pattern = r'(?m)^(\\s*namespace\\s*(?:=\\s*)?)[\\"\\'][^\\"\\']+[\\"\\']'
-application_pattern = r'(?m)^(\\s*applicationId\\s*(?:=\\s*)?)[\\"\\'][^\\"\\']+[\\"\\']'
-text, namespace_count = re.subn(namespace_pattern, rf'\\g<1>"{application_id}"', text)
-text, application_count = re.subn(application_pattern, rf'\\g<1>"{application_id}"', text)
+namespace_pattern = r'(?m)^(\s*namespace\s*(?:=\s*)?)[\"\'][^\"\']+[\"\']'
+application_pattern = r'(?m)^(\s*applicationId\s*(?:=\s*)?)[\"\'][^\"\']+[\"\']'
+text, namespace_count = re.subn(namespace_pattern, rf'\g<1>"{application_id}"', text)
+text, application_count = re.subn(application_pattern, rf'\g<1>"{application_id}"', text)
 if namespace_count != 1 or application_count != 1:
     raise SystemExit("Could not pin Android namespace and applicationId to com.example.km_app")
 
