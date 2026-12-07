@@ -2474,7 +2474,7 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
-  void _selectTab(int idx) {
+  void _selectTab(int idx, {bool preserveTvSelection = false}) {
     if (idx < 0 || idx > 7) return;
     final openRadios = idx == 4;
     if (openRadios) idx = 3;
@@ -2496,9 +2496,9 @@ class _HomeScreenState extends State<HomeScreen>
       }
     });
     if (idx != 3 && _cur != null && _nativeReady) _scheduleMiniPlayerControlsHide();
-    if (openRadios) {
-      // Switching to the radio view still pauses music, but must not briefly
-      // start CNN Portugal before Mega Hits is selected.
+    if (openRadios || (idx == 3 && preserveTvSelection)) {
+      // Search results must open the selected channel, not autoplay the
+      // default CNN Portugal or Mega Hits first.
       unawaited(_pauseMusicForTv());
     } else {
       unawaited(_syncPlaybackForTab(idx, previousTab));
@@ -2723,8 +2723,9 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _openGlobalChannel(_KMTvChannel channel, {required bool radios}) async {
+    if (!mounted) return;
+    _selectTab(3, preserveTvSelection: true);
     await _tvScreenKey.currentState?.playSearchChannel(channel, radios: radios);
-    if (mounted) _selectTab(3);
   }
 
   Widget _searchChannelCarousel(String title, List<_KMTvChannel> items, bool tv, {required bool radios}) {
