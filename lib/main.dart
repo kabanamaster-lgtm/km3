@@ -112,6 +112,46 @@ class KMCollectionItem {
   }
 }
 
+class _SpotifyDiscoverySection {
+  final String id;
+  final String title;
+  final String group;
+  final String coverUrl;
+  final String spotifyUrl;
+  final List<KMTrack> tracks;
+
+  const _SpotifyDiscoverySection({
+    required this.id,
+    required this.title,
+    required this.group,
+    required this.coverUrl,
+    required this.spotifyUrl,
+    required this.tracks,
+  });
+
+  Map<String, dynamic> toJson() => {
+    'id': id, 'title': title, 'group': group,
+    'coverUrl': coverUrl, 'spotifyUrl': spotifyUrl,
+    'tracks': tracks.map((track) => track.toJson()).toList(),
+  };
+
+  factory _SpotifyDiscoverySection.fromJson(Map data) {
+    final rawTracks = (data['tracks'] as List?) ?? const [];
+    return _SpotifyDiscoverySection(
+      id: (data['id'] ?? '').toString(),
+      title: (data['title'] ?? 'Spotify playlist').toString(),
+      group: (data['group'] ?? 'Descoberta').toString(),
+      coverUrl: (data['coverUrl'] ?? '').toString(),
+      spotifyUrl: (data['spotifyUrl'] ?? '').toString(),
+      tracks: rawTracks.whereType<Map>()
+          .map((item) => KMTrack.fromJson(item))
+          .where((track) => track.title.trim().isNotEmpty &&
+              track.artist.trim().isNotEmpty)
+          .toList(),
+    );
+  }
+}
+
 class KMTopicBlock {
   final String id;
   final String name;
@@ -672,6 +712,7 @@ class _HomeScreenState extends State<HomeScreen>
   List<KMCollectionItem> _portugalPlaylists = [];
   List<KMCollectionItem> _worldPlaylists = [];
   List<KMCollectionItem> _newReleaseAlbums = [];
+  List<_SpotifyDiscoverySection> _spotifySections = [];
   List<KMCollectionItem> _featuredPlaylists = [];
   List<KMCollectionItem> _featuredArtists = [];
   List<KMCollectionItem> _featuredAlbums = [];
@@ -902,6 +943,11 @@ class _HomeScreenState extends State<HomeScreen>
             .whereType<Map>()
             .map((e) => KMCollectionItem.fromJson(e))
             .toList();
+        _spotifySections = ((s['spotifyDiscovery'] as List?) ?? [])
+            .whereType<Map>()
+            .map((e) => _SpotifyDiscoverySection.fromJson(e))
+            .where((section) => section.tracks.isNotEmpty)
+            .toList();
         _loading = false;
       });
     }
@@ -919,6 +965,7 @@ class _HomeScreenState extends State<HomeScreen>
         _fetchCharts(save: false).timeout(
           const Duration(seconds: 25), onTimeout: () {}),
         _loadSpotlightPlaylist(),
+        _loadSpotifyDiscovery(),
       ]);
       if (!mounted) return;
       setState(() {
@@ -928,6 +975,31 @@ class _HomeScreenState extends State<HomeScreen>
       await _saveCatalog();
     } catch (_) {
       if (mounted) setState(() { _loading = false; _refreshing = false; });
+    }
+  }
+
+  static const String _spotifyCatalogUrl =
+      'https://raw.githubusercontent.com/kabanamaster-lgtm/km3/km-next-development-20261206/data/spotify_discovery.json';
+
+  Future<void> _loadSpotifyDiscovery() async {
+    try {
+      final response = await http.get(Uri.parse(_spotifyCatalogUrl))
+          .timeout(const Duration(seconds: 15));
+      if (response.statusCode != 200) return;
+      final decoded = jsonDecode(response.body);
+      if (decoded is! Map) return;
+      final rawSections = (decoded['sections'] as List?) ?? const [];
+      final sections = rawSections.whereType<Map>()
+          .map((item) => _SpotifyDiscoverySection.fromJson(item))
+          .where((section) => section.tracks.isNotEmpty)
+          .toList();
+      if (sections.isEmpty || !mounted) return;
+      setState(() => _spotifySections = sections);
+      await _cache.write({
+        'spotifyDiscovery': sections.map((section) => section.toJson()).toList(),
+      });
+    } catch (_) {
+      // Manter a última versão em cache se a atualização remota falhar.
     }
   }
 
@@ -5001,6 +5073,7 @@ class _HomeScreenState extends State<HomeScreen>
           const SizedBox(height: 27),
           trackRow('Top mundial · Músicas', _worldTracks, 'Top mundial · Deezer'),
         ],
+        _spotifyDiscoveryView(tv),
         if (!hasContent)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 38),
@@ -5016,6 +5089,153 @@ class _HomeScreenState extends State<HomeScreen>
             ])),
           ),
       ],
+    );
+  }
+
+  Widget _spotifyDiscoveryView(bool tv) {
+    final horizontal = tv ? 22.0 : 14.0;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(horizontal, 30, horizontal, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('KM · MUSIC DISCOVERY',
+                      style: TextStyle(color: Colors.white,
+                        fontSize: tv ? 23 : 18, fontWeight: FontWeight.w900,
+                        letterSpacing: 1.1)),
+                    const SizedBox(height: 4),
+                    const Text('Playlists e rankings do Spotify · área experimental',
+                      style: TextStyle(color: Colors.white54, fontSize: 11)),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                decoration: BoxDecoration(
+                  color: kBluePrimary.withOpacity(0.14),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: kBluePrimary.withOpacity(0.45)),
+                ),
+                child: const Text('TESTE',
+                  style: TextStyle(color: kBlueSoft, fontSize: 9,
+                    fontWeight: FontWeight.w900, letterSpacing: 1)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          if (_spotifySections.isEmpty)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: kCardDark,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: Colors.white10),
+              ),
+              child: const Row(
+                children: [
+                  Icon(Icons.cloud_download_outlined, color: kBlueSoft, size: 22),
+                  SizedBox(width: 12),
+                  Expanded(child: Text(
+                    'A secção Spotify está preparada. Aguarda a primeira atualização do catálogo para apresentar as playlists.',
+                    style: TextStyle(color: Colors.white70, fontSize: 12),
+                  )),
+                ],
+              ),
+            )
+          else
+            for (final section in _spotifySections) ...[
+              Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF101010),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: Colors.white10),
+                ),
+                child: Row(
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: SizedBox(
+                        width: tv ? 76 : 62, height: tv ? 76 : 62,
+                        child: section.coverUrl.isEmpty
+                          ? Container(color: const Color(0xFF241018),
+                              child: const Icon(Icons.music_note,
+                                color: kBlueSoft, size: 28))
+                          : CachedNetworkImage(
+                              imageUrl: section.coverUrl, fit: BoxFit.cover,
+                              errorWidget: (_, __, ___) => Container(
+                                color: const Color(0xFF241018),
+                                child: const Icon(Icons.music_note,
+                                  color: kBlueSoft, size: 28)),
+                            ),
+                      ),
+                    ),
+                    const SizedBox(width: 13),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(section.group.toUpperCase(),
+                            style: const TextStyle(color: kBlueSoft,
+                              fontSize: 9, fontWeight: FontWeight.w800,
+                              letterSpacing: 1)),
+                          const SizedBox(height: 4),
+                          Text(section.title,
+                            maxLines: 2, overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: Colors.white,
+                              fontSize: tv ? 18 : 15,
+                              fontWeight: FontWeight.w800)),
+                          const SizedBox(height: 3),
+                          Text('${section.tracks.length} músicas · Spotify',
+                            style: const TextStyle(color: Colors.white54,
+                              fontSize: 10)),
+                        ],
+                      ),
+                    ),
+                    _CardBtn(
+                      radius: 22,
+                      onTap: () => _playAt(section.tracks, 0,
+                        title: 'Spotify · ${section.title}'),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 13, vertical: 9),
+                        decoration: BoxDecoration(
+                          color: kBluePrimary,
+                          borderRadius: BorderRadius.circular(22)),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.play_arrow_rounded,
+                              color: Colors.white, size: 18),
+                            SizedBox(width: 3),
+                            Text('Tocar', style: TextStyle(
+                              color: Colors.white, fontSize: 11,
+                              fontWeight: FontWeight.w800)),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              _carouselTracks(
+                title: section.title,
+                tracks: section.tracks,
+                tv: tv,
+                queueTitle: 'Spotify · ${section.title}',
+              ),
+              const SizedBox(height: 18),
+            ],
+        ],
+      ),
     );
   }
 
