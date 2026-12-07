@@ -162,8 +162,8 @@ def main():
                 errors.append(f'{playlist["title"]}: no tracks returned')
         except Exception as exc:
             errors.append(f'{playlist["title"]}: {type(exc).__name__}: {exc}')
-    if not sections:
-        print("No playlist could be fetched; preserving the existing catalog.")
+    if not sections and not new_releases:
+        print("No Spotify playlist or new release could be fetched; preserving the existing catalog.")
         for error in errors:
             print(error)
         return 1
