@@ -169,6 +169,31 @@ void main() {
       }
     });
 
+    test('extracts seed counts and ranks original audio and stronger swarms first', () {
+      expect(KmMediaRules.seedCountFrom(125, ''), 125);
+      expect(KmMediaRules.seedCountFrom(null, 'Torrentio 👤 87'), 87);
+      const originalLowSeeds = KmMediaStream(
+        name: 'Torrentio', title: '1080p WEB-DL', url: null,
+        torrentUri: 'magnet:?xt=urn:btih:aaa', quality: '1080p',
+        qualityHeight: 1080, addon: 'Torrentio', seedCount: 12,
+        originalAudio: true,
+      );
+      const dubbedHighSeeds = KmMediaStream(
+        name: 'Torrentio', title: '4K DUB', url: null,
+        torrentUri: 'magnet:?xt=urn:btih:bbb', quality: '4K',
+        qualityHeight: 2160, addon: 'Torrentio', seedCount: 250,
+      );
+      const originalHighSeeds = KmMediaStream(
+        name: 'Torrentio', title: '4K Original Audio', url: null,
+        torrentUri: 'magnet:?xt=urn:btih:ccc', quality: '4K',
+        qualityHeight: 2160, addon: 'Torrentio', seedCount: 250,
+        originalAudio: true,
+      );
+      final ordered = [dubbedHighSeeds, originalLowSeeds, originalHighSeeds]
+        ..sort(KmMediaRules.compareStreamsForPlayback);
+      expect(ordered, [originalHighSeeds, originalLowSeeds, dubbedHighSeeds]);
+    });
+
     test('recognizes 8K, 4K, 1440p, 1080p and 720p quality', () {
       expect(KmMediaRules.qualityFrom('WEB-DL 8K 4320p'), '8K');
       expect(KmMediaRules.qualityFrom('WEB-DL 4K 2160p'), '4K');
