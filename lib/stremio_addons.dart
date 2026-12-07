@@ -200,9 +200,10 @@ class KmStremioAddonClient {
 
         final quality = KmNuvioRules.qualityFrom(label);
         final headers = <String, String>{};
-        final rawHeaders = behavior is Map
-            ? behavior['proxyHeaders']
-            : stream['headers'];
+        final proxyHeaders = behavior is Map ? behavior['proxyHeaders'] : null;
+        final rawHeaders = proxyHeaders is Map && proxyHeaders['request'] is Map
+            ? proxyHeaders['request']
+            : (proxyHeaders is Map ? proxyHeaders : stream['headers']);
         if (rawHeaders is Map) {
           for (final entry in rawHeaders.entries) {
             final key = entry.key.toString().trim();
