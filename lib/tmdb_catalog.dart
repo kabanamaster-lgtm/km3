@@ -653,6 +653,7 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
           title: playbackTitle,
           streams: playableStreams,
           wideLayout: widget.wideLayout,
+          restorePortrait: MediaQuery.orientationOf(context) == Orientation.portrait,
         ),
       ));
     } catch (error) {
@@ -727,7 +728,11 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
         throw Exception('Não foi encontrado um trailer no YouTube.');
       }
       await Navigator.of(context).push(MaterialPageRoute<void>(
-        builder: (_) => KmTrailerScreen(videoKey: videoKey!, wideLayout: widget.wideLayout),
+        builder: (_) => KmTrailerScreen(
+          videoKey: videoKey!,
+          wideLayout: widget.wideLayout,
+          restorePortrait: MediaQuery.orientationOf(context) == Orientation.portrait,
+        ),
       ));
     } catch (error) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -1484,10 +1489,12 @@ class KmMediaPlayerScreen extends StatefulWidget {
     required this.title,
     required this.streams,
     this.wideLayout = false,
+    this.restorePortrait = true,
   });
   final String title;
   final List<KmMediaStream> streams;
   final bool wideLayout;
+  final bool restorePortrait;
 
   @override
   State<KmMediaPlayerScreen> createState() => _KmMediaPlayerScreenState();
@@ -1511,24 +1518,26 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
   String? _error;
   KmMediaSubtitle? _selectedSubtitle;
   double _subtitleSize = 0.052;
+  final FocusNode _playPauseFocusNode = FocusNode(debugLabel: 'KM movie player play pause');
 
   @override
   void initState() {
     super.initState();
     _selectedSubtitle = _preferredSubtitleFor(widget.streams.first);
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
-      // Movies and series always play in landscape on Android phones and tablets.
-      // TV devices already use their landscape presentation and retain it.
-      if (defaultTargetPlatform == TargetPlatform.android && !widget.wideLayout) {
+      // Only a portrait Android session is rotated for films/episodes. The
+      // original orientation is restored when the player route closes.
+      if (defaultTargetPlatform == TargetPlatform.android &&
+          !widget.wideLayout && widget.restorePortrait) {
         _forcedLandscape = true;
-        SystemChrome.setPreferredOrientations(const [
+        await SystemChrome.setPreferredOrientations(const [
           DeviceOrientation.landscapeLeft,
           DeviceOrientation.landscapeRight,
         ]);
       }
-      _startAt(0);
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+      if (mounted) await _startAt(0);
     });
     _pollTimer = Timer.periodic(const Duration(milliseconds: 650), (_) => _refreshState());
     _scheduleHide();
@@ -1818,8 +1827,13 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
     });
   }
 
-  void _revealControls() {
+  void _revealControls({bool focusPlayPause = false}) {
     if (!_controlsVisible && mounted) setState(() => _controlsVisible = true);
+    if (focusPlayPause) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _controlsVisible) _playPauseFocusNode.requestFocus();
+      });
+    }
     _scheduleHide();
   }
 
@@ -1848,9 +1862,10 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
     _bufferingTimer?.cancel();
     _channel.invokeMethod('stopNative').catchError((_) {});
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-    if (_forcedLandscape) {
+    if (_forcedLandscape && widget.restorePortrait) {
       SystemChrome.setPreferredOrientations(const [DeviceOrientation.portraitUp]);
     }
+    _playPauseFocusNode.dispose();
     super.dispose();
   }
 
@@ -1866,12 +1881,18 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
         onKeyEvent: (_, event) {
           if (event is! KeyDownEvent) return KeyEventResult.ignored;
           final key = event.logicalKey;
+          if (key == LogicalKeyboardKey.escape ||
+              key == LogicalKeyboardKey.goBack ||
+              key == LogicalKeyboardKey.browserBack) {
+            _close();
+            return KeyEventResult.handled;
+          }
           if (key == LogicalKeyboardKey.select ||
               key == LogicalKeyboardKey.enter ||
               key == LogicalKeyboardKey.numpadEnter ||
               key == LogicalKeyboardKey.gameButtonA ||
               key == LogicalKeyboardKey.space) {
-            _revealControls();
+            _revealControls(focusPlayPause: true);
             return KeyEventResult.handled;
           }
           if (!_controlsVisible && key == LogicalKeyboardKey.arrowLeft) {
@@ -1890,10 +1911,12 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
           }
           return KeyEventResult.ignored;
         },
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: _revealControls,
-          child: Stack(fit: StackFit.expand, children: [
+        child: FocusTraversalGroup(
+          policy: ReadingOrderTraversalPolicy(),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: _revealControls,
+            child: Stack(fit: StackFit.expand, children: [
           if (isAndroid)
             const AndroidView(viewType: 'km.exoplayer/player')
           else
@@ -1952,6 +1975,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
                     IconButton(onPressed: () => _seekTo(_positionMs - 10000), icon: const Icon(Icons.replay_10_rounded, color: Colors.white, size: 30)),
                     const SizedBox(width: 18),
                     IconButton(
+                      focusNode: _playPauseFocusNode,
                       onPressed: _togglePlayback,
                       iconSize: 46,
                       icon: Icon(_playing ? Icons.pause_circle_filled_rounded : Icons.play_circle_fill_rounded, color: Colors.white),
@@ -1965,7 +1989,8 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
                 ]),
               ),
             ])),
-          ]),
+            ]),
+          ),
         ),
       ),
     );
@@ -1973,9 +1998,15 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
 }
 
 class KmTrailerScreen extends StatefulWidget {
-  const KmTrailerScreen({super.key, required this.videoKey, this.wideLayout = false});
+  const KmTrailerScreen({
+    super.key,
+    required this.videoKey,
+    this.wideLayout = false,
+    this.restorePortrait = true,
+  });
   final String videoKey;
   final bool wideLayout;
+  final bool restorePortrait;
   @override
   State<KmTrailerScreen> createState() => _KmTrailerScreenState();
 }
@@ -1989,7 +2020,8 @@ class _KmTrailerScreenState extends State<KmTrailerScreen> {
   @override
   void initState() {
     super.initState();
-    if (defaultTargetPlatform == TargetPlatform.android && !widget.wideLayout) {
+    if (defaultTargetPlatform == TargetPlatform.android &&
+        !widget.wideLayout && widget.restorePortrait) {
       _forcedLandscape = true;
       SystemChrome.setPreferredOrientations(const [
         DeviceOrientation.landscapeLeft,
@@ -2089,7 +2121,7 @@ class _KmTrailerScreenState extends State<KmTrailerScreen> {
   @override
   void dispose() {
     _controller?.dispose();
-    if (_forcedLandscape) {
+    if (_forcedLandscape && widget.restorePortrait) {
       SystemChrome.setPreferredOrientations(const [DeviceOrientation.portraitUp]);
     }
     super.dispose();
