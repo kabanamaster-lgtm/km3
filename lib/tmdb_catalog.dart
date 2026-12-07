@@ -812,10 +812,39 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
     final position = _positionMs.clamp(0, _durationMs > 0 ? _durationMs : 0).toDouble();
     return Scaffold(
       backgroundColor: Colors.black,
-      body: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: _revealControls,
-        child: Stack(fit: StackFit.expand, children: [
+      body: Focus(
+        autofocus: true,
+        onKeyEvent: (_, event) {
+          if (event is! KeyDownEvent) return KeyEventResult.ignored;
+          final key = event.logicalKey;
+          if (key == LogicalKeyboardKey.select ||
+              key == LogicalKeyboardKey.enter ||
+              key == LogicalKeyboardKey.numpadEnter ||
+              key == LogicalKeyboardKey.gameButtonA ||
+              key == LogicalKeyboardKey.space) {
+            _revealControls();
+            return KeyEventResult.handled;
+          }
+          if (!_controlsVisible && key == LogicalKeyboardKey.arrowLeft) {
+            _seekTo(_positionMs - 10000);
+            _revealControls();
+            return KeyEventResult.handled;
+          }
+          if (!_controlsVisible && key == LogicalKeyboardKey.arrowRight) {
+            _seekTo(_positionMs + 30000);
+            _revealControls();
+            return KeyEventResult.handled;
+          }
+          if (!_controlsVisible && (key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.arrowDown)) {
+            _revealControls();
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: _revealControls,
+          child: Stack(fit: StackFit.expand, children: [
           if (isAndroid)
             const AndroidView(viewType: 'km.exoplayer/player')
           else
@@ -886,7 +915,8 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
                 ]),
               ),
             ])),
-        ]),
+          ]),
+        ),
       ),
     );
   }
