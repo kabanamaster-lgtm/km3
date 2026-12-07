@@ -574,8 +574,7 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
       final imdbId = (_data?['external_ids'] as Map?)?['imdb_id']?.toString();
       // IMDb is preferred by Stremio addons. If TMDb has no IMDb mapping,
       // try its native tmdb: identifier instead of skipping all addons.
-      final stremioId = imdbId != null && RegExp(r'^tt[0-9]+
-).hasMatch(imdbId)
+      final stremioId = imdbId != null && RegExp(r'^tt[0-9]+$').hasMatch(imdbId)
           ? imdbId
           : 'tmdb:${widget.item.id}';
       var stremioStreams = <KmMediaStream>[];
