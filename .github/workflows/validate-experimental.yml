@@ -45,6 +45,52 @@ jobs:
             exit 0
           fi
           exit "$analyzer_status"
+      - name: Run unit tests
+        run: flutter test --no-pub
+
+  android-native-compile:
+    name: Android native compile check (no APK packaging)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout selected development ref
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Regenerate Android shell and restore KM native sources
+        shell: bash
+        run: |
+          set -e
+          mkdir -p /tmp/km-android-backup
+          cp android/app/src/main/AndroidManifest.xml /tmp/km-android-backup/AndroidManifest.xml
+          cp android/app/src/main/kotlin/com/example/km_app/MainActivity.kt /tmp/km-android-backup/MainActivity.kt
+          cp android/app/src/main/kotlin/com/example/km_app/KMNativePlayer.kt /tmp/km-android-backup/KMNativePlayer.kt
+          cp android/app/src/main/kotlin/com/example/km_app/KMTorrentBridge.kt /tmp/km-android-backup/KMTorrentBridge.kt
+          cp android/app/src/main/kotlin/com/example/km_app/KMPlaybackService.kt /tmp/km-android-backup/KMPlaybackService.kt
+          cp android/app/src/main/kotlin/com/example/km_app/InnerTubeXExtractorBridge.kt /tmp/km-android-backup/InnerTubeXExtractorBridge.kt
+          flutter create --platforms=android --project-name km_app --org com.example .
+          cp /tmp/km-android-backup/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
+          cp /tmp/km-android-backup/MainActivity.kt android/app/src/main/kotlin/com/example/km_app/MainActivity.kt
+          cp /tmp/km-android-backup/KMNativePlayer.kt android/app/src/main/kotlin/com/example/km_app/KMNativePlayer.kt
+          cp /tmp/km-android-backup/KMTorrentBridge.kt android/app/src/main/kotlin/com/example/km_app/KMTorrentBridge.kt
+          cp /tmp/km-android-backup/KMPlaybackService.kt android/app/src/main/kotlin/com/example/km_app/KMPlaybackService.kt
+          cp /tmp/km-android-backup/InnerTubeXExtractorBridge.kt android/app/src/main/kotlin/com/example/km_app/InnerTubeXExtractorBridge.kt
+          mkdir -p android/app/src/main/java
+          cp -R tools/torrentstream/src/main/java/com android/app/src/main/java/
+          python3 tools/configure_newpipe_gradle.py
+          flutter pub get
+      - name: Compile Android Kotlin and Java sources without packaging an APK
+        working-directory: android
+        run: ./gradlew :app:compileReleaseKotlin :app:compileReleaseJavaWithJavac --no-daemon
 
   spotify-api:
     name: Verify Spotify credentials and playlist access
