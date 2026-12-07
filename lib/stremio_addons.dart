@@ -68,10 +68,15 @@ class KmStremioAddonSettings {
   static Future<void> _write(List<KmStremioAddonEntry> entries) async {
     final file = await _file();
     await file.parent.create(recursive: true);
-    await file.writeAsString(jsonEncode({
+    final payload = jsonEncode({
       'addons': entries.map((entry) => entry.url).toList(),
       'disabled': entries.where((entry) => !entry.enabled).map((entry) => entry.url).toList(),
-    }), flush: true);
+    });
+    // Commit the new addon list atomically so an interrupted update cannot
+    // leave a truncated settings file and silently lose installed addons.
+    final temporary = File('${file.path}.tmp');
+    await temporary.writeAsString(payload, flush: true);
+    await temporary.rename(file.path);
   }
 
   static Future<void> save(Iterable<String> urls) async {
