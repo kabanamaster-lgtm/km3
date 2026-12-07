@@ -4812,7 +4812,7 @@ class _HomeScreenState extends State<HomeScreen>
         final target = (_qIdx * 62.0).clamp(
           0.0,
           _relatedTracksScroll.position.maxScrollExtent,
-        );
+        ).toDouble();
         _relatedTracksScroll.animateTo(
           target,
           duration: const Duration(milliseconds: 220),
