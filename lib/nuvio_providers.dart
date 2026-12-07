@@ -132,7 +132,7 @@ class KmNuvioProviderRegistry {
 
   static const List<String> _manifestUrls = [
     'https://raw.githubusercontent.com/yoruix/nuvio-providers/refs/heads/main/manifest.json',
-    'https://raw.githubusercontent.com/phisher98/nuvio-providers/refs/heads/main/manifest.json',
+    'https://raw.githubusercontent.com/jaredhowland/d3adlyrocket-all-in-one-nuvio/refs/heads/main/manifest.json',
     'https://raw.githubusercontent.com/michat88/nuvio-providers/refs/heads/main/manifest.json',
     'https://raw.githubusercontent.com/D3adlyRocket/Nuvio-TV/refs/heads/main/manifest.json',
   ];
@@ -203,15 +203,24 @@ class KmNuvioProviderRegistry {
       for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
       var text = new TextDecoder().decode(bytes);
       var headerMap = payload.headers || {};
+      var responseHeaders = {
+        get: function (name) { return headerMap[String(name).toLowerCase()] || null; },
+        has: function (name) { return Object.prototype.hasOwnProperty.call(headerMap, String(name).toLowerCase()); },
+        forEach: function (callback) {
+          Object.keys(headerMap).forEach(function (name) { callback(headerMap[name], name); });
+        },
+        entries: function () { return Object.entries(headerMap)[Symbol.iterator](); }
+      };
       var response = {
         ok: payload.status >= 200 && payload.status < 300,
         status: payload.status || 0,
         statusText: payload.statusText || '',
         url: payload.url || '',
-        headers: { get: function (name) { return headerMap[String(name).toLowerCase()] || null; } },
+        headers: responseHeaders,
         text: function () { return Promise.resolve(text); },
         json: function () { return Promise.resolve(JSON.parse(text)); },
         arrayBuffer: function () { return Promise.resolve(bytes.buffer); },
+        blob: function () { return Promise.resolve(new Blob([bytes])); },
         clone: function () { return response; }
       };
       waiter.resolve(response);
@@ -227,6 +236,84 @@ class KmNuvioProviderRegistry {
     waiter.reject(new Error(String(message || 'Network request failed')));
   };
 
+  window.process = window.process || { env: {} };
+  window.process.env = window.process.env || {};
+  window.global = window;
+  if (!window.Buffer) {
+    var BufferShim = function (value, encoding) { return BufferShim.from(value, encoding); };
+    BufferShim.from = function (value, encoding) {
+      var bytes;
+      if (typeof value === 'string') {
+        var mode = String(encoding || 'utf8').toLowerCase();
+        if (mode === 'base64') {
+          var decoded = atob(value.replace(/\\s/g, ''));
+          bytes = new Uint8Array(decoded.length);
+          for (var i = 0; i < decoded.length; i++) bytes[i] = decoded.charCodeAt(i);
+        } else if (mode === 'hex') {
+          var hex = value.replace(/\\s/g, '');
+          bytes = new Uint8Array(Math.floor(hex.length / 2));
+          for (var h = 0; h < bytes.length; h++) bytes[h] = parseInt(hex.substr(h * 2, 2), 16) || 0;
+        } else if (mode === 'latin1' || mode === 'binary') {
+          bytes = new Uint8Array(value.length);
+          for (var b = 0; b < value.length; b++) bytes[b] = value.charCodeAt(b) & 255;
+        } else {
+          bytes = new TextEncoder().encode(value);
+        }
+      } else if (value instanceof ArrayBuffer) {
+        bytes = new Uint8Array(value.slice(0));
+      } else if (ArrayBuffer.isView(value)) {
+        bytes = new Uint8Array(value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength));
+      } else if (Array.isArray(value)) {
+        bytes = new Uint8Array(value);
+      } else {
+        throw new TypeError('Unsupported Buffer input');
+      }
+      var output = new Uint8Array(bytes);
+      output.toString = function (format) {
+        var kind = String(format || 'utf8').toLowerCase();
+        if (kind === 'base64') {
+          var binary = '';
+          for (var x = 0; x < output.length; x++) binary += String.fromCharCode(output[x]);
+          return btoa(binary);
+        }
+        if (kind === 'hex') {
+          return Array.from(output).map(function (n) { return n.toString(16).padStart(2, '0'); }).join('');
+        }
+        if (kind === 'latin1' || kind === 'binary') {
+          return Array.from(output).map(function (n) { return String.fromCharCode(n); }).join('');
+        }
+        return new TextDecoder().decode(output);
+      };
+      output.equals = function (other) {
+        var compare = BufferShim.from(other);
+        if (compare.length !== output.length) return false;
+        for (var y = 0; y < output.length; y++) if (compare[y] !== output[y]) return false;
+        return true;
+      };
+      return output;
+    };
+    BufferShim.alloc = function (size, fill) {
+      var output = new Uint8Array(Math.max(0, Number(size) || 0));
+      if (fill !== undefined) output.fill(typeof fill === 'number' ? fill : BufferShim.from(fill)[0] || 0);
+      return BufferShim.from(output);
+    };
+    BufferShim.concat = function (list, totalLength) {
+      var parts = list.map(function (item) { return BufferShim.from(item); });
+      var size = totalLength == null ? parts.reduce(function (sum, part) { return sum + part.length; }, 0) : totalLength;
+      var output = new Uint8Array(size);
+      var offset = 0;
+      parts.forEach(function (part) {
+        var length = Math.min(part.length, Math.max(0, size - offset));
+        output.set(part.subarray(0, length), offset);
+        offset += length;
+      });
+      return BufferShim.from(output);
+    };
+    BufferShim.byteLength = function (value) { return new TextEncoder().encode(String(value)).length; };
+    BufferShim.isBuffer = function (value) { return value instanceof Uint8Array; };
+    window.Buffer = BufferShim;
+  }
+
   window.__kmRunProvider = function (callId, source64, tmdbId, mediaType, season, episode) {
     try {
       var sourceBytes = Uint8Array.from(atob(source64), function (c) { return c.charCodeAt(0); });
@@ -234,22 +321,34 @@ class KmNuvioProviderRegistry {
       var module = { exports: {} };
       var exports = module.exports;
       var global = window;
-      (function (module, exports, global) { eval(source); })(module, exports, global);
+      (function (module, exports, global, process, Buffer) { eval(source); })(
+        module, exports, global, window.process, window.Buffer
+      );
       var exported = module.exports || {};
-      var getStreams = exported.getStreams || window.getStreams ||
-        (window.VidlinkScraperModule && window.VidlinkScraperModule.getStreams);
-      if (typeof getStreams !== 'function') throw new Error('Provider does not export getStreams');
-      Promise.resolve(getStreams(String(tmdbId), mediaType, season, episode))
-        .then(function (streams) {
-          KMResult.postMessage(JSON.stringify({
-            id: callId, ok: true, streams: Array.isArray(streams) ? streams : []
-          }));
-        })
-        .catch(function (error) {
-          KMResult.postMessage(JSON.stringify({
-            id: callId, ok: false, error: String(error && error.message || error), streams: []
-          }));
+      var getStreams = exported.getStreams ||
+        (exported.default && exported.default.getStreams) ||
+        (typeof exported.default === 'function' ? exported.default : null) ||
+        window.getStreams ||
+        (window.VidlinkScraperModule && window.VidlinkScraperModule.getStreams) ||
+        (window.CinevibeScraperModule && window.CinevibeScraperModule.getStreams);
+      if (typeof getStreams !== 'function') {
+        var moduleName = Object.keys(window).find(function (key) {
+          return /ScraperModule$/.test(key) && window[key] && typeof window[key].getStreams === 'function';
         });
+        if (moduleName) getStreams = window[moduleName].getStreams;
+      }
+      if (typeof getStreams !== 'function') throw new Error('Provider does not export getStreams');
+      Promise.resolve().then(function () {
+        return getStreams(String(tmdbId), mediaType, season, episode);
+      }).then(function (streams) {
+        KMResult.postMessage(JSON.stringify({
+          id: callId, ok: true, streams: Array.isArray(streams) ? streams : []
+        }));
+      }).catch(function (error) {
+        KMResult.postMessage(JSON.stringify({
+          id: callId, ok: false, error: String(error && error.message || error), streams: []
+        }));
+      });
     } catch (error) {
       KMResult.postMessage(JSON.stringify({
         id: callId, ok: false, error: String(error && error.message || error), streams: []
@@ -389,26 +488,30 @@ class KmNuvioProviderRegistry {
     final seen = <String>{};
     for (final entry in manifests.whereType<MapEntry<String, Map<String, dynamic>>>()) {
       final base = Uri.parse(entry.key);
+      final repository = base.pathSegments.length >= 2
+          ? '${base.pathSegments[0]}/${base.pathSegments[1]}'
+          : 'Nuvio';
+      var acceptedFromRepository = 0;
       final scrapers = entry.value['scrapers'];
       if (scrapers is! List) continue;
       for (final raw in scrapers.whereType<Map>()) {
+        if (acceptedFromRepository >= 4) break;
         final enabled = raw['enabled'] != false;
         final id = (raw['id'] ?? '').toString().trim();
         final filename = (raw['filename'] ?? '').toString().trim();
         final types = (raw['supportedTypes'] as List? ?? const [])
             .map((value) => value.toString().toLowerCase()).toSet();
         if (!enabled || id.isEmpty || filename.isEmpty ||
-            !types.contains(mediaType) || !seen.add(id)) {
+            !types.contains(mediaType) || !seen.add('$repository:$id')) {
           continue;
         }
         providers.add(_KmNuvioProvider(
           id: id,
           name: (raw['name'] ?? id).toString(),
           scriptUrl: base.resolve(filename),
-          repository: base.pathSegments.length >= 2
-              ? '${base.pathSegments[0]}/${base.pathSegments[1]}'
-              : 'Nuvio',
+          repository: repository,
         ));
+        acceptedFromRepository++;
       }
     }
 
@@ -416,8 +519,11 @@ class KmNuvioProviderRegistry {
       final index = _preferredProviders.indexOf(id);
       return index < 0 ? 999 : index;
     }
-    providers.sort((a, b) => priority(a.id).compareTo(priority(b.id)));
-    return providers.take(mediaType == 'movie' ? 11 : 12).toList();
+    providers.sort((a, b) {
+      final byPriority = priority(a.id).compareTo(priority(b.id));
+      return byPriority != 0 ? byPriority : a.repository.compareTo(b.repository);
+    });
+    return providers.take(16).toList();
   }
 
   Future<String?> _loadScript(_KmNuvioProvider provider) async {

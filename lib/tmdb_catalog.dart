@@ -225,6 +225,9 @@ class _KmMediaHubScreenState extends State<KmMediaHubScreen> {
   Widget build(BuildContext context) {
     final tv = widget.wideLayout;
     final searching = _search.text.trim().isNotEmpty;
+    final width = MediaQuery.sizeOf(context).width;
+    final columns = tv ? 6 : (width >= 1000 ? 5 : width >= 600 ? 4 : 3);
+    final horizontalPadding = tv ? 34.0 : 18.0;
     return FocusTraversalGroup(
       policy: ReadingOrderTraversalPolicy(),
       child: CustomScrollView(slivers: [
@@ -234,61 +237,113 @@ class _KmMediaHubScreenState extends State<KmMediaHubScreen> {
             Text(_label, style: TextStyle(color: Colors.white, fontSize: tv ? 36 : 29, fontWeight: FontWeight.w900, letterSpacing: -0.7)),
             const SizedBox(height: 5),
             Text('Descobre o que ver a seguir', style: TextStyle(color: Colors.white.withOpacity(0.58), fontSize: tv ? 15 : 13)),
-            const SizedBox(height: 20),
-            const SizedBox(height: 18),
-            if (tv)
-              Wrap(spacing: 10, runSpacing: 10, children: _categories.map((c) => _Pill(label: c, active: _category == c, onTap: () => setState(() => _category = c))).toList())
-            else
-              SizedBox(height: 46, child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: _categories.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 9),
-                itemBuilder: (_, i) {
-                  final c = _categories[i]; final active = _category == c;
-                  return ChoiceChip(
-                    label: Text(c, style: TextStyle(color: active ? Colors.black : Colors.white70, fontWeight: FontWeight.w700, fontSize: 13)),
-                    selected: active, onSelected: (_) => setState(() => _category = c),
-                    selectedColor: Colors.white, backgroundColor: const Color(0xFF171717),
-                    side: BorderSide(color: active ? Colors.white : Colors.white12),
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-                  );
-                },
-              )),
           ]),
-        )),        if (_loading) const SliverFillRemaining(child: Center(child: CircularProgressIndicator(color: _accent)))
-        else if (_error != null) SliverFillRemaining(child: Center(child: Padding(
-          padding: const EdgeInsets.all(28), child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Icon(Icons.movie_filter_outlined, color: Colors.white38, size: 42),
-            const SizedBox(height: 12), Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70, height: 1.5)),
-            TextButton.icon(onPressed: _load, icon: const Icon(Icons.refresh), label: const Text('Tentar novamente')),
-          ]),
-        )))
+        )),
+        if (_loading)
+          const SliverFillRemaining(child: Center(child: CircularProgressIndicator(color: _accent)))
+        else if (_error != null)
+          SliverFillRemaining(child: Center(child: Padding(
+            padding: const EdgeInsets.all(28),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const Icon(Icons.movie_filter_outlined, color: Colors.white38, size: 42),
+              const SizedBox(height: 12),
+              Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70, height: 1.5)),
+              TextButton.icon(onPressed: _load, icon: const Icon(Icons.refresh), label: const Text('Tentar novamente')),
+            ]),
+          )))
         else if (searching) ...[
-          SliverToBoxAdapter(child: Padding(padding: EdgeInsets.fromLTRB(tv ? 34 : 18, 18, 18, 10), child: const Text('Resultados', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w800)))),
-          if (_searching) const SliverToBoxAdapter(child: LinearProgressIndicator(color: _accent, backgroundColor: _surface)),
-          if (!_searching && _results.isEmpty) SliverToBoxAdapter(child: Padding(padding: EdgeInsets.fromLTRB(tv ? 42 : 20, 42, tv ? 42 : 20, 60), child: Column(children: [const Icon(Icons.search_off_rounded, color: Colors.white38, size: 42), const SizedBox(height: 12), Text('Não encontrámos ' + _label.toLowerCase() + ' com esse nome', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70, fontSize: 16, fontWeight: FontWeight.w700)), const SizedBox(height: 6), const Text('Experimenta outro título ou nome original.', textAlign: TextAlign.center, style: TextStyle(color: Colors.white38, fontSize: 13))]))),
-          SliverPadding(padding: EdgeInsets.symmetric(horizontal: tv ? 34 : 18), sliver: SliverGrid(
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: tv ? 6 : (MediaQuery.sizeOf(context).width >= 600 ? 4 : 2), childAspectRatio: .62, crossAxisSpacing: tv ? 18 : 14, mainAxisSpacing: tv ? 22 : 18),
-            delegate: SliverChildBuilderDelegate((_, i) => KmMediaPoster(item: _results[i], tv: tv, onTap: () => _details(_results[i]), isFavorite: widget.isFavorite(_results[i]), onToggleFavorite: () => widget.onToggleFavorite(_results[i])), childCount: _results.length))),
+          SliverToBoxAdapter(child: Padding(
+            padding: EdgeInsets.fromLTRB(horizontalPadding, 18, horizontalPadding, 10),
+            child: const Text('Resultados', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w800)),
+          )),
+          if (_searching)
+            const SliverToBoxAdapter(child: LinearProgressIndicator(color: _accent, backgroundColor: _surface)),
+          if (!_searching && _results.isEmpty)
+            SliverToBoxAdapter(child: Padding(
+              padding: EdgeInsets.fromLTRB(horizontalPadding, 42, horizontalPadding, 60),
+              child: Column(children: [
+                const Icon(Icons.search_off_rounded, color: Colors.white38, size: 42),
+                const SizedBox(height: 12),
+                Text('Não encontrámos ' + _label.toLowerCase() + ' com esse nome', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70, fontSize: 16, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 6),
+                const Text('Experimenta outro título ou nome original.', textAlign: TextAlign.center, style: TextStyle(color: Colors.white38, fontSize: 13)),
+              ]),
+            )),
+          SliverPadding(
+            padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+            sliver: SliverGrid(
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: columns,
+                childAspectRatio: .62,
+                crossAxisSpacing: tv ? 18 : 12,
+                mainAxisSpacing: tv ? 22 : 14,
+              ),
+              delegate: SliverChildBuilderDelegate(
+                (_, i) => KmMediaPoster(
+                  item: _results[i],
+                  tv: tv,
+                  expand: true,
+                  onTap: () => _details(_results[i]),
+                  isFavorite: widget.isFavorite(_results[i]),
+                  onToggleFavorite: () => widget.onToggleFavorite(_results[i]),
+                ),
+                childCount: _results.length,
+              ),
+            ),
+          ),
         ] else ...[
-          SliverToBoxAdapter(child: _Hero(item: (_sections[_category] ?? const []).isEmpty ? null : _sections[_category]!.first, tv: tv, onTap: () { final l = _sections[_category] ?? []; if (l.isNotEmpty) _details(l.first); })),
-          for (final c in (_category == 'Em destaque' ? _categories.where((c) => c != 'Em destaque').toList() : <String>[_category])) if ((_sections[c] ?? const []).isNotEmpty) ...[
-            SliverToBoxAdapter(child: Padding(padding: EdgeInsets.fromLTRB(tv ? 34 : 18, 20, 18, 8), child: Text(c, style: TextStyle(color: Colors.white, fontSize: tv ? 21 : 18, fontWeight: FontWeight.w900)))),
-            SliverToBoxAdapter(child: SizedBox(height: tv ? 255 : 220, child: ListView.separated(
-              padding: EdgeInsets.symmetric(horizontal: tv ? 34 : 18, vertical: 5), scrollDirection: Axis.horizontal,
-              itemCount: _sections[c]!.length, separatorBuilder: (_, __) => const SizedBox(width: 12),
-              itemBuilder: (_, i) => KmMediaPoster(item: _sections[c]![i], tv: tv, landscape: false, onTap: () => _details(_sections[c]![i]), isFavorite: widget.isFavorite(_sections[c]![i]), onToggleFavorite: () => widget.onToggleFavorite(_sections[c]![i]))))),
-          ],
+          SliverToBoxAdapter(child: _Hero(
+            item: (_sections['Em destaque'] ?? const []).isEmpty
+                ? null : _sections['Em destaque']!.first,
+            tv: tv,
+            onTap: () {
+              final items = _sections['Em destaque'] ?? const <KmMediaItem>[];
+              if (items.isNotEmpty) _details(items.first);
+            },
+          )),
+          for (final category in _categories.where((value) => value != 'Em destaque'))
+            if ((_sections[category] ?? const []).isNotEmpty) ...[
+              SliverToBoxAdapter(child: Padding(
+                padding: EdgeInsets.fromLTRB(horizontalPadding, 22, horizontalPadding, 10),
+                child: Text(category, style: TextStyle(
+                  color: Colors.white,
+                  fontSize: tv ? 21 : 18,
+                  fontWeight: FontWeight.w900,
+                )),
+              )),
+              SliverPadding(
+                padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+                sliver: SliverGrid(
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: columns,
+                    childAspectRatio: .62,
+                    crossAxisSpacing: tv ? 18 : 12,
+                    mainAxisSpacing: tv ? 22 : 14,
+                  ),
+                  delegate: SliverChildBuilderDelegate(
+                    (_, i) => KmMediaPoster(
+                      item: _sections[category]![i],
+                      tv: tv,
+                      expand: true,
+                      onTap: () => _details(_sections[category]![i]),
+                      isFavorite: widget.isFavorite(_sections[category]![i]),
+                      onToggleFavorite: () => widget.onToggleFavorite(_sections[category]![i]),
+                    ),
+                    childCount: _sections[category]!.length,
+                  ),
+                ),
+              ),
+            ],
         ],
         const SliverToBoxAdapter(child: Padding(
-          padding: EdgeInsets.fromLTRB(18, 4, 18, 24),
+          padding: EdgeInsets.fromLTRB(18, 24, 18, 24),
           child: Text('Este produto utiliza a API do TMDb, mas não é endossado ou certificado pelo TMDb.',
             textAlign: TextAlign.center, style: TextStyle(color: Colors.white30, fontSize: 9)),
         )),
       ]),
     );
   }
+
 }
 
 class KmMediaHomePreview extends StatefulWidget {
@@ -300,7 +355,6 @@ class KmMediaHomePreview extends StatefulWidget {
     required this.isFavorite,
     required this.onToggleFavorite,
     required this.onOpen,
-    required this.onViewAll,
   });
 
   final KmMediaKind kind;
@@ -309,7 +363,6 @@ class KmMediaHomePreview extends StatefulWidget {
   final bool Function(KmMediaItem) isFavorite;
   final ValueChanged<KmMediaItem> onToggleFavorite;
   final ValueChanged<KmMediaItem> onOpen;
-  final VoidCallback onViewAll;
 
   @override
   State<KmMediaHomePreview> createState() => _KmMediaHomePreviewState();
@@ -336,7 +389,7 @@ class _KmMediaHomePreviewState extends State<KmMediaHomePreview> {
       for (final item in values.expand((list) => list)) {
         if (seen.add(item.id)) items.add(item);
       }
-      if (mounted) setState(() { _items = items.take(18).toList(); _loading = false; });
+      if (mounted) setState(() { _items = items.take(12).toList(); _loading = false; });
     } catch (_) {
       if (mounted) setState(() => _loading = false);
     }
@@ -346,44 +399,50 @@ class _KmMediaHomePreviewState extends State<KmMediaHomePreview> {
   Widget build(BuildContext context) {
     if (!_loading && _items.isEmpty) return const SizedBox.shrink();
     final tv = widget.wideLayout;
+    final width = MediaQuery.sizeOf(context).width;
+    final columns = tv ? 6 : (width >= 1000 ? 5 : width >= 600 ? 4 : 3);
     final label = widget.kind == KmMediaKind.movie ? 'Filmes' : 'Séries';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(children: [
-          Expanded(child: Text(label, style: TextStyle(
-            color: Colors.white, fontSize: tv ? 22 : 19, fontWeight: FontWeight.w900,
-          ))),
-          TextButton(
-            onPressed: widget.onViewAll,
-            child: const Text('Ver tudo', style: TextStyle(color: Colors.white70, fontWeight: FontWeight.w700)),
-          ),
-        ]),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Text(label, style: TextStyle(
+            color: Colors.white,
+            fontSize: tv ? 22 : 19,
+            fontWeight: FontWeight.w900,
+          )),
+        ),
         if (_loading && _items.isEmpty)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 22),
             child: Center(child: CircularProgressIndicator(color: _accent)),
           )
         else
-          SizedBox(
-            height: tv ? 255 : 220,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: _items.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 12),
-              itemBuilder: (_, i) => KmMediaPoster(
-                item: _items[i],
-                tv: tv,
-                landscape: false,
-                isFavorite: widget.isFavorite(_items[i]),
-                onToggleFavorite: () => widget.onToggleFavorite(_items[i]),
-                onTap: () => widget.onOpen(_items[i]),
-              ),
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            padding: EdgeInsets.zero,
+            itemCount: _items.length,
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: columns,
+              childAspectRatio: .62,
+              crossAxisSpacing: tv ? 18 : 12,
+              mainAxisSpacing: tv ? 22 : 14,
+            ),
+            itemBuilder: (_, i) => KmMediaPoster(
+              item: _items[i],
+              tv: tv,
+              expand: true,
+              isFavorite: widget.isFavorite(_items[i]),
+              onToggleFavorite: () => widget.onToggleFavorite(_items[i]),
+              onTap: () => widget.onOpen(_items[i]),
             ),
           ),
       ],
     );
   }
+
 }
 
 class KmMediaDetailsScreen extends StatefulWidget {
@@ -727,9 +786,9 @@ class _Pill extends StatelessWidget {
 }
 
 class KmMediaPoster extends StatelessWidget {
-  const KmMediaPoster({required this.item, required this.tv, required this.onTap, required this.isFavorite, required this.onToggleFavorite, this.landscape = false});
-  final KmMediaItem item; final bool tv; final VoidCallback onTap; final bool isFavorite; final VoidCallback onToggleFavorite; final bool landscape;
-  @override Widget build(BuildContext context) => SizedBox(width: landscape ? (tv ? 280 : 205) : (tv ? 165 : 128), height: landscape ? (tv ? 150 : 112) : null, child: Focus(canRequestFocus: true, onKeyEvent: (_, event) {
+  const KmMediaPoster({required this.item, required this.tv, required this.onTap, required this.isFavorite, required this.onToggleFavorite, this.landscape = false, this.expand = false});
+  final KmMediaItem item; final bool tv; final VoidCallback onTap; final bool isFavorite; final VoidCallback onToggleFavorite; final bool landscape; final bool expand;
+  @override Widget build(BuildContext context) => SizedBox(width: expand ? double.infinity : (landscape ? (tv ? 280 : 205) : (tv ? 165 : 128)), height: landscape ? (tv ? 150 : 112) : null, child: Focus(canRequestFocus: true, onKeyEvent: (_, event) {
     if (event is KeyDownEvent && (event.logicalKey == LogicalKeyboardKey.select || event.logicalKey == LogicalKeyboardKey.enter || event.logicalKey == LogicalKeyboardKey.numpadEnter || event.logicalKey == LogicalKeyboardKey.gameButtonA || event.logicalKey == LogicalKeyboardKey.space)) {
       onTap();
       return KeyEventResult.handled;

@@ -725,7 +725,6 @@ class _HomeScreenState extends State<HomeScreen>
   List<KMTrack> _spotlightTracks = [];
   List<KMTopicBlock> _blocks = [];
   List<KMTopicBlock> _homeBlocks = [];
-  List<KMTopicBlock> _explorePlaylistSections = [];
   List<KMCollectionItem> _homeAlbums = [];
   List<KMTrack> _newReleaseVideos = [];
   List<KMTrack> _searchTracks = [];
@@ -1531,53 +1530,6 @@ class _HomeScreenState extends State<HomeScreen>
     return tracks;
   }
 
-  Future<void> _fetchExplorePlaylists() async {
-    try {
-      final genreData = await _deezerGet('genre');
-      final genres = ((genreData?['data'] as List?) ?? const [])
-          .whereType<Map>()
-          .where((g) => '${g['id'] ?? ''}' != '0')
-          .take(18).toList();
-      final genreResults = await Future.wait(genres.map((genre) async {
-        final id = '${genre['id'] ?? ''}';
-        final name = '${genre['name'] ?? 'Música'}'.trim();
-        if (id.isEmpty) return <KMTopicBlock>[];
-        final responses = await Future.wait([
-          _deezerGet('genre/$id/playlists', query: {'limit': '30'}),
-          _deezerGet('genre/$id/artists', query: {'limit': '20'}),
-          _deezerGet('genre/$id/albums', query: {'limit': '20'}),
-        ]);
-        final playlists = _mapDeezerCollections(
-          (responses[0]?['data'] as List?) ?? const [], KMCollectionType.playlist);
-        final artists = _mapDeezerCollections(
-          (responses[1]?['data'] as List?) ?? const [], KMCollectionType.artist);
-        final albums = _mapDeezerCollections(
-          (responses[2]?['data'] as List?) ?? const [], KMCollectionType.album);
-        return <KMTopicBlock>[
-          if (playlists.isNotEmpty) KMTopicBlock(
-            id: 'genre-playlists-$id', name: 'Playlists · $name',
-            tracks: const [], collections: playlists),
-          if (artists.isNotEmpty) KMTopicBlock(
-            id: 'genre-artists-$id', name: 'Artistas · $name',
-            tracks: const [], collections: artists),
-          if (albums.isNotEmpty) KMTopicBlock(
-            id: 'genre-albums-$id', name: 'Álbuns · $name',
-            tracks: const [], collections: albums),
-        ];
-      }));
-      final seen = <String>{};
-      final sections = <KMTopicBlock>[];
-      for (final block in genreResults.expand((x) => x)) {
-        final unique = block.collections.where((item) =>
-          seen.add('${block.id.split('-').take(2).join('-')}-${item.type.name}-${item.id}')).toList();
-        if (unique.isNotEmpty) sections.add(KMTopicBlock(
-          id: block.id, name: block.name, tracks: const [], collections: unique));
-      }
-      if (mounted) setState(() => _explorePlaylistSections = sections);
-      await _saveCatalog();
-    } catch (_) {}
-  }
-
   Future<void> _fetchCharts({bool save = true}) async {
     if (_refreshing) return;
     if (mounted) setState(() => _refreshing = true);
@@ -1640,8 +1592,7 @@ class _HomeScreenState extends State<HomeScreen>
           _refreshing = false;
         });
       }
-      unawaited(_fetchExplorePlaylists());
-      if (save) await _saveCatalog();
+            if (save) await _saveCatalog();
     } catch (_) {
       if (mounted) setState(() => _refreshing = false);
     }
@@ -2984,101 +2935,99 @@ class _HomeScreenState extends State<HomeScreen>
     ];
     final results = <Map<String, dynamic>>[];
 
+    Future<void> searchYoutubeExplode(String query) async {
+      try {
+        final found = await _yt.search.search(query)
+            .timeout(const Duration(seconds: 8));
+        results.addAll(found.take(20).map((video) => <String, dynamic>{
+          'id': video.id.value,
+          'title': video.title,
+          'uploader': video.author,
+          'durationSeconds': video.duration?.inSeconds ?? 0,
+        }));
+      } catch (_) {}
+    }
+
     Future<void> searchNewPipe(String query) async {
       try {
         final raw = await _newPipeChannel.invokeMethod<List<dynamic>>(
           'searchYouTube', {'query': query, 'limit': 20},
-        ).timeout(const Duration(seconds: 9));
+        ).timeout(const Duration(seconds: 7));
         results.addAll((raw ?? const <dynamic>[])
             .whereType<Map>()
             .map((item) => Map<String, dynamic>.from(item)));
       } catch (_) {}
     }
 
-    // Pesquisa sequencial para não abrir três pedidos de rede simultâneos
-    // por música. A primeira pesquisa costuma devolver Official Audio/Topic.
+    // Começar pela biblioteca Dart, que não depende do serviço NewPipe.
+    // Só consultar NewPipe se não houver resultados válidos da primeira fonte.
     for (final query in queries) {
-      await searchNewPipe(query);
+      await searchYoutubeExplode(query);
       if (results.isNotEmpty) break;
     }
-    final wantedWords = title.toLowerCase().split(RegExp(r'\s+'))
-        .where((word) => word.length > 1).toSet();
-    final artistWords = artist.toLowerCase().split(RegExp(r'\s+'))
-        .where((word) => word.length > 1).toList();
-    final ranked = <String, MapEntry<int, int>>{};
-    var order = 0;
-    for (final item in results) {
-      final id = (item['id'] ?? '').toString().trim();
-      final rawTitle = (item['title'] ?? '').toString();
-      final rawUploader = (item['uploader'] ?? '').toString();
-      final candidate = _cleanQuery(rawTitle).toLowerCase();
-      final uploader = _cleanQuery(rawUploader).toLowerCase();
-      final duration = (item['durationSeconds'] as num?)?.toInt() ?? 0;
-      if (id.length != 11 || candidate.isEmpty ||
-          (duration > 0 && (duration < 30 || duration > 600)) ||
-          RegExp(r'\b(live|concert|karaoke|cover|remix|nightcore|slowed|reverb|reaction|compilation|fan.?made)\b',
-              caseSensitive: false).hasMatch(rawTitle)) {
-        order++;
-        continue;
-      }
-      final foundWords = candidate.split(RegExp(r'\s+'))
+
+    List<String> rankResults() {
+      final wantedWords = title.toLowerCase().split(RegExp(r'\\s+'))
           .where((word) => word.length > 1).toSet();
-      final titleRatio = wantedWords.isEmpty ? 0.0
-          : wantedWords.intersection(foundWords).length / wantedWords.length;
-      final artistMatches = artistWords.where((word) =>
-          candidate.contains(word) || uploader.contains(word)).length;
-      if (titleRatio < 0.60 || (artistWords.isNotEmpty && artistMatches == 0)) {
+      final artistWords = artist.toLowerCase().split(RegExp(r'\\s+'))
+          .where((word) => word.length > 1).toList();
+      final ranked = <String, MapEntry<int, int>>{};
+      var order = 0;
+      for (final item in results) {
+        final id = (item['id'] ?? '').toString().trim();
+        final rawTitle = (item['title'] ?? '').toString();
+        final rawUploader = (item['uploader'] ?? '').toString();
+        final candidate = _cleanQuery(rawTitle).toLowerCase();
+        final uploader = _cleanQuery(rawUploader).toLowerCase();
+        final duration = (item['durationSeconds'] as num?)?.toInt() ?? 0;
+        if (id.length != 11 || candidate.isEmpty ||
+            (duration > 0 && (duration < 30 || duration > 600)) ||
+            RegExp(r'\\b(live|concert|karaoke|cover|remix|nightcore|slowed|reverb|reaction|compilation|fan.?made)\\b',
+                caseSensitive: false).hasMatch(rawTitle)) {
+          order++;
+          continue;
+        }
+        final foundWords = candidate.split(RegExp(r'\\s+'))
+            .where((word) => word.length > 1).toSet();
+        final titleRatio = wantedWords.isEmpty ? 0.0
+            : wantedWords.intersection(foundWords).length / wantedWords.length;
+        final artistMatches = artistWords.where((word) =>
+            candidate.contains(word) || uploader.contains(word)).length;
+        if (titleRatio < 0.60 || (artistWords.isNotEmpty && artistMatches == 0)) {
+          order++;
+          continue;
+        }
+        final officialAudio = RegExp(r'\\b(official audio|audio oficial|official song|áudio oficial)\\b',
+            caseSensitive: false).hasMatch(rawTitle);
+        final topicChannel = uploader.contains(' - topic') || uploader.endsWith('topic');
+        final officialChannel = RegExp(r'\\b(official|vevo)\\b',
+            caseSensitive: false).hasMatch(rawUploader);
+        var score = (titleRatio * 70).round() + artistMatches * 8;
+        if (officialAudio) score += 55;
+        if (topicChannel) score += 35;
+        if (officialChannel) score += 25;
+        final previous = ranked[id];
+        if (previous == null || score > previous.key) {
+          ranked[id] = MapEntry(score, order);
+        }
         order++;
-        continue;
       }
-      final officialAudio = RegExp(r'\b(official audio|audio oficial|official song|áudio oficial)\b',
-          caseSensitive: false).hasMatch(rawTitle);
-      final topicChannel = uploader.contains(' - topic') || uploader.endsWith('topic');
-      final officialChannel = RegExp(r'\b(official|vevo)\b',
-          caseSensitive: false).hasMatch(rawUploader);
-      var score = (titleRatio * 70).round() + artistMatches * 8;
-      if (officialAudio) score += 55;
-      if (topicChannel) score += 35;
-      if (officialChannel) score += 25;
-      final previous = ranked[id];
-      if (previous == null || score > previous.key) {
-        ranked[id] = MapEntry(score, order);
-      }
-      order++;
+      final ordered = ranked.entries.toList()
+        ..sort((a, b) {
+          final byScore = b.value.key.compareTo(a.value.key);
+          return byScore != 0 ? byScore : a.value.value.compareTo(b.value.value);
+        });
+      return ordered.take(8).map((entry) => entry.key).toList();
     }
 
-    final rankedEntries = ranked.entries.toList()
-      ..sort((a, b) {
-        final byScore = b.value.key.compareTo(a.value.key);
-        return byScore != 0 ? byScore : a.value.value.compareTo(b.value.value);
-      });
-    var matches = rankedEntries.take(8).map((entry) => entry.key).toList();
-
+    var matches = rankResults();
     if (matches.isEmpty) {
-      for (final query in queries.take(2)) {
-        try {
-          final found = await _yt.search.search(query)
-              .timeout(const Duration(seconds: 8));
-          for (final video in found.take(20)) {
-            final rawTitle = video.title;
-            final candidate = _cleanQuery(rawTitle).toLowerCase();
-            final foundWords = candidate.split(RegExp(r'\s+'))
-                .where((word) => word.length > 1).toSet();
-            final titleRatio = wantedWords.isEmpty ? 0.0
-                : wantedWords.intersection(foundWords).length / wantedWords.length;
-            final uploader = _cleanQuery(video.author).toLowerCase();
-            final artistMatches = artistWords.where((word) =>
-                candidate.contains(word) || uploader.contains(word)).length;
-            if (titleRatio < 0.60 ||
-                (artistWords.isNotEmpty && artistMatches == 0)) continue;
-            if (RegExp(r'\b(live|concert|karaoke|cover|remix|nightcore|slowed|reverb|reaction)\b',
-                caseSensitive: false).hasMatch(rawTitle)) continue;
-            final id = video.id.value;
-            if (id.length == 11 && !matches.contains(id)) matches.add(id);
-          }
-          if (matches.isNotEmpty) break;
-        } catch (_) {}
+      results.clear();
+      for (final query in queries) {
+        await searchNewPipe(query);
+        if (results.isNotEmpty) break;
       }
+      matches = rankResults();
     }
 
     if (matches.isNotEmpty) _audioIdCache[cacheKey] = matches;
@@ -3086,11 +3035,6 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<List<String>> _findMatchingVideoIds(KMTrack track, {bool broadSearch = true}) async {
-    // Prioridade original: NewPipe primeiro; youtube_explode só como fallback.
-    final newPipeMatches = await _findMatchingVideoIdsWithNewPipe(
-      track, broadSearch: broadSearch);
-    if (newPipeMatches.isNotEmpty) return newPipeMatches;
-
     final artist = _cleanQuery(track.artist);
     final title = _cleanQuery(track.title);
     if (artist.isEmpty || title.isEmpty) return <String>[];
@@ -3112,7 +3056,13 @@ class _HomeScreenState extends State<HomeScreen>
       '$artist $title',
     ];
     final queries = broadSearch ? allQueries : allQueries.take(2).toList();
-    final resultSets = await Future.wait(queries.map(searchQuery));
+    final resultSets = <List<yt.Video>>[];
+    for (final query in queries) {
+      final found = await searchQuery(query);
+      resultSets.add(found);
+      if (found.isNotEmpty) break;
+    }
+
     final ranked = <String, MapEntry<int, int>>{};
     var order = 0;
     for (final results in resultSets) {
@@ -3134,7 +3084,9 @@ class _HomeScreenState extends State<HomeScreen>
         final byScore = b.value.key.compareTo(a.value.key);
         return byScore != 0 ? byScore : a.value.value.compareTo(b.value.value);
       });
-    return candidates.take(8).map((entry) => entry.key).toList();
+    final matches = candidates.take(8).map((entry) => entry.key).toList();
+    if (matches.isNotEmpty) return matches;
+    return _findMatchingVideoIdsWithNewPipe(track, broadSearch: broadSearch);
   }
 
   Future<String?> _resolveStreamUrl(KMTrack t,
@@ -3193,8 +3145,6 @@ class _HomeScreenState extends State<HomeScreen>
     final queryKey =
         '${t.title.toLowerCase().trim()}__${t.artist.toLowerCase().trim()}';
     if (forceRefresh && t.youtubeVideoId != null) {
-      // Renova apenas o URL/manifesto: o ID do vídeo continua válido,
-      // por isso não é necessário repetir a pesquisa no YouTube.
       _streamCache.remove(t.youtubeVideoId);
       _streamCacheAt.remove(t.youtubeVideoId);
     }
@@ -3220,9 +3170,20 @@ class _HomeScreenState extends State<HomeScreen>
     _streamCache.remove(vid);
     _streamCacheAt.remove(vid);
 
-    // NewPipe Extractor é a primeira opção para obter uma stream reproduzível.
-    // Para música/VOD preferimos um stream muxed direto (áudio + vídeo),
-    // evitando manifests HLS de live que podem não servir para videoclipes.
+    // Primeira tentativa: youtube_explode_dart. O NewPipe fica como reserva.
+    try {
+      final url = await _resolveYoutubeExplodeStreamUrl(
+        vid,
+        maxQuality: maxQuality,
+      ).timeout(const Duration(seconds: 12));
+      if (url != null && url.startsWith('http')) {
+        _streamCache[vid] = url;
+        _streamCacheAt[vid] = DateTime.now();
+        return url;
+      }
+    } catch (_) {}
+
+    // Reserva de compatibilidade: NewPipe Extractor.
     try {
       final maxHeight = maxQuality == yt.VideoQuality.medium480 ? 480 : 4320;
       final extracted = await _newPipeChannel.invokeMapMethod<String, dynamic>(
@@ -3232,33 +3193,18 @@ class _HomeScreenState extends State<HomeScreen>
           'maxHeight': maxHeight,
           'preferHls': false,
         },
-      ).timeout(const Duration(seconds: 12));
+      ).timeout(const Duration(seconds: 9));
       final newPipeUrl = (extracted?['url'] ?? '').toString().trim();
-      if (newPipeUrl.isNotEmpty &&
-          (newPipeUrl.startsWith('https://') || newPipeUrl.startsWith('http://'))) {
+      if (newPipeUrl.startsWith('https://') || newPipeUrl.startsWith('http://')) {
         _streamCache[vid] = newPipeUrl;
         _streamCacheAt[vid] = DateTime.now();
         return newPipeUrl;
       }
-    } catch (_) {
-      // Se o extractor não responder ou não conseguir extrair, manter o
-      // youtube_explode_dart atual como fallback de compatibilidade.
-    }
+    } catch (_) {}
 
-    try {
-      final url = await _resolveYoutubeExplodeStreamUrl(
-        vid,
-        maxQuality: maxQuality,
-      );
-      if (url == null || url.isEmpty) return null;
-      _streamCache[vid] = url;
-      _streamCacheAt[vid] = DateTime.now();
-      return url;
-    } catch (_) {
-      _streamCache.remove(vid);
-      _streamCacheAt.remove(vid);
-      return null;
-    }
+    _streamCache.remove(vid);
+    _streamCacheAt.remove(vid);
+    return null;
   }
 
 
@@ -5125,35 +5071,12 @@ class _HomeScreenState extends State<HomeScreen>
         ],
       );
 
-  List<KMTopicBlock> _uniqueExploreSections() {
-    final shown = <String>{
-      ..._portugalArtists.map((x) => 'artist:${x.id}'),
-      ..._worldArtists.map((x) => 'artist:${x.id}'),
-      ..._portugalAlbums.map((x) => 'album:${x.id}'),
-      ..._worldAlbums.map((x) => 'album:${x.id}'),
-      ..._portugalPlaylists.map((x) => 'playlist:${x.id}'),
-      ..._worldPlaylists.map((x) => 'playlist:${x.id}'),
-    };
-    final result = <KMTopicBlock>[];
-    for (final section in _explorePlaylistSections) {
-      final unique = section.collections.where((item) =>
-        shown.add('${item.type.name}:${item.id}')).toList();
-      if (unique.isNotEmpty) {
-        result.add(KMTopicBlock(
-          id: section.id, name: section.name,
-          tracks: const [], collections: unique));
-      }
-    }
-    return result;
-  }
-
   Widget _homeView(bool tv) {
     final hasContent = _portugalTracks.isNotEmpty || _worldTracks.isNotEmpty ||
         _portugalArtists.isNotEmpty || _worldArtists.isNotEmpty ||
         _portugalAlbums.isNotEmpty || _worldAlbums.isNotEmpty ||
         _portugalPlaylists.isNotEmpty || _worldPlaylists.isNotEmpty ||
-        _newReleaseAlbums.isNotEmpty ||
-        _explorePlaylistSections.any((s) => s.collections.isNotEmpty);
+        _newReleaseAlbums.isNotEmpty;
     Widget trackRow(String title, List<KMTrack> tracks, String queue) =>
         _carouselTracks(title: title, tracks: tracks, tv: tv, queueTitle: queue);
     Widget collectionRow(String title, List<KMCollectionItem> items,
@@ -5181,7 +5104,7 @@ class _HomeScreenState extends State<HomeScreen>
               )),
               _CardBtn(
                 radius: 18,
-                onTap: () { unawaited(_fetchCharts()); unawaited(_fetchExplorePlaylists()); },
+                onTap: () { unawaited(_fetchCharts()); },
                 child: Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(color: kCardDark,
@@ -5210,15 +5133,6 @@ class _HomeScreenState extends State<HomeScreen>
           const SizedBox(height: 27),
           collectionRow('Lançamentos recentes', _newReleaseAlbums, albums: true),
         ],
-        // Mostrar apenas coleções ainda não apresentadas noutras secções,
-        // evitando que a última faixa de Explorar repita artistas/álbuns/playlists.
-        for (final section in _uniqueExploreSections())
-          if (section.collections.isNotEmpty) ...[
-            const SizedBox(height: 27),
-            collectionRow(section.name, section.collections,
-              artists: section.id.startsWith('genre-artists-'),
-              albums: section.id.startsWith('genre-albums-')),
-          ],
         if (_worldTracks.isNotEmpty) ...[
           const SizedBox(height: 27),
           trackRow('Top mundial · Músicas', _worldTracks, 'Top mundial · Deezer'),
@@ -5233,8 +5147,7 @@ class _HomeScreenState extends State<HomeScreen>
                 style: TextStyle(color: Colors.white54, fontSize: 12)),
               const SizedBox(height: 12),
               TextButton(onPressed: () {
-                unawaited(_fetchCharts()); unawaited(_fetchExplorePlaylists());
-              }, child: const Text('Tentar novamente')),
+                unawaited(_fetchCharts());               }, child: const Text('Tentar novamente')),
             ])),
           ),
         _tvScreenKey.currentState?.buildHomePreview(
@@ -5260,7 +5173,6 @@ class _HomeScreenState extends State<HomeScreen>
           isFavorite: _isFavMedia,
           onToggleFavorite: _toggleFavMedia,
           onOpen: _openGlobalMedia,
-          onViewAll: () => _selectTab(5),
         ),
         const SizedBox(height: 24),
         KmMediaHomePreview(
@@ -5270,7 +5182,6 @@ class _HomeScreenState extends State<HomeScreen>
           isFavorite: _isFavMedia,
           onToggleFavorite: _toggleFavMedia,
           onOpen: _openGlobalMedia,
-          onViewAll: () => _selectTab(6),
         ),
         const SizedBox(height: 30),
         _favoritesView(tv),
