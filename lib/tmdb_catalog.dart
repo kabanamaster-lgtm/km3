@@ -926,6 +926,7 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
                 return _Pill(
                   label: season['name'].toString(),
                   active: _season == number,
+                  tv: tv,
                   onTap: () => _selectSeason(number),
                 );
               },
@@ -1118,20 +1119,46 @@ class _KmDetailNavigationDelegate extends SliverPersistentHeaderDelegate {
 }
 
 class _Pill extends StatelessWidget {
-  const _Pill({required this.label, required this.active, required this.onTap});
-  final String label; final bool active; final VoidCallback onTap;
-  @override Widget build(BuildContext context) => Focus(canRequestFocus: true, child: Builder(builder: (context) {
-    final focused = Focus.of(context).hasFocus;
-    return InkWell(onTap: onTap, borderRadius: BorderRadius.circular(24), child: AnimatedContainer(duration: const Duration(milliseconds: 130), padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
-      decoration: BoxDecoration(color: active ? _accent.withOpacity(.17) : Colors.white.withOpacity(.045), borderRadius: BorderRadius.circular(24), border: Border.all(color: focused ? _accent : active ? _accent.withOpacity(.6) : Colors.white12, width: focused ? 2 : 1)),
-      child: Text(label, style: TextStyle(color: active ? Colors.white : Colors.white70, fontSize: 13, fontWeight: FontWeight.w800))));
-  }));
+  const _Pill({required this.label, required this.active, required this.onTap, this.tv = false});
+  final String label; final bool active; final VoidCallback onTap; final bool tv;
+  @override Widget build(BuildContext context) => Builder(builder: (itemContext) =>
+    Focus(
+      canRequestFocus: true,
+      onFocusChange: (focused) {
+        if (focused && tv) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (itemContext.mounted) unawaited(Scrollable.ensureVisible(
+              itemContext, alignment: 0.5,
+              duration: const Duration(milliseconds: 190),
+              curve: Curves.easeOutCubic,
+            ));
+          });
+        }
+      },
+      child: Builder(builder: (context) {
+        final focused = Focus.of(context).hasFocus;
+        return InkWell(onTap: onTap, borderRadius: BorderRadius.circular(24), child: AnimatedContainer(duration: const Duration(milliseconds: 130), padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
+          decoration: BoxDecoration(color: active ? _accent.withOpacity(.17) : Colors.white.withOpacity(.045), borderRadius: BorderRadius.circular(24), border: Border.all(color: focused ? _accent : active ? _accent.withOpacity(.6) : Colors.white12, width: focused ? 2 : 1)),
+          child: Text(label, style: TextStyle(color: active ? Colors.white : Colors.white70, fontSize: 13, fontWeight: FontWeight.w800))));
+      }),
+    ),
+  );
 }
 
 class KmMediaPoster extends StatelessWidget {
   const KmMediaPoster({required this.item, required this.tv, required this.onTap, required this.isFavorite, required this.onToggleFavorite, this.landscape = false, this.expand = false});
   final KmMediaItem item; final bool tv; final VoidCallback onTap; final bool isFavorite; final VoidCallback onToggleFavorite; final bool landscape; final bool expand;
-  @override Widget build(BuildContext context) => SizedBox(width: expand ? double.infinity : (landscape ? (tv ? 280 : 205) : (tv ? 165 : 128)), height: landscape ? (tv ? 150 : 112) : null, child: Focus(canRequestFocus: true, onKeyEvent: (_, event) {
+  @override Widget build(BuildContext context) => SizedBox(width: expand ? double.infinity : (landscape ? (tv ? 280 : 205) : (tv ? 165 : 128)), height: landscape ? (tv ? 150 : 112) : null, child: Builder(builder: (itemContext) => Focus(canRequestFocus: true, onFocusChange: (focused) {
+    if (focused && tv) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (itemContext.mounted) unawaited(Scrollable.ensureVisible(
+          itemContext, alignment: 0.5,
+          duration: const Duration(milliseconds: 190),
+          curve: Curves.easeOutCubic,
+        ));
+      });
+    }
+  }, onKeyEvent: (_, event) {
     if (event is KeyDownEvent && (event.logicalKey == LogicalKeyboardKey.select || event.logicalKey == LogicalKeyboardKey.enter || event.logicalKey == LogicalKeyboardKey.numpadEnter || event.logicalKey == LogicalKeyboardKey.gameButtonA || event.logicalKey == LogicalKeyboardKey.space)) {
       onTap();
       return KeyEventResult.handled;
@@ -1166,7 +1193,7 @@ class KmMediaPoster extends StatelessWidget {
           ),
         )),
       ]))));
-  })));
+  }))));
   Widget _fallback() => Container(color: _surface, child: const Icon(Icons.movie_outlined, color: Colors.white24, size: 38));
 }
 
@@ -1356,8 +1383,19 @@ class _Episode extends StatelessWidget {
     final enabled = onPlay != null;
     return SizedBox(
       width: tv ? 380 : 280,
-      child: Focus(
+      child: Builder(builder: (itemContext) => Focus(
         canRequestFocus: enabled,
+        onFocusChange: (focused) {
+          if (focused && tv && enabled) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (itemContext.mounted) unawaited(Scrollable.ensureVisible(
+                itemContext, alignment: 0.5,
+                duration: const Duration(milliseconds: 190),
+                curve: Curves.easeOutCubic,
+              ));
+            });
+          }
+        },
         onKeyEvent: (_, event) {
           if (enabled && event is KeyDownEvent &&
               (event.logicalKey == LogicalKeyboardKey.select ||
@@ -1433,7 +1471,7 @@ class _Episode extends StatelessWidget {
             ),
           );
         }),
-      ),
+      )),
     );
   }
 }
