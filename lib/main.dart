@@ -3753,12 +3753,12 @@ class _HomeScreenState extends State<HomeScreen>
       if (!mounted || seq != _playSeq) return;
       if (related.length < 6) {
         final fallbackQueries = <String>[
-          if (artist.isNotEmpty) '$artist similar songs',
-          if (artist.isNotEmpty) 'songs like ${track.title} by $artist',
+          if (artist.isNotEmpty) '$artist',
+          if (artist.isNotEmpty) '${track.title} $artist',
         ];
         for (final query in fallbackQueries) {
           final fallback = await _searchYtMusicTracks(query,
-              limit: 18, strictSearch: true);
+              limit: 18, strictSearch: false);
           if (!mounted || seq != _playSeq) return;
           for (final item in fallback) {
             if (seen.add(item.favKey)) related.add(item);
