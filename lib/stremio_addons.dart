@@ -114,7 +114,7 @@ class KmStremioAddonClient {
     return _isHttpUri(endpoint) ? endpoint : null;
   }
 
-  Future<_KmStremioCandidate?> _queryAddon({
+  Future<List<_KmStremioCandidate>> _queryAddon({
     required String rawUrl,
     required String mediaType,
     required String contentId,
@@ -122,21 +122,21 @@ class KmStremioAddonClient {
   }) async {
     try {
       final manifestUri = Uri.tryParse(rawUrl.trim());
-      if (!_isHttpUri(manifestUri)) return null;
+      if (!_isHttpUri(manifestUri)) return <_KmStremioCandidate>[];
 
       final manifestResponse = await _client
           .get(manifestUri!, headers: const {'Accept': 'application/json'})
           .timeout(_manifestTimeout);
-      if (manifestResponse.statusCode != HttpStatus.ok) return null;
+      if (manifestResponse.statusCode != HttpStatus.ok) return <_KmStremioCandidate>[];
 
       final manifestJson = jsonDecode(manifestResponse.body);
-      if (manifestJson is! Map) return null;
+      if (manifestJson is! Map) return <_KmStremioCandidate>[];
       final manifest = Map<String, dynamic>.from(manifestJson);
       final types = manifest['types'];
       if (!_supportsStreamResource(manifest['resources']) ||
           types is! List ||
           !types.map((value) => value.toString()).contains(mediaType)) {
-        return null;
+        return <_KmStremioCandidate>[];
       }
 
       final addonName =
@@ -147,20 +147,20 @@ class KmStremioAddonClient {
 
       // Do not invoke Torrentio. Its torrent/debrid-oriented results are
       // outside the direct, authorized-source scope supported by KM.
-      if (identity.contains('torrentio')) return null;
+      if (identity.contains('torrentio')) return <_KmStremioCandidate>[];
 
       final endpoint = _streamEndpoint(manifestUri, mediaType, contentId);
-      if (endpoint == null) return null;
+      if (endpoint == null) return <_KmStremioCandidate>[];
 
       final stopwatch = Stopwatch()..start();
       final response = await _client
           .get(endpoint, headers: const {'Accept': 'application/json'})
           .timeout(_streamTimeout);
       stopwatch.stop();
-      if (response.statusCode != HttpStatus.ok) return null;
+      if (response.statusCode != HttpStatus.ok) return <_KmStremioCandidate>[];
 
       final payload = jsonDecode(response.body);
-      if (payload is! Map || payload['streams'] is! List) return null;
+      if (payload is! Map || payload['streams'] is! List) return <_KmStremioCandidate>[];
 
       final streams = <KmMediaStream>[];
       for (final raw in (payload['streams'] as List).take(_maxStreamsPerAddon)) {
@@ -224,18 +224,18 @@ class KmStremioAddonClient {
         ));
       }
 
-      if (streams.isEmpty) return null;
-      return _KmStremioCandidate(
-        stream: streams.first,
+      if (streams.isEmpty) return <_KmStremioCandidate>[];
+      return streams.map((stream) => _KmStremioCandidate(
+        stream: stream,
         responseTimeMs: stopwatch.elapsedMilliseconds,
         sourceOrder: sourceOrder,
-      );
+      )).toList();
     } on TimeoutException {
-      return null;
+      return <_KmStremioCandidate>[];
     } catch (_) {
       // A broken addon must never prevent other configured addons from
       // returning their results.
-      return null;
+      return <_KmStremioCandidate>[];
     }
   }
 
@@ -273,7 +273,7 @@ class KmStremioAddonClient {
 
     // Query configured addons concurrently so a slow addon does not delay
     // results from faster addons. Each addon has independent timeouts.
-    final candidates = await Future.wait(
+    final batches = await Future.wait(
       urls.asMap().entries.map((entry) => _queryAddon(
             rawUrl: entry.value,
             mediaType: mediaType,
@@ -283,11 +283,11 @@ class KmStremioAddonClient {
     );
 
     final unique = <String, _KmStremioCandidate>{};
-    for (final candidate in candidates.whereType<_KmStremioCandidate>()) {
-      // A stream response may contain multiple direct URLs. Re-querying
-      // only the first item would hide alternatives, so the complete list
-      // is collected in the implementation below by the addon parser.
-      unique.putIfAbsent(candidate.stream.url!, () => candidate);
+    for (final batch in batches) {
+      for (final candidate in batch) {
+        final url = candidate.stream.url;
+        if (url != null) unique.putIfAbsent(url, () => candidate);
+      }
     }
 
     final sorted = unique.values.toList()
