@@ -12,6 +12,33 @@ import 'package:video_player/video_player.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 import 'km_media_stream.dart' show KmMediaStream, KmMediaSubtitle, KmMediaRules;
 
+class KmPlaybackCoordinator {
+  static const MethodChannel _channel = MethodChannel('km.newpipe/extractor');
+  static Future<void> Function()? _stopTvPlayback;
+
+  static void registerTvPlaybackStopper(Future<void> Function() stop) {
+    _stopTvPlayback = stop;
+  }
+
+  static void unregisterTvPlaybackStopper() {
+    _stopTvPlayback = null;
+  }
+
+  static Future<void> stopPreviousPlayback() async {
+    // TV uses its own Flutter video controller, separate from the native
+    // ExoPlayer used by music and films. Stop both before a film/episode starts.
+    final stopTv = _stopTvPlayback;
+    if (stopTv != null) {
+      try { await stopTv(); } catch (_) {}
+    }
+    try {
+      await _channel.invokeMethod('stopNative').timeout(
+        const Duration(seconds: 3),
+      );
+    } catch (_) {}
+  }
+}
+
 const _accent = Color(0xFFE50935);
 const _surface = Color(0xFF111111);
 
@@ -825,6 +852,8 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
       final playbackTitle = episodeTitle == null
           ? widget.item.title
           : '${widget.item.title} · T${seasonNumber}E${episodeNumber} · $episodeTitle';
+      // Do not allow music or a live TV stream to continue underneath a film/episode.
+      await KmPlaybackCoordinator.stopPreviousPlayback();
       await Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => KmMediaPlayerScreen(
           title: playbackTitle,
