@@ -240,7 +240,7 @@ class KmTmdbService {
     final provider = providers[category];
     String path;
     Map<String, String> params = {'region': 'PT'};
-    if (category == 'Trending Movies' || category == 'Mais Vistas Atualmente') {
+    if (category == 'Trending Movies' || category == 'Trending Series' || category == 'Mais Vistas Atualmente') {
       path = '/trending/' + type + '/week';
     } else if (category == 'A passar agora') {
       path = kind == KmMediaKind.movie ? '/movie/now_playing' : '/tv/on_the_air';
@@ -386,7 +386,7 @@ class _KmMediaHubScreenState extends State<KmMediaHubScreen> {
   String? _error;
   List<String> get _categories => widget.kind == KmMediaKind.movie
       ? const ['Trending Movies', 'Populares', 'Mais Vistas Streaming', 'Netflix', 'Prime Video', 'Max', 'Disney+', 'Mais Bem Classificados', 'A passar agora', 'A estrear', 'Apple TV+', 'SkyShowtime', 'Filmin']
-      : const ['Mais Vistas Atualmente', 'Populares', 'Mais Vistas Streaming', 'Netflix', 'Prime Video', 'Max', 'Disney+', 'Mais Bem Classificados', 'A passar agora', 'A estrear', 'Apple TV+', 'SkyShowtime', 'Filmin'];
+      : const ['Trending Series', 'Populares', 'Mais Vistas Streaming', 'Netflix', 'Prime Video', 'Max', 'Disney+', 'Mais Bem Classificados', 'A passar agora', 'A estrear', 'Apple TV+', 'SkyShowtime', 'Filmin'];
   String get _label => widget.kind == KmMediaKind.movie ? 'Filmes' : 'Séries';
 
   @override
