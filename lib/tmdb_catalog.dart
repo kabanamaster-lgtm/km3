@@ -1066,8 +1066,11 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
       if (videoKey == null || videoKey.isEmpty) {
         final originalTitle = (_data?[widget.item.kind == KmMediaKind.movie
             ? 'original_title' : 'original_name'] ?? '').toString().trim();
-        final searchTitle = originalTitle.isNotEmpty
-            ? originalTitle : widget.item.title;
+        final originalLanguage = (_data?['original_language'] ?? '').toString().toLowerCase();
+        final englishTitle = await widget.api.englishTitle(widget.item).catchError((_) => '');
+        final searchTitle = originalLanguage == 'en' && originalTitle.isNotEmpty
+            ? originalTitle
+            : (englishTitle.isNotEmpty ? englishTitle : originalTitle);
         final query = '$searchTitle ${widget.item.year} official trailer';
         // NewPipe runs the YouTube search on its worker thread and avoids
         // waiting for the slower Dart search implementation on the common path.
@@ -1079,10 +1082,8 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
               .whereType<Map>()
               .map((item) => Map<String, dynamic>.from(item))
               .toList();
-          final wantedTitles = <String>{
-            searchTitle.toLowerCase(),
-            widget.item.title.toLowerCase(),
-          }.where((value) => value.isNotEmpty).toList();
+          final wantedTitles = <String>{searchTitle.toLowerCase()}
+              .where((value) => value.isNotEmpty).toList();
           int score(Map<String, dynamic> item) {
             final title = (item['title'] ?? '').toString().toLowerCase();
             final uploader = (item['uploader'] ?? '').toString().toLowerCase();
@@ -1113,13 +1114,10 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
           try {
             final results = await yt.search.search(query)
                 .timeout(const Duration(seconds: 5));
-            final originalTitle = (_data?[widget.item.kind == KmMediaKind.movie
-                ? 'original_title' : 'original_name'] ?? '').toString().trim().toLowerCase();
-            final localizedTitle = widget.item.title.toLowerCase();
+            final wantedTitle = searchTitle.toLowerCase();
             final matching = results.where((video) {
               final title = video.title.toLowerCase();
-              final titleMatches = (originalTitle.isNotEmpty && title.contains(originalTitle)) ||
-                  title.contains(localizedTitle);
+              final titleMatches = wantedTitle.isNotEmpty && title.contains(wantedTitle);
               final isTrailer = title.contains('trailer') || title.contains('teaser');
               return titleMatches && isTrailer &&
                   (video.duration == null || video.duration!.inSeconds <= 600);
