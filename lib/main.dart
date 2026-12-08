@@ -7247,13 +7247,24 @@ class _HomeScreenState extends State<HomeScreen>
       await _musicPauseOrResume();
       return;
     }
-    if (key == LogicalKeyboardKey.mediaPlay) {
-      if (!_nativePlaying) await _musicPauseOrResume();
-      return;
-    }
-    if (key == LogicalKeyboardKey.mediaPause ||
+    if (key == LogicalKeyboardKey.mediaPlay ||
+        key == LogicalKeyboardKey.mediaPause ||
         key == LogicalKeyboardKey.mediaStop) {
-      if (_nativePlaying) await _musicPauseOrResume();
+      Map<String, dynamic>? state;
+      try {
+        state = await _newPipeChannel
+            .invokeMapMethod<String, dynamic>('nativeState')
+            .timeout(const Duration(seconds: 2));
+      } catch (_) {}
+      final isPlaying = state?['playing'] == true &&
+          state?['ended'] != true &&
+          (state?['error'] ?? '').toString().isEmpty;
+      if (key == LogicalKeyboardKey.mediaPlay && !isPlaying) {
+        await _musicPauseOrResume();
+      } else if ((key == LogicalKeyboardKey.mediaPause ||
+                  key == LogicalKeyboardKey.mediaStop) && isPlaying) {
+        await _musicPauseOrResume();
+      }
       return;
     }
 
