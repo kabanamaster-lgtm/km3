@@ -1,7 +1,6 @@
 import 'stremio_addons.dart';
 import 'dart:async';
 import 'dart:convert';
-import 'km_buffering_phrases.dart';
 import 'dart:io';
 import 'package:path_provider/path_provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -919,6 +918,8 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
         builder: (_) => KmTrailerScreen(
           videoKey: videoKey!,
           fallbackVideoKeys: candidateKeys.skip(1).toList(),
+          fallbackImageUrl: widget.item.backdrop.isNotEmpty
+              ? widget.item.backdrop : widget.item.poster,
           wideLayout: widget.wideLayout,
           restorePortrait: MediaQuery.orientationOf(context) == Orientation.portrait,
         ),
@@ -2708,11 +2709,13 @@ class KmTrailerScreen extends StatefulWidget {
     super.key,
     required this.videoKey,
     this.fallbackVideoKeys = const [],
+    this.fallbackImageUrl = '',
     this.wideLayout = false,
     this.restorePortrait = true,
   });
   final String videoKey;
   final List<String> fallbackVideoKeys;
+  final String fallbackImageUrl;
   final bool wideLayout;
   final bool restorePortrait;
   @override
@@ -2893,10 +2896,24 @@ class _KmTrailerScreenState extends State<KmTrailerScreen> {
             child: _loading
                 ? const CircularProgressIndicator(color: _accent)
                 : _error != null
-                    ? Padding(
-                        padding: const EdgeInsets.all(28),
-                        child: Text(_error!, textAlign: TextAlign.center,
-                          style: const TextStyle(color: Colors.white70)),
+                    ? Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          if (widget.fallbackImageUrl.isNotEmpty)
+                            CachedNetworkImage(
+                              imageUrl: widget.fallbackImageUrl,
+                              fit: BoxFit.cover,
+                              errorWidget: (_, __, ___) => const SizedBox.shrink(),
+                            ),
+                          const ColoredBox(color: Color(0xAA000000)),
+                          Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(28),
+                              child: Text(_error!, textAlign: TextAlign.center,
+                                style: const TextStyle(color: Colors.white70)),
+                            ),
+                          ),
+                        ],
                       )
                     : controller != null && controller.value.isInitialized
                         ? AspectRatio(
