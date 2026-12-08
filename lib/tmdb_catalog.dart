@@ -1682,6 +1682,7 @@ class _Episode extends StatelessWidget {
 
 
 class _KmMediaPlayerPreferences {
+  static Future<void> _queue = Future.value();
   static Future<File?> _file() async {
     try {
       final root = await getApplicationSupportDirectory();
@@ -1703,15 +1704,18 @@ class _KmMediaPlayerPreferences {
   }
 
   static Future<void> save(Map<String, dynamic> value) async {
-    try {
-      final file = await _file();
-      if (file == null) return;
-      final temporary = File('${file.path}.tmp');
-      await temporary.writeAsString(jsonEncode(value), flush: true);
-      await temporary.rename(file.path);
-    } catch (_) {
-      // Preference persistence must never interrupt playback.
-    }
+    _queue = _queue.then((_) async {
+      try {
+        final file = await _file();
+        if (file == null) return;
+        final temporary = File('${file.path}.tmp');
+        await temporary.writeAsString(jsonEncode(value), flush: true);
+        await temporary.rename(file.path);
+      } catch (_) {
+        // Preference persistence must never interrupt playback.
+      }
+    });
+    await _queue;
   }
 }
 
@@ -1831,6 +1835,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
   }
 
   KmMediaSubtitle? _preferredSubtitleFor(KmMediaStream stream) {
+    if (_preferredSubtitleLanguage == 'off') return null;
     final subtitles = KmMediaRules.prioritizePortuguese(stream.subtitles);
     if (_preferredSubtitleLanguage.isNotEmpty) {
       final wanted = _preferredSubtitleLanguage.toLowerCase();
@@ -2140,7 +2145,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
     final old = _selectedSubtitle;
     setState(() {
       _selectedSubtitle = next;
-      _preferredSubtitleLanguage = next?.lang ?? next?.language ?? '';
+      _preferredSubtitleLanguage = next == null ? 'off' : (next.lang ?? next.language);
     });
     unawaited(_savePlayerPreferences());
     await _startAt(_sourceIndex, startPositionMs: _positionMs, playWhenReady: _playing);
