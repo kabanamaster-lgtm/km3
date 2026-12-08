@@ -524,8 +524,8 @@ class _KmMediaHubScreenState extends State<KmMediaHubScreen> {
               ),
             ),
         ] else ...[
-          // "Em destaque" remains a normal Trending row; the oversized
-          // featured hero is intentionally omitted from Films and Series.
+          // The separate featured section is intentionally removed from
+          // Films and Series; all remaining catalogue categories stay intact.
           for (final category in _categories)
             if ((_sections[category] ?? const []).isNotEmpty) ...[
               SliverToBoxAdapter(child: Padding(
@@ -618,16 +618,12 @@ class _KmMediaHomePreviewState extends State<KmMediaHomePreview> {
 
   Future<void> _load() async {
     try {
-      final values = await Future.wait([
-        widget.api.catalogue(widget.kind, 'Em destaque'),
-        widget.api.catalogue(widget.kind, 'Populares'),
-      ]);
-      final seen = <int>{};
-      final items = <KmMediaItem>[];
-      for (final item in values.expand((list) => list)) {
-        if (seen.add(item.id)) items.add(item);
+      // Keep the home preview on the regular Popular category only.
+      // The separate "Em destaque" collection is no longer requested.
+      final items = await widget.api.catalogue(widget.kind, 'Populares');
+      if (mounted) {
+        setState(() { _items = items.take(12).toList(); _loading = false; });
       }
-      if (mounted) setState(() { _items = items.take(12).toList(); _loading = false; });
     } catch (_) {
       if (mounted) setState(() => _loading = false);
     }
