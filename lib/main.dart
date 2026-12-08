@@ -5331,7 +5331,7 @@ class _HomeScreenState extends State<HomeScreen>
           )
         else
           SizedBox(
-            height: art + 66, // Reserva espaço para capa, título, subtítulo e padding sem overflow.
+            height: art + 58,
             child: ListView.builder(
               cacheExtent: w * 1.25, // Evita manter demasiados cartões/imagens vivos fora do ecrã.
               scrollDirection: Axis.horizontal,
@@ -5534,7 +5534,7 @@ class _HomeScreenState extends State<HomeScreen>
           )
         else
           SizedBox(
-            height: art + 68, // Espaço adicional para título e artista sem cortar texto.
+            height: art + 62,
             child: ListView.builder(
               scrollDirection: Axis.horizontal,
               physics: const BouncingScrollPhysics(),
