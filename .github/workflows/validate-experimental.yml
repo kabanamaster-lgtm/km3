@@ -1,6 +1,6 @@
 name: KM Experimental Validation
 # Checks the development branch only; this workflow never builds an APK.
-# Includes Flutter tests and native Kotlin/Java compilation for the latest branch head.
+# Includes Flutter tests and native Kotlin/Java compilation for the latest branch head, including feature work.
 on:
   push:
     branches:
