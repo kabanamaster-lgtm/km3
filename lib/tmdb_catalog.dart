@@ -651,6 +651,7 @@ class _KmMediaHomePreviewState extends State<KmMediaHomePreview> {
         else
           GridView.builder(
             shrinkWrap: true,
+            cacheExtent: tv ? 900 : 520,
             physics: const NeverScrollableScrollPhysics(),
             padding: EdgeInsets.zero,
             itemCount: _items.length,
