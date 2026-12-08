@@ -132,9 +132,8 @@ class _KmStremioCandidate {
 }
 
 class _KmStremioCachedBatch {
-  const _KmStremioCachedBatch({required this.candidates, required this.isFresh});
+  const _KmStremioCachedBatch({required this.candidates});
   final List<_KmStremioCandidate> candidates;
-  final bool isFresh;
 }
 
 class _KmStremioStreamCache {
@@ -258,7 +257,6 @@ class _KmStremioStreamCache {
 
   static Future<_KmStremioCachedBatch?> read(
     String key, {
-    required Duration ttl,
     required Duration maxAge,
     required int sourceOrder,
   }) async {
@@ -271,21 +269,21 @@ class _KmStremioStreamCache {
       if (age.isNegative || age > maxAge) return null;
       final candidates = _decode(raw['value'], sourceOrder);
       if (candidates.isEmpty) return null;
-      return _KmStremioCachedBatch(
-        candidates: candidates,
-        isFresh: age <= ttl,
-      );
+      return _KmStremioCachedBatch(candidates: candidates);
     } catch (_) { return null; }
   }
 
   static Future<void> write(
       String key, List<_KmStremioCandidate> candidates) async {
-    if (candidates.isEmpty) return;
+    // Direct HTTP URLs are often signed and short-lived. Cache only torrent
+    // identifiers as an offline fallback; always refresh direct links.
+    final reusable = candidates.where((candidate) => candidate.stream.isTorrent).toList();
+    if (reusable.isEmpty) return;
     try {
       final store = await _readStore();
       store[key] = {
         'savedAt': DateTime.now().millisecondsSinceEpoch,
-        'value': _encode(candidates),
+        'value': _encode(reusable),
       };
       if (store.length > _maxEntries) {
         num savedAt(dynamic value) {
@@ -326,7 +324,37 @@ class KmStremioAddonClient {
   final http.Client _client;
   static const _manifestTimeout = Duration(seconds: 10);
   static const _streamTimeout = Duration(seconds: 14);
+  static const _manifestCacheTtl = Duration(minutes: 30);
   static const _maxStreamsPerAddon = 40;
+  static final Map<String, Map<String, dynamic>> _streamManifestCache = {};
+  static final Map<String, DateTime> _streamManifestCacheAt = {};
+
+  Future<Map<String, dynamic>?> _loadStreamManifest(Uri uri) async {
+    final key = uri.toString();
+    final cached = _streamManifestCache[key];
+    final cachedAt = _streamManifestCacheAt[key];
+    if (cached != null && cachedAt != null &&
+        DateTime.now().difference(cachedAt) < _manifestCacheTtl) {
+      return cached;
+    }
+    final response = await _client.get(
+      uri,
+      headers: const {'Accept': 'application/json'},
+    ).timeout(_manifestTimeout);
+    if (response.statusCode != HttpStatus.ok) return null;
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map) return null;
+    final manifest = Map<String, dynamic>.from(decoded);
+    _streamManifestCache[key] = manifest;
+    _streamManifestCacheAt[key] = DateTime.now();
+    if (_streamManifestCache.length > 64) {
+      final oldestKey = _streamManifestCacheAt.entries
+          .reduce((a, b) => a.value.isBefore(b.value) ? a : b).key;
+      _streamManifestCache.remove(oldestKey);
+      _streamManifestCacheAt.remove(oldestKey);
+    }
+    return manifest;
+  }
 
   Future<KmStremioAddonManifest> inspectManifest(String rawUrl) async {
     final uri = Uri.tryParse(rawUrl.trim());
@@ -580,11 +608,9 @@ class KmStremioAddonClient {
     );
     final cached = await _KmStremioStreamCache.read(
       cacheKey,
-      ttl: const Duration(minutes: 10),
       maxAge: const Duration(hours: 24),
       sourceOrder: sourceOrder,
     );
-    if (cached != null && cached.isFresh) return cached.candidates;
 
     final result = await _queryAddonNetwork(
       rawUrl: rawUrl,
@@ -621,14 +647,8 @@ class KmStremioAddonClient {
         return <_KmStremioCandidate>[];
       }
 
-      final manifestResponse = await _client
-          .get(manifestUri, headers: const {'Accept': 'application/json'})
-          .timeout(_manifestTimeout);
-      if (manifestResponse.statusCode != HttpStatus.ok) return <_KmStremioCandidate>[];
-
-      final manifestJson = jsonDecode(manifestResponse.body);
-      if (manifestJson is! Map) return <_KmStremioCandidate>[];
-      final manifest = Map<String, dynamic>.from(manifestJson);
+      final manifest = await _loadStreamManifest(manifestUri);
+      if (manifest == null) return <_KmStremioCandidate>[];
       final types = manifest['types'];
       if (!_supportsStreamResource(manifest['resources']) ||
           types is! List ||
