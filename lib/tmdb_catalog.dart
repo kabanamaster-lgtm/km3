@@ -438,8 +438,6 @@ class _KmMediaHubScreenState extends State<KmMediaHubScreen> {
   Widget build(BuildContext context) {
     final tv = widget.wideLayout;
     final searching = _search.text.trim().isNotEmpty;
-    final width = MediaQuery.sizeOf(context).width;
-    final columns = tv ? 6 : (width >= 1000 ? 5 : width >= 600 ? 4 : 3);
     final horizontalPadding = tv ? 34.0 : 18.0;
     return FocusTraversalGroup(
       policy: ReadingOrderTraversalPolicy(),
@@ -633,8 +631,6 @@ class _KmMediaHomePreviewState extends State<KmMediaHomePreview> {
   Widget build(BuildContext context) {
     if (!_loading && _items.isEmpty) return const SizedBox.shrink();
     final tv = widget.wideLayout;
-    final width = MediaQuery.sizeOf(context).width;
-    final columns = tv ? 6 : (width >= 1000 ? 5 : width >= 600 ? 4 : 3);
     final label = widget.kind == KmMediaKind.movie ? 'Filmes' : 'Séries';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
