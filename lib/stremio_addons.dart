@@ -421,7 +421,7 @@ class KmStremioAddonClient {
     int? seasonNumber,
     int? episodeNumber,
   }) async {
-    return findEnglishSubtitles(
+    return findPortugueseSubtitles(
       imdbId: imdbId,
       mediaType: mediaType,
       seasonNumber: seasonNumber,
@@ -504,7 +504,7 @@ class KmStremioAddonClient {
 
   /// Searches subtitles only through the integrated OpenSubtitles service.
   /// Portuguese matches are ranked first; other OpenSubtitles languages remain selectable.
-  Future<List<KmMediaSubtitle>> findEnglishSubtitles({
+  Future<List<KmMediaSubtitle>> findPortugueseSubtitles({
     required String imdbId,
     required String mediaType,
     int? seasonNumber,
@@ -1083,7 +1083,7 @@ class KmStremioAddonClient {
 
   /// Searches subtitles only through the integrated OpenSubtitles service.
   /// English matches are ranked first; other returned languages stay selectable.
-  Future<List<KmMediaSubtitle>> findEnglishSubtitles({
+  Future<List<KmMediaSubtitle>> findPortugueseSubtitles({
     required String imdbId,
     required String mediaType,
     int? seasonNumber,
@@ -2088,7 +2088,7 @@ class KmStremioAddonClient {
 
   /// Searches subtitles only through the integrated OpenSubtitles service.
   /// English matches are ranked first; other returned languages stay selectable.
-  Future<List<KmMediaSubtitle>> findEnglishSubtitles({
+  Future<List<KmMediaSubtitle>> findPortugueseSubtitles({
     required String imdbId,
     required String mediaType,
     int? seasonNumber,
