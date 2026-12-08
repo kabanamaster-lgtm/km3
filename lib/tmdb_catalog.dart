@@ -1681,6 +1681,40 @@ class _Episode extends StatelessWidget {
 
 
 
+class _KmMediaPlayerPreferences {
+  static Future<File?> _file() async {
+    try {
+      final root = await getApplicationSupportDirectory();
+      final directory = Directory('${root.path}/km_cache');
+      if (!await directory.exists()) await directory.create(recursive: true);
+      return File('${directory.path}/media_player_preferences.json');
+    } catch (_) { return null; }
+  }
+
+  static Future<Map<String, dynamic>> load() async {
+    try {
+      final file = await _file();
+      if (file != null && await file.exists()) {
+        final decoded = jsonDecode(await file.readAsString());
+        if (decoded is Map) return Map<String, dynamic>.from(decoded);
+      }
+    } catch (_) {}
+    return <String, dynamic>{};
+  }
+
+  static Future<void> save(Map<String, dynamic> value) async {
+    try {
+      final file = await _file();
+      if (file == null) return;
+      final temporary = File('${file.path}.tmp');
+      await temporary.writeAsString(jsonEncode(value), flush: true);
+      await temporary.rename(file.path);
+    } catch (_) {
+      // Preference persistence must never interrupt playback.
+    }
+  }
+}
+
 class KmMediaPlayerScreen extends StatefulWidget {
   const KmMediaPlayerScreen({
     super.key,
@@ -1722,6 +1756,8 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
   double _playbackSpeed = 1.0;
   double _playerVolume = 1.0;
   String _videoResizeMode = 'fit';
+  String _preferredSubtitleLanguage = '';
+  String _preferredAudioTrack = '';
   final FocusNode _playPauseFocusNode = FocusNode(debugLabel: 'KM movie player play pause');
 
   @override
@@ -1741,6 +1777,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
         ]);
       }
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+      await _restorePlayerPreferences();
       if (mounted) await _startAt(0);
     });
     _pollTimer = Timer.periodic(const Duration(milliseconds: 650), (_) => _refreshState());
@@ -1749,8 +1786,59 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
 
   bool _forcedLandscape = false;
 
+  Future<void> _restorePlayerPreferences() async {
+    final saved = await _KmMediaPlayerPreferences.load();
+    if (!mounted) return;
+    _subtitleSize = ((saved['subtitleSize'] as num?)?.toDouble() ?? 0.052).clamp(0.035, 0.085);
+    _playbackSpeed = ((saved['playbackSpeed'] as num?)?.toDouble() ?? 1.0).clamp(0.5, 2.0);
+    _playerVolume = ((saved['volume'] as num?)?.toDouble() ?? 1.0).clamp(0.0, 1.0);
+    _videoResizeMode = (saved['videoResizeMode'] ?? 'fit').toString();
+    _preferredSubtitleLanguage = (saved['subtitleLanguage'] ?? '').toString();
+    _preferredAudioTrack = (saved['audioTrack'] ?? '').toString();
+    final stream = widget.streams.first;
+    _selectedSubtitle = _preferredSubtitleFor(stream);
+    setState(() {});
+  }
+
+  Future<void> _savePlayerPreferences() async {
+    await _KmMediaPlayerPreferences.save({
+      'subtitleSize': _subtitleSize,
+      'playbackSpeed': _playbackSpeed,
+      'volume': _playerVolume,
+      'videoResizeMode': _videoResizeMode,
+      'subtitleLanguage': _preferredSubtitleLanguage,
+      'audioTrack': _preferredAudioTrack,
+    });
+  }
+
+  Future<void> _applySavedAudioTrack() async {
+    if (_preferredAudioTrack.trim().isEmpty) return;
+    try {
+      final tracks = await _channel.invokeListMethod<dynamic>('audioTracksNative') ?? [];
+      final wanted = _preferredAudioTrack.toLowerCase().split('|');
+      for (final raw in tracks) {
+        if (raw is! Map) continue;
+        final language = (raw['language'] ?? '').toString().toLowerCase();
+        final label = (raw['label'] ?? '').toString().toLowerCase();
+        if (wanted.any((part) => part.isNotEmpty && (language == part || label.contains(part)))) {
+          await _channel.invokeMethod('selectAudioTrackNative', {
+            'groupIndex': raw['groupIndex'], 'trackIndex': raw['trackIndex'],
+          });
+          return;
+        }
+      }
+    } catch (_) {}
+  }
+
   KmMediaSubtitle? _preferredSubtitleFor(KmMediaStream stream) {
     final subtitles = KmMediaRules.prioritizePortuguese(stream.subtitles);
+    if (_preferredSubtitleLanguage.isNotEmpty) {
+      final wanted = _preferredSubtitleLanguage.toLowerCase();
+      for (final subtitle in subtitles) {
+        if ((subtitle.lang ?? '').toLowerCase() == wanted ||
+            subtitle.language.toLowerCase() == wanted) return subtitle;
+      }
+    }
     for (final subtitle in subtitles) {
       if (subtitle.isEuropeanPortuguese) return subtitle;
     }
@@ -1878,6 +1966,11 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
               _error = null;
             });
             _switching = false;
+            await _channel.invokeMethod('setSubtitleSize', {'size': _subtitleSize}).catchError((_) {});
+            await _channel.invokeMethod('setPlaybackSpeedNative', {'speed': _playbackSpeed}).catchError((_) {});
+            await _channel.invokeMethod('setVolumeNative', {'volume': _playerVolume}).catchError((_) {});
+            await _channel.invokeMethod('setVideoResizeModeNative', {'mode': _videoResizeMode}).catchError((_) {});
+            await _applySavedAudioTrack();
             _watchBuffering(_buffering);
             _scheduleHide();
             return;
@@ -2031,6 +2124,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
                 setSheetState(() => sheetSubtitleSize = value);
                 setState(() => _subtitleSize = value);
                 _channel.invokeMethod('setSubtitleSize', {'size': value}).catchError((_) {});
+                unawaited(_savePlayerPreferences());
               }),
             const Text('Pré-visualização Arial', style: TextStyle(fontFamily: 'Arial', color: Colors.white, fontSize: 18, fontWeight: FontWeight.w600)),
             const SizedBox(height: 12),
@@ -2044,7 +2138,11 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
         : availableSubtitles.firstWhere((subtitle) => subtitle.url == selected);
     if (next?.url == _selectedSubtitle?.url) return;
     final old = _selectedSubtitle;
-    setState(() => _selectedSubtitle = next);
+    setState(() {
+      _selectedSubtitle = next;
+      _preferredSubtitleLanguage = next?.lang ?? next?.language ?? '';
+    });
+    unawaited(_savePlayerPreferences());
     await _startAt(_sourceIndex, startPositionMs: _positionMs, playWhenReady: _playing);
     if (_error != null && mounted) setState(() => _selectedSubtitle = old);
   }
@@ -2083,6 +2181,8 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
       await _channel.invokeMethod('selectAudioTrackNative', {
         'groupIndex': selected['groupIndex'], 'trackIndex': selected['trackIndex'],
       });
+      _preferredAudioTrack = '${selected['language'] ?? ''}|${selected['label'] ?? ''}'.toLowerCase();
+      unawaited(_savePlayerPreferences());
       _revealControls();
     } catch (error) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
@@ -2110,7 +2210,10 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
     );
     if (selected == null) return;
     await _channel.invokeMethod('setPlaybackSpeedNative', {'speed': selected});
-    if (mounted) setState(() => _playbackSpeed = selected);
+    if (mounted) {
+      setState(() => _playbackSpeed = selected);
+      unawaited(_savePlayerPreferences());
+    }
   }
 
   Future<void> _showVolume() async {
@@ -2149,6 +2252,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
     );
     if (selected != null && mounted) setState(() => _playerVolume = selected);
     else if (mounted) setState(() => _playerVolume = value);
+    if (mounted) unawaited(_savePlayerPreferences());
   }
 
   Future<void> _showVideoFit() async {
@@ -2173,7 +2277,10 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
     );
     if (selected == null) return;
     await _channel.invokeMethod('setVideoResizeModeNative', {'mode': selected});
-    if (mounted) setState(() => _videoResizeMode = selected);
+    if (mounted) {
+      setState(() => _videoResizeMode = selected);
+      unawaited(_savePlayerPreferences());
+    }
   }
 
   Future<void> _showPlayerOptions() async {
