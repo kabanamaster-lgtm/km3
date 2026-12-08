@@ -115,9 +115,12 @@ class _KmTmdbDiskCache {
     final store = await _readStore();
     store[key] = {'savedAt': DateTime.now().millisecondsSinceEpoch, 'value': value};
     if (store.length > _maxEntries) {
+      num savedAt(dynamic value) {
+        final raw = value is Map ? value['savedAt'] : null;
+        return raw is num ? raw : 0;
+      }
       final ordered = store.entries.toList()
-        ..sort((a, b) => ((a.value is Map ? a.value['savedAt'] : 0) as num)
-            .compareTo((b.value is Map ? b.value['savedAt'] : 0) as num));
+        ..sort((a, b) => savedAt(a.value).compareTo(savedAt(b.value)));
       for (final entry in ordered.take(store.length - _maxEntries)) {
         store.remove(entry.key);
       }
@@ -170,7 +173,9 @@ class KmTmdbService {
     final params = <String, String>{'language': 'pt-PT', ...extra};
     final sorted = params.entries.toList()..sort((a, b) => a.key.compareTo(b.key));
     final key = 'request:$path?${sorted.map((e) => '${e.key}=${e.value}').join('&')}';
-    final isSearch = path.startsWith('/search/');
+    final isSearch = path.startsWith('/search/') || extra.keys.any((key) =>
+        key == 'with_text_query' || key == 'with_genres' ||
+        key == 'primary_release_year' || key == 'first_air_date_year');
     final isSeason = path.contains('/season/');
     final ttl = isSearch ? const Duration(minutes: 30)
         : isSeason ? const Duration(hours: 12)
@@ -208,7 +213,7 @@ class KmTmdbService {
     final provider = providers[category];
     String path;
     Map<String, String> params = {'region': 'PT'};
-    if (category == 'Em destaque') {
+    if (category == 'Mais Vistas Atualmente') {
       path = '/trending/' + type + '/week';
     } else if (category == 'A passar agora') {
       path = kind == KmMediaKind.movie ? '/movie/now_playing' : '/tv/on_the_air';
@@ -216,9 +221,9 @@ class KmTmdbService {
       path = kind == KmMediaKind.movie ? '/movie/upcoming' : '/tv/on_the_air';
     } else if (category == 'Mais vistos' || category == 'Populares') {
       path = '/' + type + '/popular';
-    } else if (category == 'Melhores avaliados') {
+    } else if (category == 'Mais Bem Classificados') {
       path = '/' + type + '/top_rated';
-    } else if (category == 'Streaming' || provider != null) {
+    } else if (category == 'Mais Vistas Streaming' || provider != null) {
       path = '/discover/' + type;
       params.addAll({
         'watch_region': 'PT',
@@ -339,7 +344,7 @@ class _KmMediaHubScreenState extends State<KmMediaHubScreen> {
   List<KmMediaItem> _results = [];
   bool _loading = true, _searching = false;
   String? _error;
-  static const _categories = ['Em destaque', 'Populares', 'A passar agora', 'Streaming', 'Netflix', 'Max', 'Prime Video', 'Disney+', 'Apple TV+', 'SkyShowtime', 'Filmin', 'Melhores avaliados', 'A estrear'];
+  static const _categories = ['Mais Vistas Atualmente', 'Populares', 'Mais Vistas Streaming', 'Netflix', 'Prime Video', 'Max', 'Disney+', 'Mais Bem Classificados', 'A passar agora', 'A estrear', 'Apple TV+', 'SkyShowtime', 'Filmin'];
   String get _label => widget.kind == KmMediaKind.movie ? 'Filmes' : 'Séries';
 
   @override
@@ -965,6 +970,10 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
     final genres = (_data?['genres'] as List? ?? const []).whereType<Map>().map((e) => e['name'].toString()).join(' · ');
     final date = (_data?[widget.item.kind == KmMediaKind.movie ? 'release_date' : 'first_air_date'] ?? widget.item.date).toString();
     final cast = ((_data?['credits'] as Map?)?['cast'] as List? ?? const []).whereType<Map>().take(14).toList();
+    final crew = ((_data?['credits'] as Map?)?['crew'] as List? ?? const [])
+        .whereType<Map>()
+        .where((person) => const ['Director', 'Writer', 'Screenplay', 'Creator'].contains(person['job']))
+        .take(8).toList();
     final studioItems = widget.item.kind == KmMediaKind.movie
         ? (_data?['production_companies'] as List? ?? const [])
         : [...(_data?['networks'] as List? ?? const []), ...(_data?['created_by'] as List? ?? const [])];
@@ -1043,53 +1052,6 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
         const Text('Sinopse', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900)),
         const SizedBox(height: 8),
         Text(overview.isEmpty ? 'Sinopse indisponível em português.' : overview, style: const TextStyle(color: Colors.white70, height: 1.55, fontSize: 13)),
-        if (status.isNotEmpty || runtime != null || originalTitle.isNotEmpty || countries.isNotEmpty) ...[
-          const SizedBox(height: 18),
-          const Text('Informação adicional', style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w900)),
-          const SizedBox(height: 9),
-          Wrap(spacing: 8, runSpacing: 8, children: [
-            if (status.isNotEmpty) _Pill(label: status, active: false, onTap: () {}),
-            if (runtime != null && runtime > 0) _Pill(label: widget.item.kind == KmMediaKind.movie ? '$runtime min' : '$runtime min/episódio', active: false, onTap: () {}),
-            if (countries.isNotEmpty) _Pill(label: countries.take(3).join(' · '), active: false, onTap: () {}),
-          ]),
-          if (originalTitle.isNotEmpty && originalTitle.toLowerCase() != title.toLowerCase())
-            Padding(padding: const EdgeInsets.only(top: 8), child: Text('Título original: $originalTitle', style: const TextStyle(color: Colors.white54, fontSize: 11))),
-        ],
-        if (cast.isNotEmpty) ...[
-          const SizedBox(height: 24),
-          const Text('Atores', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900)),
-          const SizedBox(height: 10),
-          SizedBox(height: 148, child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            itemCount: cast.length,
-            separatorBuilder: (_, __) => const SizedBox(width: 12),
-            itemBuilder: (_, i) {
-              final person = cast[i];
-              final name = (person['name'] ?? '').toString();
-              final role = (person['character'] ?? '').toString();
-              final photo = (person['profile_path'] ?? '').toString();
-              return SizedBox(width: 92, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                ClipRRect(borderRadius: BorderRadius.circular(10), child: SizedBox(width: 92, height: 102,
-                  child: photo.isEmpty
-                    ? const ColoredBox(color: _surface, child: Icon(Icons.person_outline_rounded, color: Colors.white30, size: 34))
-                    : CachedNetworkImage(imageUrl: 'https://image.tmdb.org/t/p/w185' + photo, fit: BoxFit.cover))),
-                const SizedBox(height: 6),
-                Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w800)),
-                Text(role, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white54, fontSize: 9)),
-              ]));
-            },
-          )),
-        ],
-        if (studioNames.isNotEmpty) ...[
-          const SizedBox(height: 22),
-          Text(widget.item.kind == KmMediaKind.movie ? 'Estúdio / Produção' : 'Criadores / Canais', style: const TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900)),
-          const SizedBox(height: 8),
-          Wrap(spacing: 8, runSpacing: 8, children: studioNames.map((name) => Container(
-            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
-            decoration: BoxDecoration(color: _surface, borderRadius: BorderRadius.circular(9), border: Border.all(color: Colors.white10)),
-            child: Text(name, style: const TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w700)),
-          )).toList()),
-        ],
         if (_seasons.isNotEmpty) ...[
           const SizedBox(height: 26),
           const Text('Temporadas', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900)),
@@ -1156,6 +1118,68 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
               ))),
             ),
           )),
+        ],
+        if (crew.isNotEmpty) ...[
+          const SizedBox(height: 22),
+          const Text('Equipa', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, runSpacing: 8, children: crew.map((person) {
+            final name = (person['name'] ?? '').toString();
+            final job = (person['job'] ?? '').toString();
+            return Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(color: _surface, borderRadius: BorderRadius.circular(9),
+                border: Border.all(color: Colors.white10)),
+              child: Text('$job · $name', style: const TextStyle(color: Colors.white70, fontSize: 11)),
+            );
+          }).toList()),
+        ],
+        if (status.isNotEmpty || runtime != null || originalTitle.isNotEmpty || countries.isNotEmpty) ...[
+          const SizedBox(height: 18),
+          const Text('Informação adicional', style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 9),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            if (status.isNotEmpty) _Pill(label: status, active: false, onTap: () {}),
+            if (runtime != null && runtime > 0) _Pill(label: widget.item.kind == KmMediaKind.movie ? '$runtime min' : '$runtime min/episódio', active: false, onTap: () {}),
+            if (countries.isNotEmpty) _Pill(label: countries.take(3).join(' · '), active: false, onTap: () {}),
+          ]),
+          if (originalTitle.isNotEmpty && originalTitle.toLowerCase() != title.toLowerCase())
+            Padding(padding: const EdgeInsets.only(top: 8), child: Text('Título original: $originalTitle', style: const TextStyle(color: Colors.white54, fontSize: 11))),
+        ],
+        if (cast.isNotEmpty) ...[
+          const SizedBox(height: 24),
+          const Text('Atores', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 10),
+          SizedBox(height: 148, child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: cast.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 12),
+            itemBuilder: (_, i) {
+              final person = cast[i];
+              final name = (person['name'] ?? '').toString();
+              final role = (person['character'] ?? '').toString();
+              final photo = (person['profile_path'] ?? '').toString();
+              return SizedBox(width: 92, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                ClipRRect(borderRadius: BorderRadius.circular(10), child: SizedBox(width: 92, height: 102,
+                  child: photo.isEmpty
+                    ? const ColoredBox(color: _surface, child: Icon(Icons.person_outline_rounded, color: Colors.white30, size: 34))
+                    : CachedNetworkImage(imageUrl: 'https://image.tmdb.org/t/p/w185' + photo, fit: BoxFit.cover))),
+                const SizedBox(height: 6),
+                Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w800)),
+                Text(role, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white54, fontSize: 9)),
+              ]));
+            },
+          )),
+        ],
+        if (studioNames.isNotEmpty) ...[
+          const SizedBox(height: 22),
+          Text(widget.item.kind == KmMediaKind.movie ? 'Estúdio / Produção' : 'Criadores / Canais', style: const TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, runSpacing: 8, children: studioNames.map((name) => Container(
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+            decoration: BoxDecoration(color: _surface, borderRadius: BorderRadius.circular(9), border: Border.all(color: Colors.white10)),
+            child: Text(name, style: const TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w700)),
+          )).toList()),
         ],
       ]))))),
       const SliverToBoxAdapter(child: SizedBox(height: 40)),
@@ -2223,11 +2247,11 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
 
   void _scheduleHide() {
     _hideTimer?.cancel();
-    // Keep controls available to a TV remote: hiding the focused control can
-    // strand D-pad focus on a widget that no longer exists.
-    if (!_playing || widget.wideLayout) return;
-    _hideTimer = Timer(const Duration(seconds: 6), () {
-      if (mounted && _playing) setState(() => _controlsVisible = false);
+    if (!_playWhenReady || _starting || _switching) return;
+    _hideTimer = Timer(const Duration(seconds: 5), () {
+      if (!mounted || !_playWhenReady || _starting || _switching) return;
+      _playPauseFocusNode.unfocus();
+      setState(() => _controlsVisible = false);
     });
   }
 
@@ -2297,12 +2321,12 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
             return KeyEventResult.handled;
           }
           if (key == LogicalKeyboardKey.mediaPlay) {
-            if (!_playing) _togglePlayback();
+            if (!_playWhenReady) _togglePlayback();
             _revealControls();
             return KeyEventResult.handled;
           }
           if (key == LogicalKeyboardKey.mediaPause) {
-            if (_playing) _togglePlayback();
+            if (_playWhenReady) _togglePlayback();
             _revealControls();
             return KeyEventResult.handled;
           }
@@ -2324,18 +2348,15 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
             _revealControls(focusPlayPause: true);
             return KeyEventResult.handled;
           }
-          if (!_controlsVisible && key == LogicalKeyboardKey.arrowLeft) {
-            _seekTo(_positionMs - 10000);
+          if (!_controlsVisible) {
             _revealControls();
-            return KeyEventResult.handled;
-          }
-          if (!_controlsVisible && key == LogicalKeyboardKey.arrowRight) {
-            _seekTo(_positionMs + 30000);
-            _revealControls();
-            return KeyEventResult.handled;
-          }
-          if (!_controlsVisible && (key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.arrowDown)) {
-            _revealControls();
+            if (key == LogicalKeyboardKey.arrowLeft) {
+              _seekTo(_positionMs - 10000);
+            } else if (key == LogicalKeyboardKey.arrowRight) {
+              _seekTo(_positionMs + 30000);
+            }
+            // Any remote key wakes the hidden overlay; the first key is used
+            // only to reveal controls, avoiding accidental activation.
             return KeyEventResult.handled;
           }
           return KeyEventResult.ignored;
@@ -2352,6 +2373,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: _revealControls,
+            onPanDown: (_) => _revealControls(),
             child: Stack(fit: StackFit.expand, children: [
           if (isAndroid)
             const AndroidView(viewType: 'km.exoplayer/player')
