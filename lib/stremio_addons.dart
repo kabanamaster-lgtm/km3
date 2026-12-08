@@ -474,10 +474,10 @@ class KmStremioAddonClient {
         final url = (item['url'] ?? '').toString().trim();
         final uri = Uri.tryParse(url);
         if (!_isHttpUri(uri)) continue;
-        final lang = (item['lang'] ?? item['language'] ?? '').toString().toLowerCase();
+        final lang = (item['lang'] ?? item['language'] ?? '').toString().toLowerCase().replaceAll('_', '-');
         final langName = (item['langName'] ?? item['languageName'] ?? '').toString();
         final isPortuguese = lang == 'por' || lang == 'pt' ||
-            lang == 'pt-pt' || lang == 'pob' ||
+            lang == 'pt-pt' || lang == 'pt-br' || lang == 'pob' ||
             langName.toLowerCase().contains('portugu');
         if (!isPortuguese) continue;
         final format = (item['mimeType'] ?? item['format'] ??
