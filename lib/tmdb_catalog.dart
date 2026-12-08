@@ -871,19 +871,6 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
       List<KmMediaStream> stremioStreams;
       try {
         stremioStreams = await streamsFuture;
-        // Some Stremio addons index only one identifier. If the IMDb lookup
-        // is empty, retry once with TMDb's native ID before reporting no source.
-        final tmdbLookupId = 'tmdb:${widget.item.id}';
-        if (stremioStreams.isEmpty && stremioId != tmdbLookupId) {
-          stremioStreams = await addonClient.findStreams(
-            manifestUrls: addonUrls,
-            mediaType: mediaType,
-            imdbId: tmdbLookupId,
-            seasonNumber: seasonNumber,
-            episodeNumber: episodeNumber,
-            preferredAudioLanguage: (_data?['original_language'] ?? '').toString(),
-          );
-        }
       } catch (_) {
         addonClient.dispose();
         unawaited(additionalSubtitlesFuture.whenComplete(() {
