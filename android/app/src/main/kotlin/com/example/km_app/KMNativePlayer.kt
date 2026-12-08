@@ -333,13 +333,17 @@ internal object KMNativePlayer {
     @Synchronized fun resume() {
         playbackRequested = true
         exoPlayer?.let { player ->
-            // Clear stale errors and re-prepare ended/idle media before play().
+            // Re-prepare a failed/ended/idle item before asking ExoPlayer to play.
+            val hadError = lastError != null
             lastError = null
             if (player.mediaItemCount > 0 &&
-                (player.playbackState == Player.STATE_IDLE ||
+                (hadError || player.playbackState == Player.STATE_IDLE ||
                  player.playbackState == Player.STATE_ENDED)) {
-                val position = player.currentPosition.coerceAtLeast(0L)
-                player.seekTo(position)
+                if (player.playbackState == Player.STATE_ENDED) {
+                    player.seekToDefaultPosition()
+                } else {
+                    player.seekTo(player.currentPosition.coerceAtLeast(0L))
+                }
                 player.prepare()
             }
             player.playWhenReady = true
