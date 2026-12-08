@@ -81,14 +81,14 @@ internal object KMNativePlayer {
         val highMemoryDevice = memoryClassMb >= 256
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                // Keep a deeper forward buffer to absorb short network slowdowns.
-                // Start after a modest buffer; do not make the user wait for a large preload.
-                if (highMemoryDevice) 22_000 else 16_000,
-                if (highMemoryDevice) 75_000 else 55_000,
-                2_500,
-                6_000
+                // Start promptly, then keep a bounded forward buffer to absorb
+                // short network dips without retaining excessive video in RAM.
+                if (highMemoryDevice) 18_000 else 12_000,
+                if (highMemoryDevice) 65_000 else 45_000,
+                if (highMemoryDevice) 1_800 else 2_000,
+                if (highMemoryDevice) 4_000 else 4_500
             )
-            .setTargetBufferBytes(if (highMemoryDevice) 48 * 1024 * 1024 else 24 * 1024 * 1024)
+            .setTargetBufferBytes(if (highMemoryDevice) 40 * 1024 * 1024 else 20 * 1024 * 1024)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
         val factory = DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx.applicationContext, http))
