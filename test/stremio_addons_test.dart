@@ -28,7 +28,13 @@ class _FakeAddonClient extends http.BaseClient {
 
 void main() {
   group('KM Stremio addon protocol', () {
-    test('keeps direct streams and orders them from 4K down to 720p', () async {
+    test('ships HDHUB before Torrentio as built-in addons', () {
+      expect(KmStremioAddonSettings.hdhubManifest,
+          startsWith('https://hdhub.thevolecitor.qzz.io/'));
+      expect(KmStremioAddonSettings.torrentioManifest,
+          'https://torrentio.strem.fun/manifest.json');
+    });
+    test('excludes UHD streams and orders supported direct qualities', () async {
       final fake = _FakeAddonClient(
         manifest: {
           'id': 'example.legal.addon',
@@ -41,6 +47,7 @@ void main() {
             {'name': '720p WEB-DL', 'url': 'https://media.example/720.m3u8'},
             {'name': '1080p WEB-DL', 'url': 'https://media.example/1080.m3u8'},
             {'name': '1440p WEB-DL', 'url': 'https://media.example/1440.m3u8'},
+            {'name': '4320p 8K WEB-DL', 'url': 'https://media.example/4320.m3u8'},
             {'name': '2160p 4K WEB-DL', 'url': 'https://media.example/2160.m3u8'},
             {'name': 'CAM 1080p', 'url': 'https://media.example/cam.mp4'},
             {'infoHash': 'abc123', 'name': '1080p torrent'},
@@ -54,9 +61,8 @@ void main() {
         imdbId: 'tt1234567',
       );
 
-      expect(result.map((stream) => stream.quality), ['4K', '1440p', '1080p', '720p']);
+      expect(result.map((stream) => stream.quality), ['1440p', '1080p', '720p']);
       expect(result.map((stream) => stream.url), [
-        'https://media.example/2160.m3u8',
         'https://media.example/1440.m3u8',
         'https://media.example/1080.m3u8',
         'https://media.example/720.m3u8',
