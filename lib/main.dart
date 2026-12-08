@@ -5332,11 +5332,11 @@ class _HomeScreenState extends State<HomeScreen>
           SizedBox(
             height: art + 58,
             child: ListView.builder(
-              cacheExtent: w * 3,
+              cacheExtent: w * 1.25, // Evita manter demasiados cartões/imagens vivos fora do ecrã.
               scrollDirection: Axis.horizontal,
               physics: const BouncingScrollPhysics(),
               itemCount: items.length,
-              itemBuilder: (_, i) {
+              itemBuilder: (context, i) {
                 final it = items[i];
                 final palette = _mediaPalette('${it.title}__${it.subtitle}__${it.coverUrl}');
                 return Container(
@@ -5387,10 +5387,14 @@ class _HomeScreenState extends State<HomeScreen>
                                   child: Stack(
                                     fit: StackFit.expand,
                                     children: [
-                                      CachedNetworkImage(imageUrl: 
-                                        it.coverUrl,
+                                      CachedNetworkImage(
+                                        imageUrl: it.coverUrl,
                                         fit: BoxFit.cover,
-                                        filterQuality: FilterQuality.medium,
+                                        memCacheWidth: (art * MediaQuery.devicePixelRatioOf(context)).round(),
+                                        memCacheHeight: (art * MediaQuery.devicePixelRatioOf(context)).round(),
+                                        fadeInDuration: const Duration(milliseconds: 120),
+                                        fadeOutDuration: const Duration(milliseconds: 80),
+                                        filterQuality: FilterQuality.low,
                                         errorWidget: (_, __, ___) => DecoratedBox(
                                           decoration: BoxDecoration(
                                             gradient: LinearGradient(
