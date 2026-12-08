@@ -43,7 +43,8 @@ internal object KMTorrentBridge {
                 ?.memoryClass ?: 192
             // A slightly deeper startup window reduces early stalls on variable swarms.
             // Keep the amount bounded so lower-memory devices are not overloaded.
-            val prepareBytes = if (memoryClassMb >= 256) 20L else 16L
+            // Smaller prebuffer lets ExoPlayer begin playback sooner while retaining a short safety window.
+            val prepareBytes = if (memoryClassMb >= 256) 10L else 8L
             val options = TorrentOptions.Builder()
                 .saveLocation(saveDirectory)
                 .removeFilesAfterStop(true)
