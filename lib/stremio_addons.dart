@@ -17,6 +17,7 @@ class KmStremioAddonEntry {
 class KmStremioAddonSettings {
   static const String hdhubManifest = 'https://hdhub.thevolecitor.qzz.io/eyJ0b3Jib3giOiJ1bnNldCIsInF1YWxpdGllcyI6IjIxNjBwLDEwODBwLDcyMHAiLCJzb3J0IjoiZGVzYyJ9/manifest.json';
   static const String torrentioManifest = 'https://torrentio.strem.fun/manifest.json';
+  static const String mediaFusionManifest = 'https://mediafusion.elfhosted.com/D-WuItI3fd9UU_kNG5jaoRrTeeCebx4corzSsUN2yQ1zvr62EZGQo1AQ9kGobjOHQ5g-5WZtcTsNRISYW_n3iitebA_0vlCF8doAE5HTeCqbxCFGDm8UeV_V4inbsWGEmFJ25oAw6YOYXwftE-svfJb5AFZnXGSKskFt9yMSPcNhAUF1WOqmkedkz2NYXxx7fqJ5lggDpybdfzHOeqTfMT9a1mkpAbPoqo0_HHZHjBvPO_xzeSPpXUYGAShU58DtFdb0RLnc70Y0PYV6gpxNckDUOH-XeuOLaYLygFRRJc8BwkRmD4IHTu9ITLmHdRwIcLUWuHv5xGDOaAd5tAIZ2NMyp1xO1BBiOjomv42PaSp6yaE_xNp6ZdDaoMJ5NcI4IIyDd3q_lqGOpKrMlx9HC-BkjgLsiDUR0EmloEBkoKrfj8jGj0hpchtIUKLGCZp8gtFjuRcinzybknYHNI8vrG5Z5XJrEgXq6T3_nUbGf-m6d-ndlekWX8T70JKgMnJnNEEBJZG1dFH6HMKhB_NhCtZBmLcPoqeLZWSnpgZjpuvw72-sgjTWzharx5LM8FgIRTYZSQeC_5t0s99v0A75BUv5kOzk5-LMPak3gC14YYQTUeXrtlQ_P_HMOifqnhi2dD8tBJdedzmzRT17n3VD14agpzTzv2OqKGbJD9C6MfRjMG_LHULB4NLb18h_cwv5cWeXjKY47BlGV1Dxgw1TQMxuWubWEQY-B1CHGNgcfK5v4YuLkm3uShyck6VMaPECt3f3pr59AFJl5SWRU0HPiXKcw1uoTzTpJsHJf6ShP72kafb7Z5tt_tLO30vhf3B4N-Pk2pDBQ68D5Nx1WeBW7COYnNueNd-LYGDQWcXIc1qT5P0bWF5VMP0npdlcDjJlYPWc256GJzEBXcmcGGVooPe95SjjU_rweBclsIUcnS3NWXKV5bdgp7WK8KTk8nmRkbZwP0ZPPRXGb9mrw9dGetgFl1H_5990IcqKTNsRzXgfFlftOQNAeaoLLPVmNQ9VBe/manifest.json';
 
   static Future<File> _file() async {
     final directory = await getApplicationSupportDirectory();
@@ -32,8 +33,8 @@ class KmStremioAddonSettings {
   }
 
   static Future<List<KmStremioAddonEntry>> loadEntries() async {
-    // HDHUB is the first built-in source; Torrentio remains second.
-    final urls = <String>[hdhubManifest, torrentioManifest];
+    // Built-in source order: HDHUB, Torrentio, then MediaFusion.
+    final urls = <String>[hdhubManifest, torrentioManifest, mediaFusionManifest];
     final disabled = <String>{};
     try {
       final file = await _file();
@@ -83,10 +84,11 @@ class KmStremioAddonSettings {
 
   static Future<void> save(Iterable<String> urls) async {
     final previous = {for (final entry in await loadEntries()) entry.url: entry.enabled};
-    final seen = <String>{hdhubManifest, torrentioManifest};
+    final seen = <String>{hdhubManifest, torrentioManifest, mediaFusionManifest};
     final entries = <KmStremioAddonEntry>[
       KmStremioAddonEntry(url: hdhubManifest, enabled: previous[hdhubManifest] ?? true),
       KmStremioAddonEntry(url: torrentioManifest, enabled: previous[torrentioManifest] ?? true),
+      KmStremioAddonEntry(url: mediaFusionManifest, enabled: previous[mediaFusionManifest] ?? true),
       ...urls.map((value) => value.trim())
           .where((url) => url != hdhubManifest && url != torrentioManifest && _isHttpUrl(url) && seen.add(url))
           .map((url) => KmStremioAddonEntry(url: url, enabled: previous[url] ?? true)),
@@ -862,7 +864,7 @@ class KmStremioAddonClient {
         final playback = KmMediaRules.compareStreamsForPlayback(a.stream, b.stream);
         if (playback != 0) return playback;
         // Preserve configured addon priority after the playback-quality
-        // rules: HDHUB first, then Torrentio, then user-installed addons.
+        // rules: HDHUB first, Torrentio second, MediaFusion third, then user addons.
         final source = a.sourceOrder.compareTo(b.sourceOrder);
         return source != 0 ? source : a.responseTimeMs.compareTo(b.responseTimeMs);
       });
