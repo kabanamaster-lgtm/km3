@@ -832,6 +832,7 @@ class _HomeScreenState extends State<HomeScreen>
   List<KMTrack>? _originalQueue;
 
   bool _loading = true;
+  bool _mediaCacheWarmupStarted = false;
   bool _refreshing = false;
   bool _homeLoading = false;
   bool _searching = false;
@@ -1116,9 +1117,38 @@ class _HomeScreenState extends State<HomeScreen>
         _refreshing = false;
       });
       await _saveCatalog();
+      // Prepare the two most useful film/series rows in the disk cache after
+      // the first screen is already usable. The next visit can render them
+      // immediately without waiting for TMDb or blocking startup.
+      unawaited(_warmMediaCache());
     } catch (_) {
       if (mounted) setState(() { _loading = false; _refreshing = false; });
     }
+  }
+
+  Future<void> _warmMediaCache() async {
+    if (_mediaCacheWarmupStarted || !_globalMediaApi.configured) return;
+    _mediaCacheWarmupStarted = true;
+
+    Future<void> warm(KmMediaKind kind, String category) async {
+      try {
+        await _globalMediaApi.catalogue(kind, category);
+      } catch (_) {
+        // A failed warm-up must never affect the home screen.
+      }
+    }
+
+    // Keep network and memory pressure bounded: at most two catalogue
+    // requests run together, and catalogue() skips fresh disk-cache entries.
+    await Future.wait([
+      warm(KmMediaKind.movie, 'Mais Vistas Atualmente'),
+      warm(KmMediaKind.series, 'Mais Vistas Atualmente'),
+    ]);
+    if (!mounted) return;
+    await Future.wait([
+      warm(KmMediaKind.movie, 'Populares'),
+      warm(KmMediaKind.series, 'Populares'),
+    ]);
   }
 
   static const String _spotifyCatalogUrl =
