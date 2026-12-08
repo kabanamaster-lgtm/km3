@@ -592,6 +592,9 @@ class KmStremioAddonClient {
       contentId: contentId,
       sourceOrder: sourceOrder,
       preferredAudioLanguage: preferredAudioLanguage,
+    ).timeout(
+      const Duration(seconds: 16),
+      onTimeout: () => <_KmStremioCandidate>[],
     );
     if (result.isNotEmpty) {
       await _KmStremioStreamCache.write(cacheKey, result);
