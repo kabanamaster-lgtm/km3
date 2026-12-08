@@ -12,6 +12,7 @@ import com.google.android.exoplayer2.MediaItem
 import com.google.android.exoplayer2.Player
 import com.google.android.exoplayer2.trackselection.TrackSelectionOverride
 import com.google.android.exoplayer2.PlaybackException
+import com.google.android.exoplayer2.analytics.AnalyticsListener
 import com.google.android.exoplayer2.video.VideoSize
 import com.google.android.exoplayer2.source.MediaSource
 import com.google.android.exoplayer2.source.MergingMediaSource
@@ -90,12 +91,18 @@ internal object KMNativePlayer {
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_READY) lastError = null
             }
-            override fun onRenderedFirstFrame() {
-                renderedFirstVideoFrame = true
-            }
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 renderedVideoWidth = videoSize.width
                 renderedVideoHeight = videoSize.height
+            }
+        })
+        p.addAnalyticsListener(object : AnalyticsListener {
+            override fun onRenderedFirstFrame(
+                eventTime: AnalyticsListener.EventTime,
+                output: Any,
+                renderTimeMs: Long
+            ) {
+                renderedFirstVideoFrame = true
             }
         })
         exoPlayer = p
