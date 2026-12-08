@@ -646,6 +646,7 @@ class KmStremioAddonClient {
       if (manifestUri == null || !_isHttpUri(manifestUri)) {
         return <_KmStremioCandidate>[];
       }
+      final stopwatch = Stopwatch()..start();
 
       final manifest = await _loadStreamManifest(manifestUri);
       if (manifest == null) return <_KmStremioCandidate>[];
@@ -665,7 +666,6 @@ class KmStremioAddonClient {
       final endpoint = _streamEndpoint(manifestUri, mediaType, contentId);
       if (endpoint == null) return <_KmStremioCandidate>[];
 
-      final stopwatch = Stopwatch()..start();
       final response = await _client
           .get(endpoint, headers: const {'Accept': 'application/json'})
           .timeout(_streamTimeout);
