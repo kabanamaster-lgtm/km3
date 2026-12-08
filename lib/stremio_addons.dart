@@ -886,10 +886,10 @@ class KmStremioAddonClient {
       ..sort((a, b) {
         final playback = KmMediaRules.compareStreamsForPlayback(a.stream, b.stream);
         if (playback != 0) return playback;
-        // Preserve configured addon priority after the playback-quality
-        // rules: HDHUB first, Torrentio second, MediaFusion third, then user addons.
-        final source = a.sourceOrder.compareTo(b.sourceOrder);
-        return source != 0 ? source : a.responseTimeMs.compareTo(b.responseTimeMs);
+        // If playback quality, audio and swarm health match, prefer the
+        // addon that answered faster; configured order breaks exact ties.
+        final latency = a.responseTimeMs.compareTo(b.responseTimeMs);
+        return latency != 0 ? latency : a.sourceOrder.compareTo(b.sourceOrder);
       });
 
     return sorted.map((candidate) => candidate.stream).toList();
