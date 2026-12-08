@@ -2153,12 +2153,12 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
           _durationMs = (frameState?['durationMs'] as num?)?.toInt() ?? 0;
           _error = null;
         });
-        _switching = false;
         await _channel.invokeMethod('setSubtitleSize', {'size': _subtitleSize}).catchError((_) {});
         await _channel.invokeMethod('setPlaybackSpeedNative', {'speed': _playbackSpeed}).catchError((_) {});
         await _channel.invokeMethod('setVolumeNative', {'volume': _playerVolume}).catchError((_) {});
         await _channel.invokeMethod('setVideoResizeModeNative', {'mode': _videoResizeMode}).catchError((_) {});
         await _applySavedAudioTrack();
+        _switching = false;
         _watchBuffering(_buffering);
         _scheduleHide();
         if (_lateSubtitleRestartPending && _selectedSubtitle != null) {
