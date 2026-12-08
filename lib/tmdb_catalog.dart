@@ -154,6 +154,36 @@ class KmTmdbService {
       _KmTmdbDiskCache.read('catalogue:${kind.name}:$category',
           ttl: const Duration(hours: 8));
 
+
+  Future<Map<String, dynamic>> _getCached(
+      String path, [Map<String, String> extra = const {}]) async {
+    final params = <String, String>{'language': 'pt-PT', ...extra};
+    final sorted = params.entries.toList()..sort((a, b) => a.key.compareTo(b.key));
+    final key = 'request:$path?${sorted.map((e) => '${e.key}=${e.value}').join('&')}';
+    final isSearch = path.startsWith('/search/');
+    final isSeason = path.contains('/season/');
+    final ttl = isSearch ? const Duration(minutes: 30)
+        : isSeason ? const Duration(hours: 12)
+        : const Duration(days: 7);
+    final maxAge = isSearch ? const Duration(days: 7)
+        : isSeason ? const Duration(days: 14)
+        : const Duration(days: 30);
+    final cached = await _KmTmdbDiskCache.read(key, ttl: ttl, maxAge: maxAge);
+    if (cached != null && cached.isFresh && cached.value is Map) {
+      return Map<String, dynamic>.from(cached.value as Map);
+    }
+    try {
+      final result = await get(path, extra);
+      await _KmTmdbDiskCache.write(key, result);
+      return result;
+    } catch (_) {
+      if (cached != null && cached.value is Map) {
+        return Map<String, dynamic>.from(cached.value as Map);
+      }
+      rethrow;
+    }
+  }
+
   Future<List<KmMediaItem>> catalogue(KmMediaKind kind, String category) async {
     final type = kind == KmMediaKind.movie ? 'movie' : 'tv';
     const providers = <String, String>{
@@ -248,9 +278,9 @@ class KmTmdbService {
       }
       final ids = _genreIds[genre?.toLowerCase().trim()];
       if (ids != null) params['with_genres'] = kind == KmMediaKind.movie ? ids.$1 : ids.$2;
-      data = await get('/discover/' + type, params);
+      data = await _getCached('/discover/' + type, params);
     } else {
-      data = await get('/search/' + type,
+      data = await _getCached('/search/' + type,
           {'query': cleanQuery, 'region': 'PT', 'include_adult': 'false'});
     }
     return (data['results'] as List? ?? const []).whereType<Map>()
@@ -260,10 +290,10 @@ class KmTmdbService {
 
   Future<Map<String, dynamic>> details(KmMediaItem item) async {
     final type = item.kind == KmMediaKind.movie ? 'movie' : 'tv';
-    var data = await get('/' + type + '/' + item.id.toString(), {'append_to_response': 'videos,credits,external_ids,recommendations,similar'});
+    var data = await _getCached('/' + type + '/' + item.id.toString(), {'append_to_response': 'videos,credits,external_ids,recommendations,similar'});
     if ((data['overview'] ?? '').toString().trim().isEmpty) {
       try {
-        final ptbr = await get('/' + type + '/' + item.id.toString(), {'language': 'pt-BR', 'append_to_response': 'videos,credits,external_ids,recommendations,similar'});
+        final ptbr = await _getCached('/' + type + '/' + item.id.toString(), {'language': 'pt-BR', 'append_to_response': 'videos,credits,external_ids,recommendations,similar'});
         if ((ptbr['overview'] ?? '').toString().trim().isNotEmpty) data = {...data, ...ptbr};
       } catch (_) {}
     }
@@ -271,7 +301,7 @@ class KmTmdbService {
   }
 
   Future<List<Map<String, dynamic>>> episodes(int id, int season) async {
-    final data = await get('/tv/' + id.toString() + '/season/' + season.toString());
+    final data = await _getCached('/tv/' + id.toString() + '/season/' + season.toString());
     return (data['episodes'] as List? ?? const []).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
   }
 
@@ -1649,6 +1679,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
   int _positionMs = 0;
   int _durationMs = 0;
   bool _playing = false;
+  bool _playWhenReady = false;
   bool _buffering = true;
   bool _starting = true;
   bool _controlsVisible = true;
@@ -1747,6 +1778,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
       _sourceIndex = index;
       _starting = true;
       _buffering = true;
+      _playWhenReady = playWhenReady;
       _error = null;
     });
     String lastError = 'A fonte não respondeu a tempo.';
@@ -1810,6 +1842,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
               _starting = false;
               _buffering = state?['buffering'] == true;
               _playing = state?['playing'] == true;
+              _playWhenReady = state?['playWhenReady'] == true;
               _positionMs = (state?['positionMs'] as num?)?.toInt() ?? startPositionMs;
               _durationMs = (state?['durationMs'] as num?)?.toInt() ?? 0;
               _error = null;
@@ -1831,6 +1864,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
         _starting = false;
         _buffering = false;
         _playing = false;
+        _playWhenReady = false;
         _error = 'Não foi possível iniciar nenhuma fonte compatível. $lastError';
       });
     }
@@ -1866,6 +1900,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
       }
       setState(() {
         _playing = state['playing'] == true;
+        _playWhenReady = state['playWhenReady'] == true;
         _buffering = state['buffering'] == true;
         _positionMs = (state['positionMs'] as num?)?.toInt() ?? _positionMs;
         _durationMs = (state['durationMs'] as num?)?.toInt() ?? _durationMs;
@@ -1876,14 +1911,14 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
 
   Future<void> _togglePlayback() async {
     try {
-      if (_playing) {
+      if (_playWhenReady) {
         await _channel.invokeMethod('pauseNative');
       } else {
         await _channel.invokeMethod('resumeNative');
       }
       _revealControls();
       await _refreshState();
-      if (_playing) _scheduleHide();
+      if (_playWhenReady) _scheduleHide();
     } catch (_) {}
   }
 
@@ -2315,8 +2350,10 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
             const AndroidView(viewType: 'km.exoplayer/player')
           else
             const Center(child: Text('O leitor KM está disponível em Android.', style: TextStyle(color: Colors.white70))),
-          if (_starting || _buffering)
+          if (_starting)
             const Center(child: CircularProgressIndicator(color: _accent)),
+          if (_buffering && !_starting && _playWhenReady && !_switching)
+            const _KMBufferingOverlay(),
           if (_error != null)
             Center(child: Padding(
               padding: const EdgeInsets.all(28),
@@ -2374,7 +2411,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
                       focusNode: _playPauseFocusNode,
                       onPressed: _togglePlayback,
                       iconSize: 46,
-                      icon: Icon(_playing ? Icons.pause_circle_filled_rounded : Icons.play_circle_fill_rounded, color: Colors.white),
+                      icon: Icon(_playWhenReady ? Icons.pause_circle_filled_rounded : Icons.play_circle_fill_rounded, color: Colors.white),
                     ),
                     const SizedBox(width: 18),
                     IconButton(iconSize: widget.wideLayout ? 42 : 30, onPressed: () => _seekTo(_positionMs + 30000), icon: Icon(Icons.forward_30_rounded, color: Colors.white, size: widget.wideLayout ? 38 : 30)),
@@ -2387,6 +2424,98 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
             ])),
             ]),
           ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+
+class _KMBufferingOverlay extends StatefulWidget {
+  const _KMBufferingOverlay();
+
+  @override
+  State<_KMBufferingOverlay> createState() => _KMBufferingOverlayState();
+}
+
+class _KMBufferingOverlayState extends State<_KMBufferingOverlay>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse;
+  Timer? _phraseTimer;
+  int _phraseIndex = DateTime.now().microsecondsSinceEpoch %
+      KmBufferingPhraseGenerator.total;
+
+  @override
+  void initState() {
+    super.initState();
+    _pulse = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 850),
+      lowerBound: 0.0,
+      upperBound: 1.0,
+    )..repeat(reverse: true);
+    _phraseTimer = Timer.periodic(const Duration(milliseconds: 4500), (_) {
+      if (mounted) setState(() =>
+          _phraseIndex = (_phraseIndex + 1) % KmBufferingPhraseGenerator.total);
+    });
+  }
+
+  @override
+  void dispose() {
+    _phraseTimer?.cancel();
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final phrase = KmBufferingPhraseGenerator.phraseAt(_phraseIndex);
+    return Positioned.fill(
+      child: ColoredBox(
+        color: const Color(0xE6000000),
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 22),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 620),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  AnimatedBuilder(
+                    animation: _pulse,
+                    builder: (context, child) => Transform.scale(
+                      scale: 0.88 + (_pulse.value * 0.16),
+                      child: child,
+                    ),
+                    child: const SizedBox(
+                      width: 48,
+                      height: 48,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 3,
+                        color: Colors.white,
+                        backgroundColor: Colors.white12,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 280),
+                    child: Text(
+                      phrase,
+                      key: ValueKey<String>(phrase),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 17,
+                        fontWeight: FontWeight.w600,
+                        height: 1.4,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
       ),
