@@ -1456,8 +1456,10 @@ class KmMediaPoster extends StatelessWidget {
       child: ClipRRect(borderRadius: BorderRadius.circular(11), child: Stack(fit: StackFit.expand, children: [
         if (imageUrl.isNotEmpty) CachedNetworkImage(
           imageUrl: imageUrl, fit: BoxFit.cover,
-          memCacheWidth: (targetWidth * pixelRatio).round(),
-          memCacheHeight: ((landscape ? (tv ? 150.0 : 112.0) : targetWidth * 1.48) * pixelRatio).round(),
+          // Decode TV artwork at twice the display pixel size so focused
+          // poster cards stay sharp when enlarged on a large screen.
+          memCacheWidth: (targetWidth * pixelRatio * (tv ? 2 : 1)).round(),
+          memCacheHeight: ((landscape ? (tv ? 150.0 : 112.0) : targetWidth * 1.48) * pixelRatio * (tv ? 2 : 1)).round(),
           fadeInDuration: const Duration(milliseconds: 120),
           fadeOutDuration: const Duration(milliseconds: 80),
           errorWidget: (_, __, ___) => _fallback(),
@@ -1992,10 +1994,17 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
             subtitle.language.toLowerCase() == wanted) return subtitle;
       }
     }
-    // OpenSubtitles English match is selected automatically when available.
-    // If none exists, the player remains without subtitles and the picker
-    // stays available for any OpenSubtitles result returned later.
-    return subtitles.isNotEmpty ? subtitles.first : null;
+    // Auto-apply English only. If no English match exists, keep the player
+    // clean and leave every OpenSubtitles result available in the subtitle menu.
+    for (final subtitle in subtitles) {
+      final language = (subtitle.lang ?? '').toLowerCase();
+      if (language == 'eng' || language == 'en' ||
+          language == 'english' ||
+          subtitle.language.toLowerCase().contains('english')) {
+        return subtitle;
+      }
+    }
+    return null;
   }
 
   String _subtitleMime(KmMediaSubtitle subtitle) {
