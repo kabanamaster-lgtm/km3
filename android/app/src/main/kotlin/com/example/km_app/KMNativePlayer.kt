@@ -1,4 +1,5 @@
 package com.example.km_app
+import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
@@ -68,15 +69,20 @@ internal object KMNativePlayer {
             .setUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36")
             .setConnectTimeoutMs(15000).setReadTimeoutMs(30000).setAllowCrossProtocolRedirects(true)
             .setDefaultRequestProperties(mapOf("Referer" to "https://www.youtube.com/", "Origin" to "https://www.youtube.com"))
-        // Larger rebuffer reserve helps audio continue through short Wi-Fi
-        // drops instead of repeatedly stalling mid-track.
+        // Keep buffering bounded and adapt it to the device memory class.
+        // ExoPlayer buffers in RAM; it must not try to preload the whole film.
+        val memoryClassMb = (ctx.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)
+            ?.memoryClass ?: 192
+        val highMemoryDevice = memoryClassMb >= 256
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                20_000, // keep a larger reserve for unstable connections
-                90_000, // allow longer buffering for high-bitrate streams
-                2_500,  // avoid starting before a useful buffer is ready
-                5_000   // rebuffer threshold before resuming
+                if (highMemoryDevice) 18_000 else 12_000,
+                if (highMemoryDevice) 70_000 else 45_000,
+                2_000,
+                4_000
             )
+            .setTargetBufferBytes(if (highMemoryDevice) 48 * 1024 * 1024 else 24 * 1024 * 1024)
+            .setPrioritizeTimeOverSizeThresholds(true)
             .build()
         val factory = DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx.applicationContext, http))
         val p = ExoPlayer.Builder(ctx.applicationContext)
