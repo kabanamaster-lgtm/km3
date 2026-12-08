@@ -2061,6 +2061,9 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
             _selectedSubtitle = _preferredSubtitleFor(stream);
           }
         });
+        // A fallback candidate is about to be started with the newly loaded
+        // subtitle list, so it no longer needs a second restart afterwards.
+        if (candidate > index) _lateSubtitleRestartPending = false;
         final args = <String, dynamic>{
           'preferredAudioLanguage': widget.preferredAudioLanguage,
           'startPositionMs': startPositionMs,
