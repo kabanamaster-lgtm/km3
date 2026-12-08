@@ -302,7 +302,19 @@ internal object KMNativePlayer {
     }
     @Synchronized fun resume() {
         playbackRequested = true
-        exoPlayer?.play()
+        exoPlayer?.let { player ->
+            // Clear stale errors and re-prepare ended/idle media before play().
+            lastError = null
+            if (player.mediaItemCount > 0 &&
+                (player.playbackState == Player.STATE_IDLE ||
+                 player.playbackState == Player.STATE_ENDED)) {
+                val position = player.currentPosition.coerceAtLeast(0L)
+                player.seekTo(position)
+                player.prepare()
+            }
+            player.playWhenReady = true
+            player.play()
+        }
     }
     @Synchronized fun setVolume(volume: Float) {
         exoPlayer?.volume = volume.coerceIn(0f, 1f)
