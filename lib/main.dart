@@ -647,7 +647,76 @@ class KMApp extends StatelessWidget {
           surface: kCardDark,
         ),
       ),
-      home: const HomeScreen(),
+      home: const _KMStartupShell(),
+    );
+  }
+}
+
+
+class _KMStartupShell extends StatelessWidget {
+  const _KMStartupShell({super.key});
+  @override
+  Widget build(BuildContext context) => const Stack(
+    fit: StackFit.expand,
+    children: [HomeScreen(), _KMIntroOverlay()],
+  );
+}
+
+class _KMIntroOverlay extends StatefulWidget {
+  const _KMIntroOverlay({super.key});
+  @override
+  State<_KMIntroOverlay> createState() => _KMIntroOverlayState();
+}
+
+class _KMIntroOverlayState extends State<_KMIntroOverlay>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final Animation<double> _opacity;
+  Timer? _dismissTimer;
+  bool _visible = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(vsync: this,
+        duration: const Duration(milliseconds: 650));
+    _opacity = CurvedAnimation(parent: _controller, curve: Curves.easeInOut);
+    _controller.forward();
+    _dismissTimer = Timer(const Duration(milliseconds: 2550), () {
+      if (!mounted) return;
+      _controller.reverse().whenComplete(() {
+        if (mounted) setState(() => _visible = false);
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    _dismissTimer?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_visible) return const SizedBox.shrink();
+    return Positioned.fill(
+      child: IgnorePointer(
+        child: AnimatedBuilder(
+          animation: _opacity,
+          builder: (context, child) => Opacity(
+              opacity: _opacity.value, child: child),
+          child: const ColoredBox(
+            color: Colors.black,
+            child: Center(
+              child: Text('KM', style: TextStyle(
+                color: Colors.white, fontSize: 104,
+                fontWeight: FontWeight.w900, letterSpacing: -8, height: 1,
+              )),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

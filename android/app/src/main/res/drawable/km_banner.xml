@@ -5,7 +5,7 @@
             <solid android:color="#000000" />
         </shape>
     </item>
-    <item android:gravity="center">
-        <bitmap android:src="@mipmap/ic_launcher" android:gravity="center" android:filter="true" />
+    <item android:gravity="fill">
+        <bitmap android:src="@drawable/km_banner_art" android:gravity="fill" android:filter="true" />
     </item>
 </layer-list>

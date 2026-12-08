@@ -1,49 +1,28 @@
-from PIL import Image, ImageDraw, ImageFont
 from pathlib import Path
+from PIL import Image, ImageDraw, ImageFont
 
-# Matches the existing in-app _logoBadge: near-black rounded square, KM-red
-# outline and underline, and silver-white KM lettering.
-SIZE = 1024
-OUT = Path("assets/km_app_icon.png")
-OUT.parent.mkdir(parents=True, exist_ok=True)
+ICON_OUT = Path("assets/km_app_icon.png")
+BANNER_OUT = Path("android/app/src/main/res/drawable-nodpi/km_banner_art.png")
+FONT_PATH = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 
-image = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 255))
-draw = ImageDraw.Draw(image)
-inset = 44
-draw.rounded_rectangle(
-    (inset, inset, SIZE - inset, SIZE - inset),
-    radius=250,
-    fill=(9, 9, 9, 255),
-    outline=(229, 9, 53, 255),
-    width=13,
-)
 
-font_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-font = ImageFont.truetype(font_path, 365)
-label = "KM"
-bbox = draw.textbbox((0, 0), label, font=font)
-text_width = bbox[2] - bbox[0]
-text_height = bbox[3] - bbox[1]
-x = (SIZE - text_width) // 2 - bbox[0]
-y = (SIZE - text_height) // 2 - bbox[1] - 25
+def centered_km(width: int, height: int, font_size: int) -> Image.Image:
+    image = Image.new("RGBA", (width, height), (0, 0, 0, 255))
+    draw = ImageDraw.Draw(image)
+    font = ImageFont.truetype(FONT_PATH, font_size)
+    bounds = draw.textbbox((0, 0), "KM", font=font)
+    text_width, text_height = bounds[2] - bounds[0], bounds[3] - bounds[1]
+    x = (width - text_width) // 2 - bounds[0]
+    y = (height - text_height) // 2 - bounds[1]
+    draw.text((x, y), "KM", font=font, fill=(255, 255, 255, 255))
+    return image
 
-mask = Image.new("L", (SIZE, SIZE), 0)
-ImageDraw.Draw(mask).text((x, y), label, font=font, fill=255)
-gradient = Image.new("RGBA", (SIZE, SIZE), (255, 255, 255, 0))
-pixels = gradient.load()
-for py in range(SIZE):
-    shade = int(255 - 64 * py / max(1, SIZE - 1))
-    for px in range(SIZE):
-        pixels[px, py] = (shade, min(255, shade + 2), min(255, shade + 5), 255)
-transparent = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
-image.alpha_composite(Image.composite(gradient, transparent, mask))
 
-# The red underline follows the same relative position as the in-app badge.
-draw = ImageDraw.Draw(image)
-draw.rounded_rectangle(
-    (int(SIZE * 0.29), 838, int(SIZE * 0.71), 851),
-    radius=7,
-    fill=(229, 9, 53, 255),
-)
-image.save(OUT, "PNG", optimize=True)
-print(f"Generated {OUT}")
+ICON_OUT.parent.mkdir(parents=True, exist_ok=True)
+BANNER_OUT.parent.mkdir(parents=True, exist_ok=True)
+# Installation artwork only. The in-app top-left KM badge is separate Flutter UI.
+centered_km(1024, 1024, 430).save(ICON_OUT, "PNG", optimize=True)
+# True 16:9 Android TV banner; never stretch a square launcher icon.
+centered_km(1280, 720, 470).save(BANNER_OUT, "PNG", optimize=True)
+print(f"Generated launcher icon: {ICON_OUT}")
+print(f"Generated Android TV banner: {BANNER_OUT}")

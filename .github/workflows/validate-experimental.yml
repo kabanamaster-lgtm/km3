@@ -91,6 +91,9 @@ jobs:
           cp -R tools/torrentstream/src/main/java/com android/app/src/main/java/
           python3 tools/configure_newpipe_gradle.py
           flutter pub get
+          python3 -m pip install --user Pillow
+          python3 tools/generate_launcher_icon.py
+          dart run flutter_launcher_icons
       - name: Compile Android Kotlin and Java sources without packaging an APK
         working-directory: android
         run: ./gradlew :app:compileReleaseKotlin :app:compileReleaseJavaWithJavac --no-daemon
