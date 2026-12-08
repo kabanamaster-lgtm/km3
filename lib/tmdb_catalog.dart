@@ -866,7 +866,7 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
           requestHeaders: stream.requestHeaders,
         ));
       }
-      // findStreams já devolve as fontes ordenadas pelas regras de reprodução e, em caso de empate, pela prioridade HDHUB → Torrentio → MediaFusion → addons instalados. Não voltar a ordenar aqui: isso poderia perder a prioridade original.
+      // findStreams já devolve as fontes ordenadas pelas regras de reprodução e, em caso de empate, pelo tempo de resposta e depois pela prioridade HDHUB → Torrentio → MediaFusion → addons instalados. Não voltar a ordenar aqui: isso poderia perder a prioridade original.
       final playableStreams = combined.values.toList();
       if (playableStreams.isEmpty) {
         throw Exception('Os addons Stremio não devolveram uma fonte reproduzível para este título. Confirma a ligação e tenta novamente.');
