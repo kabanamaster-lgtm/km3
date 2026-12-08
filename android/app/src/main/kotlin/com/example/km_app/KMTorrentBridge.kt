@@ -41,10 +41,9 @@ internal object KMTorrentBridge {
             val saveDirectory = File(context.cacheDir, "km_torrent_cache")
             val memoryClassMb = (context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager)
                 ?.memoryClass ?: 192
-            // A slightly deeper startup window reduces early stalls on variable swarms.
-            // Keep the amount bounded so lower-memory devices are not overloaded.
-            // Smaller prebuffer lets ExoPlayer begin playback sooner while retaining a short safety window.
-            val prepareBytes = if (memoryClassMb >= 256) 10L else 8L
+            // Keep the torrent prebuffer small so the first playable pieces arrive sooner.
+            // ExoPlayer continues buffering in the background once playback starts.
+            val prepareBytes = if (memoryClassMb >= 256) 6L else 4L
             val options = TorrentOptions.Builder()
                 .saveLocation(saveDirectory)
                 .removeFilesAfterStop(true)
