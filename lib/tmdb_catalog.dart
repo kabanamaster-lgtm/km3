@@ -1847,6 +1847,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
   bool _switching = false;
   bool _sourcePromptOpen = false;
   bool _sourcePromptShown = false;
+  bool _lateSubtitleRestartPending = false;
   String? _error;
   KmMediaSubtitle? _selectedSubtitle;
   double _subtitleSize = 0.052;
@@ -1888,6 +1889,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
     if (future == null) return;
     unawaited(future.then((additional) {
       if (!mounted || additional.isEmpty) return;
+      KmMediaSubtitle? preferred;
       setState(() {
         _streams = _streams.map((stream) {
           final unique = <String, KmMediaSubtitle>{
@@ -1912,7 +1914,22 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
             originalAudio: stream.originalAudio,
           );
         }).toList();
+        if (_selectedSubtitle == null && _preferredSubtitleLanguage != 'off') {
+          preferred = _preferredSubtitleFor(_streams[_sourceIndex]);
+          _selectedSubtitle = preferred;
+        }
       });
+      if (preferred != null) {
+        if (_switching) {
+          _lateSubtitleRestartPending = true;
+        } else if (!_starting && _error == null) {
+          unawaited(_startAt(
+            _sourceIndex,
+            startPositionMs: _positionMs,
+            playWhenReady: _playWhenReady,
+          ));
+        }
+      }
     }).catchError((_) {}));
   }
 
@@ -2144,6 +2161,20 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
         await _applySavedAudioTrack();
         _watchBuffering(_buffering);
         _scheduleHide();
+        if (_lateSubtitleRestartPending && _selectedSubtitle != null) {
+          _lateSubtitleRestartPending = false;
+          final resumePosition = _positionMs;
+          final resumePlayback = _playWhenReady;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) {
+              unawaited(_startAt(
+                _sourceIndex,
+                startPositionMs: resumePosition,
+                playWhenReady: resumePlayback,
+              ));
+            }
+          });
+        }
         return;
       } catch (error) {
         if (!mounted) { _switching = false; return; }
@@ -2160,6 +2191,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
       });
     }
     _switching = false;
+    _lateSubtitleRestartPending = false;
     _watchBuffering(false);
     if (mounted) await _showSources();
   }
