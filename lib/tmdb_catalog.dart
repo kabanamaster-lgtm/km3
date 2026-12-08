@@ -996,16 +996,7 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
       ),
       body: Stack(children: [
       CustomScrollView(slivers: [
-      if (tv)
-        SliverPersistentHeader(
-          pinned: true,
-          delegate: _KmDetailNavigationDelegate(
-            tv: true,
-            currentTab: widget.item.kind == KmMediaKind.movie ? 5 : 6,
-            onNavigate: widget.onNavigate,
-            onSettings: widget.onSettings,
-          ),
-        ),
+      // Em Android TV, a página de detalhe fica sem a barra de navegação.
       if (_loading)
         const SliverFillRemaining(child: Center(child: CircularProgressIndicator(color: _accent)))
       else ...[
@@ -1020,8 +1011,10 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
         if (tv) const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.centerLeft, end: Alignment.centerRight, colors: [Color(0xCC000000), Color(0x44000000), Colors.transparent], stops: [0.0, 0.48, 1.0]))),
         Positioned(left: tv ? 42 : 18, right: 18, bottom: 24, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(title, maxLines: 2, overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: Colors.white, fontSize: tv ? 44 : 25,
-              fontWeight: FontWeight.w900, letterSpacing: tv ? -0.8 : 0)),
+            style: TextStyle(color: Colors.white, fontFamily: 'Arial',
+              fontSize: tv ? 44 : 25, fontWeight: FontWeight.w900,
+              letterSpacing: tv ? -0.8 : 0,
+              shadows: const [Shadow(color: Colors.black87, blurRadius: 1.2, offset: Offset(0, 0.6))])),
           const SizedBox(height: 8),
           Text([if (date.length >= 4) date.substring(0, 4), if (((_data?['vote_average'] as num?)?.toDouble() ?? 0) > 0) '★ ' + ((_data?['vote_average'] as num).toDouble()).toStringAsFixed(1), if (genres.isNotEmpty) genres].join('  ·  '), style: TextStyle(color: Colors.white70, fontSize: tv ? 15 : 12)),
           const SizedBox(height: 12),
@@ -1379,7 +1372,7 @@ class KmMediaPoster extends StatelessWidget {
       child: ClipRRect(borderRadius: BorderRadius.circular(11), child: Stack(fit: StackFit.expand, children: [
         if (imageUrl.isNotEmpty) CachedNetworkImage(imageUrl: imageUrl, fit: BoxFit.cover, errorWidget: (_, __, ___) => _fallback()) else _fallback(),
         Align(alignment: Alignment.bottomCenter, child: Container(height: landscape ? 58 : 70, decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Colors.black87])))),
-        Positioned(left: 7, right: 7, bottom: 8, child: Text(item.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800))),
+        Positioned(left: 7, right: 7, bottom: 8, child: Text(item.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontFamily: 'Arial', fontSize: 11, fontWeight: FontWeight.w800, shadows: [Shadow(color: Colors.black87, blurRadius: 1, offset: Offset(0, 0.5))]))),
         if (item.rating > 0) Positioned(left: 7, top: 7, child: Container(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4), decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(7)), child: Text('★ ' + item.rating.toStringAsFixed(1), style: const TextStyle(color: Colors.white, fontSize: 9)))),
         Positioned(right: 3, top: 2, child: Material(
           color: Colors.black.withOpacity(.62), shape: const CircleBorder(),
@@ -1527,8 +1520,9 @@ class _HeroState extends State<_Hero> {
                             duration: const Duration(milliseconds: 250),
                             child: Text(item.title, key: ValueKey(item.id),
                               maxLines: 2, overflow: TextOverflow.ellipsis,
-                              style: TextStyle(color: Colors.white,
-                                fontSize: tv ? 46 : 24, fontWeight: FontWeight.w900)),
+                              style: TextStyle(color: Colors.white, fontFamily: 'Arial',
+                                fontSize: tv ? 46 : 24, fontWeight: FontWeight.w900,
+                                shadows: const [Shadow(color: Colors.black87, blurRadius: 1.2, offset: Offset(0, 0.6))])),
                           ),
                           const SizedBox(height: 7),
                           Text([
