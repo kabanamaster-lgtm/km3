@@ -3152,7 +3152,7 @@ class _KmTrailerScreenState extends State<KmTrailerScreen> {
           cachedExpiry.isAfter(DateTime.now().add(const Duration(minutes: 1)));
       if (cachedSource != null && !fromCache) _nativeTrailerCache.remove(cacheKey);
       final Map<String, dynamic>? extracted = fromCache
-          ? (Map<String, dynamic>.from(cachedSource)..remove('expiresAt'))
+          ? (Map<String, dynamic>.from(cachedSource!)..remove('expiresAt'))
           : await _nativeChannel.invokeMapMethod<String, dynamic>(
               'extractYouTubeStreams',
               {'videoId': videoId, 'maxHeight': 1080},
