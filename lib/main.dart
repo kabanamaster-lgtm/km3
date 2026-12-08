@@ -4242,8 +4242,9 @@ class _HomeScreenState extends State<HomeScreen>
       final position = (state['positionMs'] as num?)?.toDouble() ?? 0;
       firstPosition ??= position;
       final hasFrame = state['renderedFirstFrame'] == true;
+      final intentionallyPaused = state['playWhenReady'] != true;
       if (state['ready'] == true && hasFrame && width > 0 && height > 0 &&
-          position > firstPosition + 250) return true;
+          (position > firstPosition + 250 || intentionallyPaused)) return true;
       if ((state['error'] ?? '').toString().trim().isNotEmpty) return false;
       await Future<void>.delayed(const Duration(milliseconds: 300));
     }
