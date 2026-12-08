@@ -759,6 +759,7 @@ class _HomeScreenState extends State<HomeScreen>
   int _nativeRecoveryAttempts = 0;
   bool _nativePollingInFlight = false;
   bool _nativeBufferRecoveryRunning = false;
+  bool _musicResumeInFlight = false;
   bool _nativeReady = false, _nativePlaying = false, _nativeBuffering = false;
   double _nativePositionMs = 0, _nativeDurationMs = 0;
   final Map<String, Map<String, dynamic>> _nativeStreamCache = {};
@@ -2458,23 +2459,31 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _pauseMusicForMedia() async {
-    final keepMiniPlayer = _cur != null && _nativeReady && _lastMiniPlayer == 'music';
-    if (_cur != null && _nativeReady) {
-      await _newPipeChannel.invokeMethod('pauseNative').catchError((_) {});
-      if (mounted) {
-        setState(() {
-          _nativePlaying = false;
-          if (keepMiniPlayer) {
-            _minimized = true;
-            _miniPlayerControlsVisible = true;
-            _lastMiniPlayer = 'music';
-          }
-        });
-        if (keepMiniPlayer) _scheduleMiniPlayerControlsHide();
-      }
+    // Movies and series must not leave audio or a radio/TV decoder running
+    // underneath the catalogue. Keep the music identity in the mini-player,
+    // but release its native media item; Play will resolve a fresh stream.
+    final keepMiniPlayer = _cur != null && _lastMiniPlayer == 'music';
+    await _newPipeChannel.invokeMethod('stopNative').catchError((_) {});
+    if (mounted) {
+      setState(() {
+        _nativeReady = false;
+        _nativePlaying = false;
+        _nativeBuffering = false;
+        _nativePositionMs = 0;
+        _nativeDurationMs = 0;
+        _nativeErrorSince = null;
+        _nativeBufferingSince = null;
+        if (keepMiniPlayer) {
+          _minimized = true;
+          _miniPlayerControlsVisible = true;
+          _lastMiniPlayer = 'music';
+        }
+      });
+      if (keepMiniPlayer) _scheduleMiniPlayerControlsHide();
     }
-    // Radio/TV has its own video controller; pause it as well when leaving TV.
-    await _tvScreenKey.currentState?.pauseForTab();
+    // TV and radio use a separate Flutter player; dispose it instead of
+    // merely pausing it so it cannot remain alive in the background.
+    await _tvScreenKey.currentState?.stopPlayback();
   }
 
   Future<void> _syncPlaybackForTab(int idx, int previousTab) async {
@@ -4796,30 +4805,72 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _musicPauseOrResume() async {
-    Map<String, dynamic>? nativeState;
+    if (_musicResumeInFlight) return;
+    _musicResumeInFlight = true;
     try {
-      nativeState = await _newPipeChannel
-          .invokeMapMethod<String, dynamic>('nativeState')
-          .timeout(const Duration(seconds: 2));
-    } catch (_) {}
-    final nativeError = (nativeState?['error'] ?? '').toString().trim();
-    final actuallyPlaying = nativeState?['playing'] == true &&
-        nativeState?['ended'] != true && nativeError.isEmpty;
-    if (actuallyPlaying) {
-      await _newPipeChannel.invokeMethod('pauseNative');
-      _nativePlaying = false;
-    } else {
-      // Do not trust a stale Flutter flag after ExoPlayer ended or errored.
-      // Clear recovery state and let the native bridge re-prepare the item.
-      _nativeErrorSince = null;
-      _nativeBufferingSince = null;
-      _nativeLastRecoveryAt = null;
-      _nativeLastProgressAt = DateTime.now();
-      _nativeLastObservedPositionMs = -1;
-      _nativePlaying = false;
-      await _newPipeChannel.invokeMethod('resumeNative');
+      Map<String, dynamic>? nativeState;
+      try {
+        nativeState = await _newPipeChannel
+            .invokeMapMethod<String, dynamic>('nativeState')
+            .timeout(const Duration(seconds: 2));
+      } catch (_) {}
+      final nativeError = (nativeState?['error'] ?? '').toString().trim();
+      final actuallyPlaying = nativeState?['playing'] == true &&
+          nativeState?['ended'] != true && nativeError.isEmpty;
+      if (actuallyPlaying) {
+        await _newPipeChannel.invokeMethod('pauseNative');
+        _nativePlaying = false;
+      } else {
+        _nativeErrorSince = null;
+        _nativeBufferingSince = null;
+        _nativeLastRecoveryAt = null;
+        _nativeLastProgressAt = DateTime.now();
+        _nativeLastObservedPositionMs = -1;
+        _nativePlaying = false;
+
+        final needsFreshStream = nativeState == null ||
+            nativeError.isNotEmpty ||
+            nativeState['ready'] != true ||
+            nativeState['ended'] == true;
+        if (needsFreshStream && _cur != null &&
+            _qIdx >= 0 && _qIdx < _queue.length) {
+          // A stopped movie session or an expired YouTube URL may have
+          // cleared the native item. Resolve the current song again instead
+          // of asking ExoPlayer to resume an empty/failed source.
+          await _playAt(_queue, _qIdx,
+              title: _qTitle.isEmpty ? null : _qTitle);
+        } else {
+          var resumed = false;
+          try {
+            await _newPipeChannel.invokeMethod('resumeNative');
+            final deadline = DateTime.now().add(const Duration(seconds: 2));
+            while (mounted && DateTime.now().isBefore(deadline)) {
+              await Future<void>.delayed(const Duration(milliseconds: 180));
+              final state = await _newPipeChannel
+                  .invokeMapMethod<String, dynamic>('nativeState')
+                  .timeout(const Duration(seconds: 1));
+              final error = (state?['error'] ?? '').toString().trim();
+              if (error.isNotEmpty) break;
+              if (state?['playing'] == true) {
+                resumed = true;
+                break;
+              }
+              if (state?['ready'] != true && state?['playbackState'] == 1) {
+                break;
+              }
+            }
+          } catch (_) {}
+          if (!resumed && _cur != null &&
+              _qIdx >= 0 && _qIdx < _queue.length) {
+            await _playAt(_queue, _qIdx,
+                title: _qTitle.isEmpty ? null : _qTitle);
+          }
+        }
+      }
+    } finally {
+      _musicResumeInFlight = false;
+      if (mounted) setState(() {});
     }
-    if (mounted) setState(() {});
   }
 
   void _prefetchNext(List<KMTrack> list, int idx) {
