@@ -98,11 +98,12 @@ class KmMediaRules {
   }
 
   static int compareStreamsForPlayback(KmMediaStream a, KmMediaStream b) {
-    // Preserve original audio and quality, then prefer direct HTTP playback
-    // because it normally starts faster than waiting for torrent metadata and
-    // the initial piece window. Swarm health ranks torrent candidates below.
+    // Preserve original audio and a healthy swarm first; for equal audio and
+    // quality, direct HTTP starts faster than waiting for torrent metadata.
     final original = (b.originalAudio ? 1 : 0).compareTo(a.originalAudio ? 1 : 0);
     if (original != 0) return original;
+    final seeds = (b.seedCount ?? -1).compareTo(a.seedCount ?? -1);
+    if (seeds != 0) return seeds;
     int qualityRank(KmMediaStream stream) {
       final height = stream.qualityHeight;
       if (height != null && height >= 4320) return 0;
@@ -118,8 +119,6 @@ class KmMediaRules {
     if (quality != 0) return quality;
     final direct = (a.isDirectHttp ? 0 : 1).compareTo(b.isDirectHttp ? 0 : 1);
     if (direct != 0) return direct;
-    final seeds = (b.seedCount ?? -1).compareTo(a.seedCount ?? -1);
-    if (seeds != 0) return seeds;
     return 0;
   }
 
