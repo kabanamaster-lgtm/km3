@@ -1093,6 +1093,7 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
           SizedBox(
             height: tv ? 270 : 236,
             child: ListView.separated(
+              cacheExtent: tv ? 760 : 560,
               scrollDirection: Axis.horizontal,
               itemCount: _episodes.length,
               separatorBuilder: (_, __) => const SizedBox(width: 12),
@@ -1611,7 +1612,9 @@ class _Episode extends StatelessWidget {
     final still = (e['still_path'] ?? '').toString();
     final enabled = onPlay != null;
     return SizedBox(
-      width: tv ? 380 : 280,
+      // Fit the still and text inside the fixed-height episode rail.
+      // The former 380px TV card caused a vertical RenderFlex overflow.
+      width: tv ? 340 : 280,
       child: Builder(builder: (itemContext) => Focus(
         canRequestFocus: enabled,
         onFocusChange: (focused) {
@@ -1671,6 +1674,14 @@ class _Episode extends StatelessWidget {
                           : CachedNetworkImage(
                               imageUrl: 'https://image.tmdb.org/t/p/w500' + still,
                               fit: BoxFit.cover,
+                              memCacheWidth: ((tv ? 640 : 480) * MediaQuery.devicePixelRatioOf(context)).round(),
+                              memCacheHeight: ((tv ? 360 : 270) * MediaQuery.devicePixelRatioOf(context)).round(),
+                              fadeInDuration: const Duration(milliseconds: 120),
+                              fadeOutDuration: const Duration(milliseconds: 80),
+                              errorWidget: (_, __, ___) => const ColoredBox(
+                                color: _surface,
+                                child: Icon(Icons.live_tv, color: Colors.white30, size: 34),
+                              ),
                             ),
                     ),
                   ),
@@ -1683,8 +1694,9 @@ class _Episode extends StatelessWidget {
                     style: TextStyle(
                       color: Colors.white,
                       fontWeight: FontWeight.w900,
-                      fontSize: tv ? 14 : 12,
-                    ),
+                      fontSize: tv ? 13 : 12,
+                       height: 1.15,
+                     ),
                   ),
                   const SizedBox(height: 4),
                   Text(
@@ -1693,7 +1705,7 @@ class _Episode extends StatelessWidget {
                         : (e['overview'] ?? '').toString(),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white60, fontSize: 10, height: 1.3),
+                    style: const TextStyle(color: Colors.white60, fontSize: 10, height: 1.2),
                   ),
                 ],
               ),
