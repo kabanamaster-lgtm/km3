@@ -775,7 +775,7 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
       final stremioId = imdbId != null && RegExp(r'^tt[0-9]+$').hasMatch(imdbId)
           ? imdbId
           : 'tmdb:${widget.item.id}';
-          final addonUrls = await KmStremioAddonSettings.load();
+      final addonUrls = await KmStremioAddonSettings.load();
       final mediaType = widget.item.kind == KmMediaKind.movie ? 'movie' : 'series';
       final addonClient = KmStremioAddonClient();
       final opensubtitlesClient = KmStremioAddonClient();
@@ -1860,7 +1860,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
   @override
   void initState() {
     super.initState();
-    _streams = List<KmMediaStream>.of(_streams);
+    _streams = List<KmMediaStream>.of(widget.streams);
     _selectedSubtitle = _preferredSubtitleFor(_streams.first);
     _loadAdditionalSubtitles();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
