@@ -294,7 +294,7 @@ void main() {
       expect(ordered, [originalHighSeeds, originalLowSeeds, dubbedHighSeeds]);
     });
 
-    test('prefers quality before torrent seed count when original audio matches', () {
+    test('prioritizes original audio and stronger torrent swarms', () {
       const highQualityDirect = KmMediaStream(
         name: 'MediaFusion', title: '1080p WEB-DL', url: 'https://media.example/movie.m3u8',
         quality: '1080p', qualityHeight: 1080, addon: 'MediaFusion',
@@ -312,9 +312,9 @@ void main() {
         quality: '1080p', qualityHeight: 1080, addon: 'HDHUB',
         seedCount: 20, originalAudio: true,
       );
-      final ordered = [lowerQualityTorrent, equalQualityTorrent, highQualityDirect]
+      final ordered = [highQualityDirect, equalQualityTorrent, lowerQualityTorrent]
         ..sort(KmMediaRules.compareStreamsForPlayback);
-      expect(ordered, [equalQualityTorrent, highQualityDirect, lowerQualityTorrent]);
+      expect(ordered, [lowerQualityTorrent, equalQualityTorrent, highQualityDirect]);
     });
 
     test('recognizes 8K, 4K, 1440p, 1080p and 720p quality', () {
