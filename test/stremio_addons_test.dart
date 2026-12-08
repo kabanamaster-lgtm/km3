@@ -291,7 +291,7 @@ void main() {
       );
       final ordered = [dubbedHighSeeds, originalLowSeeds, originalHighSeeds]
         ..sort(KmMediaRules.compareStreamsForPlayback);
-      expect(ordered, [originalHighSeeds, dubbedHighSeeds, originalLowSeeds]);
+      expect(ordered, [originalHighSeeds, originalLowSeeds, dubbedHighSeeds]);
     });
 
     test('prefers quality before torrent seed count when original audio matches', () {
