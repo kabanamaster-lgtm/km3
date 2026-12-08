@@ -1917,16 +1917,15 @@ class _HomeScreenState extends State<HomeScreen>
                               trailing: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  if (urls[index] == KmStremioAddonSettings.torrentioManifest)
-                                    const Padding(
-                                      padding: EdgeInsets.symmetric(horizontal: 12),
-                                      child: Text('Integrado · 2.º na prioridade',
-                                        style: TextStyle(color: Colors.greenAccent, fontSize: 10, fontWeight: FontWeight.w700)),
-                                    )
-                                  else if (urls[index] == KmStremioAddonSettings.hdhubManifest)
+                                  if (urls[index] == KmStremioAddonSettings.hdhubManifest ||
+                                      urls[index] == KmStremioAddonSettings.torrentioManifest)
                                     Row(mainAxisSize: MainAxisSize.min, children: [
-                                      const Text('Integrado · 1.º',
-                                        style: TextStyle(color: Colors.greenAccent, fontSize: 10, fontWeight: FontWeight.w700)),
+                                      Text(
+                                        urls[index] == KmStremioAddonSettings.hdhubManifest
+                                            ? 'Integrado · 1.º'
+                                            : 'Integrado · 2.º',
+                                        style: const TextStyle(color: Colors.greenAccent, fontSize: 10, fontWeight: FontWeight.w700),
+                                      ),
                                       Switch(
                                         value: enabledByUrl[urls[index]] ?? true,
                                         activeColor: kBlueSoft,
