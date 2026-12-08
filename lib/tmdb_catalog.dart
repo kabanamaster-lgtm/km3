@@ -878,13 +878,9 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
       final originalTitle = (_data?[widget.item.kind == KmMediaKind.movie
           ? 'original_title' : 'original_name'] ?? '').toString().trim();
       final originalLanguage = (_data?['original_language'] ?? '').toString().toLowerCase();
-      final subtitleSearchTitleFuture = widget.api.englishTitle(widget.item)
-          .then((englishTitle) {
-            if (originalLanguage == 'en' && originalTitle.isNotEmpty) {
-              return originalTitle;
-            }
-            return englishTitle;
-          }).catchError((_) => originalLanguage == 'en' ? originalTitle : '');
+      final subtitleSearchTitleFuture = originalLanguage == 'en'
+          ? Future<String>.value(originalTitle)
+          : widget.api.englishTitle(widget.item).catchError((_) => '');
       final additionalSubtitlesFuture = subtitleSearchTitleFuture.then((searchTitle) async {
         final filename = searchTitle.trim().isEmpty ? null : searchTitle.trim();
         var subtitles = await opensubtitlesClient.findPortugueseSubtitles(
@@ -1067,7 +1063,8 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
         final originalTitle = (_data?[widget.item.kind == KmMediaKind.movie
             ? 'original_title' : 'original_name'] ?? '').toString().trim();
         final originalLanguage = (_data?['original_language'] ?? '').toString().toLowerCase();
-        final englishTitle = await widget.api.englishTitle(widget.item).catchError((_) => '');
+        final englishTitle = originalLanguage == 'en'
+            ? '' : await widget.api.englishTitle(widget.item).catchError((_) => '');
         final searchTitle = originalLanguage == 'en' && originalTitle.isNotEmpty
             ? originalTitle
             : (englishTitle.isNotEmpty ? englishTitle : originalTitle);
