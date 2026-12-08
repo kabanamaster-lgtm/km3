@@ -112,9 +112,24 @@ internal object KMNativePlayer {
                         val duration = p.duration.takeIf {
                             it != C.TIME_UNSET && it > 0
                         } ?: 0L
-                        if (duration > 0L) p.seekTo(pending.coerceAtMost(duration))
-                        pendingSeekPositionMs = null
+                        if (duration > 0L) {
+                            p.seekTo(pending.coerceAtMost(duration))
+                            pendingSeekPositionMs = null
+                        }
                     }
+                }
+            }
+            override fun onTimelineChanged(
+                timeline: com.google.android.exoplayer2.Timeline,
+                reason: Int
+            ) {
+                val pending = pendingSeekPositionMs ?: return
+                val duration = p.duration.takeIf {
+                    it != C.TIME_UNSET && it > 0
+                } ?: 0L
+                if (duration > 0L) {
+                    p.seekTo(pending.coerceAtMost(duration))
+                    pendingSeekPositionMs = null
                 }
             }
             override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -265,6 +280,7 @@ internal object KMNativePlayer {
 
     @Synchronized fun clearForTorrent() {
         playbackRequested = true
+        pendingSeekPositionMs = null
         exoPlayer?.stop()
         exoPlayer?.clearMediaItems()
         lastError = null
