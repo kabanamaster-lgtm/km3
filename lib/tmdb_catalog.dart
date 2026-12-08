@@ -1428,7 +1428,10 @@ class KmMediaPoster extends StatelessWidget {
         ));
       });
     }
-  }, onKeyEvent: (_, event) {
+  }, onKeyEvent: (node, event) {
+    // The poster also contains a separately focusable favourite button.
+    // Only activate the poster when it owns primary focus.
+    if (!node.hasPrimaryFocus) return KeyEventResult.ignored;
     if (event is KeyDownEvent && (event.logicalKey == LogicalKeyboardKey.select || event.logicalKey == LogicalKeyboardKey.enter || event.logicalKey == LogicalKeyboardKey.numpadEnter || event.logicalKey == LogicalKeyboardKey.gameButtonA || event.logicalKey == LogicalKeyboardKey.space)) {
       onTap();
       return KeyEventResult.handled;
