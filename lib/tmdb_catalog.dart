@@ -2088,6 +2088,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
         );
         Map<String, dynamic>? readyState;
         while (DateTime.now().isBefore(readyDeadline)) {
+          if (!mounted) { _switching = false; return; }
           final state = await _channel
               .invokeMapMethod<String, dynamic>('nativeState')
               .timeout(const Duration(seconds: 2));
@@ -2108,6 +2109,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
         );
         Map<String, dynamic>? frameState;
         while (DateTime.now().isBefore(frameDeadline)) {
+          if (!mounted) { _switching = false; return; }
           final state = await _channel
               .invokeMapMethod<String, dynamic>('nativeState')
               .timeout(const Duration(seconds: 2));
