@@ -647,79 +647,11 @@ class KMApp extends StatelessWidget {
           surface: kCardDark,
         ),
       ),
-      home: const _KMStartupShell(),
+      home: const HomeScreen(),
     );
   }
 }
 
-
-class _KMStartupShell extends StatelessWidget {
-  const _KMStartupShell({super.key});
-  @override
-  Widget build(BuildContext context) => const Stack(
-    fit: StackFit.expand,
-    children: [HomeScreen(), _KMIntroOverlay()],
-  );
-}
-
-class _KMIntroOverlay extends StatefulWidget {
-  const _KMIntroOverlay({super.key});
-  @override
-  State<_KMIntroOverlay> createState() => _KMIntroOverlayState();
-}
-
-class _KMIntroOverlayState extends State<_KMIntroOverlay>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-  late final Animation<double> _opacity;
-  Timer? _dismissTimer;
-  bool _visible = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(vsync: this,
-        duration: const Duration(milliseconds: 650));
-    _opacity = CurvedAnimation(parent: _controller, curve: Curves.easeInOut);
-    _controller.forward();
-    _dismissTimer = Timer(const Duration(milliseconds: 2550), () {
-      if (!mounted) return;
-      _controller.reverse().whenComplete(() {
-        if (mounted) setState(() => _visible = false);
-      });
-    });
-  }
-
-  @override
-  void dispose() {
-    _dismissTimer?.cancel();
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (!_visible) return const SizedBox.shrink();
-    return Positioned.fill(
-      child: IgnorePointer(
-        child: AnimatedBuilder(
-          animation: _opacity,
-          builder: (context, child) => Opacity(
-              opacity: _opacity.value, child: child),
-          child: const ColoredBox(
-            color: Colors.black,
-            child: Center(
-              child: Text('KM', style: TextStyle(
-                color: Colors.white, fontSize: 104,
-                fontWeight: FontWeight.w900, letterSpacing: -8, height: 1,
-              )),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -809,6 +741,7 @@ class _HomeScreenState extends State<HomeScreen>
   List<KMTrack> _searchTracks = [];
   List<KMCollectionItem> _searchArtists = [];
   List<KMCollectionItem> _searchAlbums = [];
+  List<KMCollectionItem> _searchPlaylists = [];
   List<KmMediaItem> _searchMovies = [];
   List<KmMediaItem> _searchSeries = [];
   bool _mediaSearchLoading = false;
@@ -3051,6 +2984,11 @@ class _HomeScreenState extends State<HomeScreen>
           tv: tv, circle: true,
           firstItemFocusNode: tv ? _searchArtistResultFocus : null),
       ],
+      if (_searchPlaylists.isNotEmpty) ...[
+        const SizedBox(height: 18),
+        _carouselItems(title: 'Playlists Deezer', items: _searchPlaylists,
+          tv: tv, favAlbum: true),
+      ],
     ],
   );
 
@@ -3084,7 +3022,7 @@ class _HomeScreenState extends State<HomeScreen>
   void _onSearch(String q) {
     _searchTimer?.cancel();
     final requestId = ++_searchRequestId;
-    _searchTimer = Timer(const Duration(milliseconds: 240), () async {
+    _searchTimer = Timer(const Duration(milliseconds: 320), () async {
       final clean = q.trim();
       if (clean.isEmpty) {
         if (mounted) {
@@ -3092,6 +3030,7 @@ class _HomeScreenState extends State<HomeScreen>
             _searchTracks = [];
             _searchArtists = [];
             _searchAlbums = [];
+            _searchPlaylists = [];
             _searchMovies = [];
             _searchSeries = [];
             _mediaSearchLoading = false;
@@ -3116,6 +3055,7 @@ class _HomeScreenState extends State<HomeScreen>
           _searchTracks = [];
           _searchArtists = [];
           _searchAlbums = [];
+          _searchPlaylists = [];
           _searching = false;
         });
         return;
@@ -3156,6 +3096,7 @@ class _HomeScreenState extends State<HomeScreen>
           _searchDeezerAlbums(musicQuery, limit: 12),
           _searchYtMusicCollections(musicQuery, KMCollectionType.artist, limit: 12),
           _searchDeezerArtists(musicQuery, limit: 12),
+          _searchDeezerPlaylists(musicQuery, limit: 10),
         ]);
         if (!mounted || requestId != _searchRequestId) return;
 
@@ -3179,6 +3120,13 @@ class _HomeScreenState extends State<HomeScreen>
           if (key.isNotEmpty && seenCols.add(key)) {
             mergedCollections.add(c);
           }
+        }
+
+        final mergedPlaylists = <KMCollectionItem>[];
+        final seenPlaylists = <String>{};
+        for (final playlist in (res[6] as List<KMCollectionItem>)) {
+          final key = playlist.favKey.trim();
+          if (key.isNotEmpty && seenPlaylists.add(key)) mergedPlaylists.add(playlist);
         }
 
         final mergedArtists = <KMCollectionItem>[];
@@ -3205,6 +3153,7 @@ class _HomeScreenState extends State<HomeScreen>
           _searchTracks = mergedTracks;
           _searchArtists = mergedArtists;
           _searchAlbums = mergedCollections;
+          _searchPlaylists = mergedPlaylists;
           _searching = false;
         });
         _focusSearchResult();
@@ -4900,6 +4849,14 @@ class _HomeScreenState extends State<HomeScreen>
     if (_nativePlaying) {
       await _newPipeChannel.invokeMethod('pauseNative');
     } else {
+      // Clear stale Flutter-side error/buffering flags before asking ExoPlayer
+      // to resume. The native bridge also re-prepares ended/idle media.
+      _nativeErrorSince = null;
+      _nativeBufferingSince = null;
+      _nativeLastRecoveryAt = null;
+      _nativeLastProgressAt = DateTime.now();
+      _nativeLastObservedPositionMs = -1;
+      _nativePlaying = false;
       await _newPipeChannel.invokeMethod('resumeNative');
     }
     if (mounted) setState(() {});
@@ -7638,17 +7595,16 @@ class _HomeScreenState extends State<HomeScreen>
                                                         firstItemFocusNode: tv ? _searchTrackResultFocus : null,
                                                       ),
                                                     ],
-                                                    if (_searchPrefersMusic()) _searchMusicResults(wideLayout),
-                                                    if (!_searchPrefersMusic()) _searchMediaResults(wideLayout),
-                                                    if (!_searchPrefersMusic()) _searchMusicResults(wideLayout),
-                                                    if (_searchPrefersMusic()) _searchMediaResults(wideLayout),
+                                                     // Filmes e séries têm sempre prioridade visual na pesquisa global.
+                                                     _searchMediaResults(wideLayout),
+                                                     _searchMusicResults(wideLayout),
                                                     if (globalTvMatches.isNotEmpty)
                                                       _searchChannelCarousel('Televisão', globalTvMatches, wideLayout, radios: false),
                                                     if (globalRadioMatches.isNotEmpty)
                                                       _searchChannelCarousel('Rádios', globalRadioMatches, wideLayout, radios: true),
                                                     if (_mediaSearchLoading) const Padding(padding: EdgeInsets.all(14), child: Center(child: CircularProgressIndicator(color: kBluePrimary))),
                                                     if (!_searching && !_mediaSearchLoading && _searchCtrl.text.trim().isNotEmpty &&
-                                                        _searchArtists.isEmpty && _searchAlbums.isEmpty && _searchTracks.isEmpty && _searchMovies.isEmpty && _searchSeries.isEmpty && globalTvMatches.isEmpty && globalRadioMatches.isEmpty)
+                                                        _searchArtists.isEmpty && _searchAlbums.isEmpty && _searchPlaylists.isEmpty && _searchTracks.isEmpty && _searchMovies.isEmpty && _searchSeries.isEmpty && globalTvMatches.isEmpty && globalRadioMatches.isEmpty)
                                                       Padding(
                                                         padding: const EdgeInsets.symmetric(vertical: 26, horizontal: 8),
                                                         child: Column(
