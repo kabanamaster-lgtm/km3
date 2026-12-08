@@ -15,6 +15,7 @@ class KmStremioAddonEntry {
 }
 
 class KmStremioAddonSettings {
+  static const String hdhubManifest = 'https://hdhub.thevolecitor.qzz.io/eyJ0b3Jib3giOiJ1bnNldCIsInF1YWxpdGllcyI6IjIxNjBwLDEwODBwLDcyMHAiLCJzb3J0IjoiZGVzYyJ9/manifest.json';
   static const String torrentioManifest = 'https://torrentio.strem.fun/manifest.json';
 
   static Future<File> _file() async {
@@ -31,7 +32,8 @@ class KmStremioAddonSettings {
   }
 
   static Future<List<KmStremioAddonEntry>> loadEntries() async {
-    final urls = <String>[torrentioManifest];
+    // HDHUB is the first built-in source; Torrentio remains second.
+    final urls = <String>[hdhubManifest, torrentioManifest];
     final disabled = <String>{};
     try {
       final file = await _file();
@@ -81,11 +83,12 @@ class KmStremioAddonSettings {
 
   static Future<void> save(Iterable<String> urls) async {
     final previous = {for (final entry in await loadEntries()) entry.url: entry.enabled};
-    final seen = <String>{torrentioManifest};
+    final seen = <String>{hdhubManifest, torrentioManifest};
     final entries = <KmStremioAddonEntry>[
+      KmStremioAddonEntry(url: hdhubManifest, enabled: previous[hdhubManifest] ?? true),
       const KmStremioAddonEntry(url: torrentioManifest, enabled: true),
       ...urls.map((value) => value.trim())
-          .where((url) => url != torrentioManifest && _isHttpUrl(url) && seen.add(url))
+          .where((url) => url != hdhubManifest && url != torrentioManifest && _isHttpUrl(url) && seen.add(url))
           .map((url) => KmStremioAddonEntry(url: url, enabled: previous[url] ?? true)),
     ];
     await _write(entries);
@@ -413,6 +416,9 @@ class KmStremioAddonClient {
         if (KmMediaRules.isCamRelease(label)) continue;
 
         final quality = KmMediaRules.qualityFrom(label);
+        // KM intentionally excludes UHD/4K and 8K streams, even when an
+        // addon manifest advertises 2160p. Keep 1440p and below available.
+        if (quality == '4K' || quality == '8K') continue;
         final seedCount = KmMediaRules.seedCountFrom(
           stream['seeders'] ?? stream['seeds'] ?? stream['seedCount'],
           label,
@@ -561,8 +567,10 @@ class KmStremioAddonClient {
       ..sort((a, b) {
         final playback = KmMediaRules.compareStreamsForPlayback(a.stream, b.stream);
         if (playback != 0) return playback;
-        final speed = a.responseTimeMs.compareTo(b.responseTimeMs);
-        return speed != 0 ? speed : a.sourceOrder.compareTo(b.sourceOrder);
+        // Preserve configured addon priority after the playback-quality
+        // rules: HDHUB first, then Torrentio, then user-installed addons.
+        final source = a.sourceOrder.compareTo(b.sourceOrder);
+        return source != 0 ? source : a.responseTimeMs.compareTo(b.responseTimeMs);
       });
 
     return sorted.map((candidate) => candidate.stream).toList();
