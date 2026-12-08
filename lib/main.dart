@@ -3543,6 +3543,9 @@ class _HomeScreenState extends State<HomeScreen>
     if (artist.isEmpty || title.isEmpty) return <String>[];
 
     final queries = [
+      // "lyrics" costuma encontrar uploads de áudio com a letra, antes
+      // de procurar versões genéricas de áudio/Topic.
+      '$artist $title lyrics',
       '$artist $title official audio',
       '$artist $title audio',
       '$artist $title topic',
@@ -3596,7 +3599,7 @@ class _HomeScreenState extends State<HomeScreen>
         final duration = (item['durationSeconds'] as num?)?.toInt() ?? 0;
         if (id.length != 11 || candidate.isEmpty ||
             (duration > 0 && (duration < 30 || duration > 600)) ||
-            RegExp(r'\b(live|concert|karaoke|cover|remix|nightcore|slowed|reverb|reaction|compilation|fan.?made|lyrics?|lyric video|visualizer|official music video|music video)\b',
+            RegExp(r'\b(live|concert|karaoke|cover|remix|nightcore|slowed|reverb|reaction|compilation|fan.?made|lyric video|visualizer|official music video|music video)\b',
                 caseSensitive: false).hasMatch(rawTitle)) {
           order++;
           continue;
@@ -3622,6 +3625,7 @@ class _HomeScreenState extends State<HomeScreen>
             caseSensitive: false).hasMatch(rawUploader);
         var score = (titleRatio * 70).round() + artistMatches * 8;
         if (officialAudio) score += 65;
+        if (RegExp(r'\blyrics?\b', caseSensitive: false).hasMatch(rawTitle)) score += 35;
         if (topicChannel) score += 45;
         if (officialChannel) score += 25;
         if (artistWords.isNotEmpty && artistMatches == artistWords.length) score += 18;
