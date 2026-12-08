@@ -13,7 +13,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: km-experimental-validation
+  group: km-validation-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
