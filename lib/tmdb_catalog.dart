@@ -2299,7 +2299,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
         // READY only means that ExoPlayer accepted the media. Keep the
         // loading state until an actual video frame has been rendered.
         final readyDeadline = DateTime.now().add(
-          stream.isTorrent ? const Duration(seconds: 22) : const Duration(seconds: 9),
+          stream.isTorrent ? const Duration(seconds: 14) : const Duration(seconds: 7),
         );
         Map<String, dynamic>? readyState;
         while (DateTime.now().isBefore(readyDeadline)) {
@@ -2320,7 +2320,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
         }
 
         final frameDeadline = DateTime.now().add(
-          stream.isTorrent ? const Duration(seconds: 8) : const Duration(seconds: 7),
+          stream.isTorrent ? const Duration(seconds: 6) : const Duration(seconds: 5),
         );
         Map<String, dynamic>? frameState;
         while (DateTime.now().isBefore(frameDeadline)) {
