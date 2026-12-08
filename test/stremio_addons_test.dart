@@ -82,7 +82,7 @@ void main() {
           'streams': [
             {
               'name': 'Torrentio',
-              'title': '4K WEB-DL',
+              'title': '1080p WEB-DL',
               'infoHash': '1111111111111111111111111111111111111111',
               'fileIdx': 0,
               'seeders': 350,
