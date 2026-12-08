@@ -30,7 +30,6 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
-    - Screenshot 2026-12-01 23.57.12.png
 
 flutter_launcher_icons:
   android: true
