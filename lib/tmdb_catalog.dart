@@ -1428,17 +1428,16 @@ void _ensureMediaPosterVisible(BuildContext context) {
   WidgetsBinding.instance.addPostFrameCallback((_) {
     if (!context.mounted) return;
     final target = context.findRenderObject();
-    if (target == null || !target.attached) return;
-    final viewport = RenderAbstractViewport.maybeOf(target);
     final scrollable = Scrollable.maybeOf(context);
-    if (viewport == null || scrollable == null) return;
-    final position = scrollable.position;
-    if (!position.hasContentDimensions) return;
-    final leading = viewport.getOffsetToReveal(target, 0).offset;
-    final trailing = viewport.getOffsetToReveal(target, 1).offset;
-    final current = position.pixels;
-    final visibleEnd = current + position.viewportDimension;
-    if (leading < current - 2 || trailing > visibleEnd + 2) {
+    if (target is! RenderBox || !target.attached || scrollable == null) return;
+    final viewportObject = scrollable.context.findRenderObject();
+    if (viewportObject is! RenderBox || !viewportObject.attached) return;
+    final targetRect = target.localToGlobal(Offset.zero) & target.size;
+    final viewportRect = viewportObject.localToGlobal(Offset.zero) & viewportObject.size;
+    if (targetRect.left < viewportRect.left - 2 ||
+        targetRect.right > viewportRect.right + 2 ||
+        targetRect.top < viewportRect.top - 2 ||
+        targetRect.bottom > viewportRect.bottom + 2) {
       unawaited(Scrollable.ensureVisible(
         context,
         alignment: 0.42,
