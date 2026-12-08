@@ -7595,8 +7595,10 @@ class _HomeScreenState extends State<HomeScreen>
                                    if (!mounted) return;
                                    setState(() {
                                      if (_lastMiniPlayer == 'tv' &&
-                                         _tvScreenKey.currentState?.hasSelection != true &&
-                                         _cur != null) _lastMiniPlayer = 'music';
+                                         _tvScreenKey.currentState?.hasSelection != true) {
+                                       _nativePlaying = false;
+                                       _lastMiniPlayer = _cur != null ? 'music' : '';
+                                     }
                                    });
                                  },
                                 onOpenTvTab: () => _selectTab(3),
