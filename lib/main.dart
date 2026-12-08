@@ -7760,6 +7760,23 @@ class KMTvScreen extends StatefulWidget {
   State<KMTvScreen> createState() => _KMTvScreenState();
 }
 class _KMTvScreenState extends State<KMTvScreen> {
+  Future<void> _stopForMoviePlayback() async {
+    final previous = _player;
+    if (previous == null) return;
+    _player = null;
+    _selected = -1;
+    _starting = false;
+    _hideTimer?.cancel();
+    try { await previous.pause(); } catch (_) {}
+    await previous.dispose();
+    if (!mounted) return;
+    setState(() {
+      _fullScreen = false;
+      _controls = true;
+      _message = null;
+    });
+    widget.onStateChanged?.call();
+  }
   static const _m3uUrl = 'https://m3upt.com/iptv';
   final _client = http.Client();
   final _channels = <_KMTvChannel>[];
@@ -8058,6 +8075,7 @@ Future<void> activateForTab() async {
   @override
   void initState() {
     super.initState();
+    KmPlaybackCoordinator.registerTvPlaybackStopper(_stopForMoviePlayback);
     // O OK do comando é tratado diretamente no foco do vídeo integrado.
     // Não dependemos apenas da ativação por toque do InkWell, que varia
     // entre comandos/Android TV e pode não disparar a rota fullscreen.
@@ -8083,6 +8101,7 @@ Future<void> activateForTab() async {
   }
   @override
   void dispose() {
+    KmPlaybackCoordinator.unregisterTvPlaybackStopper();
     _hideTimer?.cancel();
     _channelRefreshTimer?.cancel();
     _player?.dispose();
