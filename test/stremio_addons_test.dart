@@ -294,6 +294,29 @@ void main() {
       expect(ordered, [originalHighSeeds, dubbedHighSeeds, originalLowSeeds]);
     });
 
+    test('prefers quality before torrent seed count when original audio matches', () {
+      const highQualityDirect = KmMediaStream(
+        name: 'MediaFusion', title: '1080p WEB-DL', url: 'https://media.example/movie.m3u8',
+        quality: '1080p', qualityHeight: 1080, addon: 'MediaFusion',
+        originalAudio: true,
+      );
+      const lowerQualityTorrent = KmMediaStream(
+        name: 'Torrentio', title: '720p WEB-DL', url: null,
+        torrentUri: 'magnet:?xt=urn:btih:quality-test',
+        quality: '720p', qualityHeight: 720, addon: 'Torrentio',
+        seedCount: 900, originalAudio: true,
+      );
+      const equalQualityTorrent = KmMediaStream(
+        name: 'HDHUB', title: '1080p WEB-DL', url: null,
+        torrentUri: 'magnet:?xt=urn:btih:seed-test',
+        quality: '1080p', qualityHeight: 1080, addon: 'HDHUB',
+        seedCount: 20, originalAudio: true,
+      );
+      final ordered = [lowerQualityTorrent, equalQualityTorrent, highQualityDirect]
+        ..sort(KmMediaRules.compareStreamsForPlayback);
+      expect(ordered, [equalQualityTorrent, highQualityDirect, lowerQualityTorrent]);
+    });
+
     test('recognizes 8K, 4K, 1440p, 1080p and 720p quality', () {
       expect(KmMediaRules.qualityFrom('WEB-DL 8K 4320p'), '8K');
       expect(KmMediaRules.qualityFrom('WEB-DL 4K 2160p'), '4K');
