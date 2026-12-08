@@ -504,8 +504,8 @@ class _KmMediaHubScreenState extends State<KmMediaHubScreen> {
             SliverPadding(
               padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
               sliver: SliverGrid(
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: columns,
+                gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                  maxCrossAxisExtent: tv ? 230 : 190,
                   childAspectRatio: .62,
                   crossAxisSpacing: 12,
                   mainAxisSpacing: 14,
@@ -658,8 +658,8 @@ class _KmMediaHomePreviewState extends State<KmMediaHomePreview> {
             physics: const NeverScrollableScrollPhysics(),
             padding: EdgeInsets.zero,
             itemCount: _items.length,
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: columns,
+            gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: tv ? 230 : 190,
               childAspectRatio: .62,
               crossAxisSpacing: tv ? 18 : 12,
               mainAxisSpacing: tv ? 22 : 14,
