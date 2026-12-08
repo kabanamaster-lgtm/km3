@@ -355,6 +355,15 @@ class KmTmdbService {
         .toList();
   }
 
+  Future<String> englishTitle(KmMediaItem item) async {
+    final type = item.kind == KmMediaKind.movie ? 'movie' : 'tv';
+    final data = await _getCached(
+      '/$type/${item.id}',
+      {'language': 'en-US'},
+    );
+    return (data['title'] ?? data['name'] ?? '').toString().trim();
+  }
+
   Future<List<Map<String, dynamic>>> episodes(int id, int season) async {
     final data = await _getCached('/tv/' + id.toString() + '/season/' + season.toString());
     return (data['episodes'] as List? ?? const []).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
@@ -858,35 +867,44 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
               episodeNumber: episodeNumber,
               preferredAudioLanguage: (_data?['original_language'] ?? '').toString(),
             );
-      // Subtitle lookup is deliberately limited to OpenSubtitles.
-      // Search only Portuguese subtitles in parallel with stream discovery so
-      // they can be attached after the first playable source is ready.
-      // OpenSubtitles v3 Stremio resolves by content ID. Prefer IMDb, then
-      // retry with TMDb's native ID only if the first lookup finds nothing.
+      // The OpenSubtitles v3 Stremio resource is ID-based. Supply an English
+      // title as its filename hint (never the Portuguese display title),
+      // then retry the TMDb ID if the preferred IMDb lookup has no matches.
       final subtitleLookupId = imdbId != null &&
               RegExp(r'^tt[0-9]+$').hasMatch(imdbId)
           ? imdbId
           : 'tmdb:${widget.item.id}';
       final tmdbSubtitleId = 'tmdb:${widget.item.id}';
-      final additionalSubtitlesFuture = opensubtitlesClient
-          .findPortugueseSubtitles(
-            imdbId: subtitleLookupId,
-            mediaType: mediaType,
-            seasonNumber: seasonNumber,
-            episodeNumber: episodeNumber,
-          )
-          .then((subtitles) async {
-            if (subtitles.isNotEmpty || subtitleLookupId == tmdbSubtitleId) {
-              return subtitles;
+      final originalTitle = (_data?[widget.item.kind == KmMediaKind.movie
+          ? 'original_title' : 'original_name'] ?? '').toString().trim();
+      final originalLanguage = (_data?['original_language'] ?? '').toString().toLowerCase();
+      final subtitleSearchTitleFuture = widget.api.englishTitle(widget.item)
+          .then((englishTitle) {
+            if (originalLanguage == 'en' && originalTitle.isNotEmpty) {
+              return originalTitle;
             }
-            return opensubtitlesClient.findPortugueseSubtitles(
-              imdbId: tmdbSubtitleId,
-              mediaType: mediaType,
-              seasonNumber: seasonNumber,
-              episodeNumber: episodeNumber,
-            );
-          })
-          .catchError((_) => <KmMediaSubtitle>[]);
+            return englishTitle.isNotEmpty ? englishTitle : originalTitle;
+          }).catchError((_) => originalTitle);
+      final additionalSubtitlesFuture = subtitleSearchTitleFuture.then((searchTitle) async {
+        final filename = searchTitle.trim().isEmpty ? null : searchTitle.trim();
+        final subtitles = await opensubtitlesClient.findPortugueseSubtitles(
+          imdbId: subtitleLookupId,
+          mediaType: mediaType,
+          seasonNumber: seasonNumber,
+          episodeNumber: episodeNumber,
+          filename: filename,
+        );
+        if (subtitles.isNotEmpty || subtitleLookupId == tmdbSubtitleId) {
+          return subtitles;
+        }
+        return opensubtitlesClient.findPortugueseSubtitles(
+          imdbId: tmdbSubtitleId,
+          mediaType: mediaType,
+          seasonNumber: seasonNumber,
+          episodeNumber: episodeNumber,
+          filename: filename,
+        );
+      }).catchError((_) => <KmMediaSubtitle>[]);
 
       List<KmMediaStream> stremioStreams;
       try {
