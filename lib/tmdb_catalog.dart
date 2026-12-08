@@ -447,7 +447,7 @@ class _KmMediaHubScreenState extends State<KmMediaHubScreen> {
         SliverToBoxAdapter(child: Padding(
           padding: EdgeInsets.fromLTRB(tv ? 42 : 20, tv ? 26 : 20, tv ? 42 : 20, 12),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(_label, style: TextStyle(color: Colors.white, fontSize: tv ? 36 : 29, fontWeight: FontWeight.w900, letterSpacing: -0.7)),
+            Text(_label, style: TextStyle(color: Colors.white, fontFamily: 'Arial', fontSize: tv ? 36 : 29, fontWeight: FontWeight.w900, letterSpacing: -0.7, shadows: const [Shadow(color: Colors.black87, blurRadius: 1, offset: Offset(0, 0.5))])),
             const SizedBox(height: 5),
             Text('Descobre o que ver a seguir', style: TextStyle(color: Colors.white.withOpacity(0.58), fontSize: tv ? 15 : 13)),
           ]),
