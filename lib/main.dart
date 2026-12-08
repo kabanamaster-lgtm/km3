@@ -7238,11 +7238,65 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
+  Future<void> _handleMusicRemoteMediaKey(LogicalKeyboardKey key) async {
+    // Movies/series have their own focused player handler. This fallback is
+    // only for the music player while navigating the main TV interface.
+    if (!_isTvDevice || _cur == null || _lastMiniPlayer != 'music') return;
+
+    if (key == LogicalKeyboardKey.mediaPlayPause) {
+      await _musicPauseOrResume();
+      return;
+    }
+    if (key == LogicalKeyboardKey.mediaPlay) {
+      if (!_nativePlaying) await _musicPauseOrResume();
+      return;
+    }
+    if (key == LogicalKeyboardKey.mediaPause ||
+        key == LogicalKeyboardKey.mediaStop) {
+      if (_nativePlaying) await _musicPauseOrResume();
+      return;
+    }
+
+    final delta = key == LogicalKeyboardKey.mediaFastForward
+        ? 30000
+        : key == LogicalKeyboardKey.mediaRewind
+            ? -10000
+            : 0;
+    if (delta == 0) return;
+
+    final duration = _nativeDurationMs.round();
+    final current = _nativePositionMs.round().clamp(0, duration > 0 ? duration : 0x7fffffff);
+    final target = (current + delta).clamp(0, duration > 0 ? duration : 0x7fffffff);
+    try {
+      await _newPipeChannel.invokeMethod('seekNative', {'positionMs': target});
+      if (!mounted) return;
+      setState(() {
+        _nativePositionMs = target.toDouble();
+        _dragging = false;
+      });
+      _revealPlayerControls();
+    } catch (_) {
+      // Ignore a remote seek while the native player is changing sources.
+    }
+  }
+
   KeyEventResult _handleTvRemoteNavigation(FocusNode node, KeyEvent event) {
     if (!_isTvDevice || event is! KeyDownEvent) {
       return KeyEventResult.ignored;
     }
     final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.mediaPlayPause ||
+        key == LogicalKeyboardKey.mediaPlay ||
+        key == LogicalKeyboardKey.mediaPause ||
+        key == LogicalKeyboardKey.mediaStop ||
+        key == LogicalKeyboardKey.mediaFastForward ||
+        key == LogicalKeyboardKey.mediaRewind) {
+      if (_isTvDevice && _cur != null && _lastMiniPlayer == 'music') {
+        unawaited(_handleMusicRemoteMediaKey(key));
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    }
     final direction = key == LogicalKeyboardKey.arrowUp
         ? TraversalDirection.up
         : key == LogicalKeyboardKey.arrowDown
