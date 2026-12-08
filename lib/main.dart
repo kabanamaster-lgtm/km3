@@ -4217,6 +4217,27 @@ class _HomeScreenState extends State<HomeScreen>
     return false;
   }
 
+  Future<bool> _waitForNativeVideoFrame(int seq) async {
+    final deadline = DateTime.now().add(const Duration(seconds: 12));
+    double? firstPosition;
+    while (DateTime.now().isBefore(deadline)) {
+      if (!mounted || seq != _playSeq) return false;
+      final state = await _newPipeChannel.invokeMapMethod<String, dynamic>('nativeState')
+          .timeout(const Duration(milliseconds: 900));
+      if (state == null) return false;
+      final width = (state['videoWidth'] as num?)?.toInt() ?? 0;
+      final height = (state['videoHeight'] as num?)?.toInt() ?? 0;
+      final position = (state['positionMs'] as num?)?.toDouble() ?? 0;
+      firstPosition ??= position;
+      final hasFrame = state['renderedFirstFrame'] == true;
+      if (state['ready'] == true && hasFrame && width > 0 && height > 0 &&
+          position > firstPosition + 250) return true;
+      if ((state['error'] ?? '').toString().trim().isNotEmpty) return false;
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    }
+    return false;
+  }
+
   Future<bool> _waitForNativeReady(int seq) async {
     // Use one real deadline. The old 40 x 1.5s RPC loop could leave the UI
     // spinning for over a minute before it ever reached another source.
@@ -4414,6 +4435,8 @@ class _HomeScreenState extends State<HomeScreen>
         videoReplacedAudio = true;
         final ready = await _waitForNativeReady(seq);
         if (!ready || !mounted || seq != _playSeq) return false;
+        final frameReady = await _waitForNativeVideoFrame(seq);
+        if (!frameReady || !mounted || seq != _playSeq) return false;
         setState(() {
           _musicVideoMode = true;
           _musicVideoAspectRatio = aspectRatio.isFinite && aspectRatio > 0
