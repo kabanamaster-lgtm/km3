@@ -1789,9 +1789,9 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
   Future<void> _restorePlayerPreferences() async {
     final saved = await _KmMediaPlayerPreferences.load();
     if (!mounted) return;
-    _subtitleSize = ((saved['subtitleSize'] as num?)?.toDouble() ?? 0.052).clamp(0.035, 0.085);
-    _playbackSpeed = ((saved['playbackSpeed'] as num?)?.toDouble() ?? 1.0).clamp(0.5, 2.0);
-    _playerVolume = ((saved['volume'] as num?)?.toDouble() ?? 1.0).clamp(0.0, 1.0);
+    _subtitleSize = ((saved['subtitleSize'] as num?)?.toDouble() ?? 0.052).clamp(0.035, 0.085).toDouble();
+    _playbackSpeed = ((saved['playbackSpeed'] as num?)?.toDouble() ?? 1.0).clamp(0.5, 2.0).toDouble();
+    _playerVolume = ((saved['volume'] as num?)?.toDouble() ?? 1.0).clamp(0.0, 1.0).toDouble();
     _videoResizeMode = (saved['videoResizeMode'] ?? 'fit').toString();
     _preferredSubtitleLanguage = (saved['subtitleLanguage'] ?? '').toString();
     _preferredAudioTrack = (saved['audioTrack'] ?? '').toString();
