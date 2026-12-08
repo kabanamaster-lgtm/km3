@@ -484,33 +484,42 @@ class KmStremioAddonClient {
     return KmMediaRules.prioritizePortuguese(unique.values);
   }
 
-  Future<List<KmMediaSubtitle>> findPortugueseSubtitles({
+  /// Searches English subtitle matches exclusively through the integrated OpenSubtitles service.
+  /// No other Stremio addon is queried for subtitle files.
+  Future<List<KmMediaSubtitle>> findEnglishSubtitles({
     required String imdbId,
     required String mediaType,
     int? seasonNumber,
     int? episodeNumber,
   }) async {
-    if (!imdbId.startsWith('tt') ||
-        int.tryParse(imdbId.substring(2)) == null ||
+    if (!RegExp(r'^tt[0-9]+$').hasMatch(imdbId) ||
         (mediaType != 'movie' && mediaType != 'series')) return [];
     if (mediaType == 'series' &&
         (seasonNumber == null || episodeNumber == null)) return [];
     final contentId = mediaType == 'movie'
         ? imdbId
-        : imdbId + ':' + seasonNumber.toString() + ':' + episodeNumber.toString();
+        : '$imdbId:$seasonNumber:$episodeNumber';
     final manifestUri = Uri.parse(openSubtitlesManifest);
     try {
-      final manifestResponse = await _client.get(manifestUri,
-          headers: const {'Accept': 'application/json'}).timeout(_manifestTimeout);
+      final manifestResponse = await _client.get(
+        manifestUri,
+        headers: const {'Accept': 'application/json'},
+      ).timeout(_manifestTimeout);
       if (manifestResponse.statusCode != HttpStatus.ok) return [];
       final manifest = jsonDecode(manifestResponse.body);
-      if (manifest is! Map || !_supportsResource(manifest['resources'], 'subtitles')) return [];
+      if (manifest is! Map ||
+          !_supportsResource(manifest['resources'], 'subtitles')) return [];
       final types = manifest['types'];
-      if (types is! List || !types.map((e) => e.toString()).contains(mediaType)) return [];
-      final endpoint = _resourceEndpoint(manifestUri, 'subtitles', mediaType, contentId);
+      if (types is! List ||
+          !types.map((e) => e.toString()).contains(mediaType)) return [];
+      final endpoint = _resourceEndpoint(
+        manifestUri, 'subtitles', mediaType, contentId,
+      );
       if (endpoint == null) return [];
-      final response = await _client.get(endpoint,
-          headers: const {'Accept': 'application/json'}).timeout(_streamTimeout);
+      final response = await _client.get(
+        endpoint,
+        headers: const {'Accept': 'application/json'},
+      ).timeout(_streamTimeout);
       if (response.statusCode != HttpStatus.ok) return [];
       final payload = jsonDecode(response.body);
       if (payload is! Map || payload['subtitles'] is! List) return [];
@@ -521,28 +530,39 @@ class KmStremioAddonClient {
         final url = (item['url'] ?? '').toString().trim();
         final uri = Uri.tryParse(url);
         if (!_isHttpUri(uri)) continue;
-        final lang = (item['lang'] ?? item['language'] ?? '').toString().toLowerCase();
-        final langName = (item['langName'] ?? item['languageName'] ?? '').toString();
-        final isPortuguese = lang == 'por' || lang == 'pt' ||
-            lang == 'pt-pt' || lang == 'pob' ||
-            langName.toLowerCase().contains('portugu');
-        if (!isPortuguese) continue;
+        final lang = (item['lang'] ?? item['language'] ?? '')
+            .toString().trim().toLowerCase();
+        final langName = (item['langName'] ?? item['languageName'] ?? '')
+            .toString().trim();
+        final english = lang == 'eng' || lang == 'en' ||
+            lang == 'english' || langName.toLowerCase().contains('english');
+        if (!english) continue;
         final format = (item['mimeType'] ?? item['format'] ??
             uri!.path.split('.').last).toString();
-        final isBrazilian = lang == 'pob' || lang == 'pt-br' ||
-            (langName.toLowerCase().contains('brasil') ||
-            langName.toLowerCase().contains('brazil'));
         subtitles.add(KmMediaSubtitle(
           id: (item['id'] ?? url).toString(),
           url: url,
-          language: langName.isEmpty
-              ? (isBrazilian ? 'Português (Brasil)' : 'Português')
-              : langName,
-          lang: isBrazilian ? 'pt-br' : (lang == 'pt-pt' || langName.toLowerCase().contains('portugal') ? 'pt-pt' : 'por'),
+          language: langName.isEmpty ? 'English' : langName,
+          lang: 'eng',
           format: format,
         ));
       }
-      return KmMediaRules.prioritizePortuguese(subtitles);
+      // Prefer full English subtitles over SDH/forced variants when labels
+      // make that distinction available, while keeping all matches selectable.
+      subtitles.sort((a, b) {
+        int rank(KmMediaSubtitle value) {
+          final label = value.language.toLowerCase();
+          if (label.contains('sdh') || label.contains('hearing impaired')) return 2;
+          if (label.contains('forced')) return 1;
+          return 0;
+        }
+        return rank(a).compareTo(rank(b));
+      });
+      final unique = <String, KmMediaSubtitle>{};
+      for (final subtitle in subtitles) {
+        unique.putIfAbsent(subtitle.url, () => subtitle);
+      }
+      return unique.values.toList();
     } catch (_) {
       return [];
     }
