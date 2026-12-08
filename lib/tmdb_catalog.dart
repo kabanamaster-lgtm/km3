@@ -854,9 +854,9 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
       final addonClient = KmStremioAddonClient();
       final opensubtitlesClient = KmStremioAddonClient();
 
-      // Start all three source lookups (HDHUB, Torrentio and MediaFusion)
-      // concurrently inside findStreams. Subtitle lookups run alongside them,
-      // never in front of the first playable frame.
+      // Enabled addon lookups run concurrently; findStreams returns as soon
+      // as it has a usable source instead of waiting for every provider.
+      // Subtitle lookup runs alongside discovery, never before playback.
       final streamsFuture = addonUrls.isEmpty
           ? Future<List<KmMediaStream>>.value(<KmMediaStream>[])
           : addonClient.findStreams(
@@ -976,7 +976,8 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
           requestHeaders: stream.requestHeaders,
         ));
       }
-      // findStreams já devolve as fontes ordenadas pelas regras de reprodução e, em caso de empate, pelo tempo de resposta e depois pela prioridade HDHUB → Torrentio → MediaFusion → addons instalados. Não voltar a ordenar aqui: isso poderia perder a prioridade original.
+      // findStreams already ranks by playback quality, direct-source startup,
+      // swarm health, response time and configured addon order. Keep that order.
       final playableStreams = combined.values.toList();
       if (playableStreams.isEmpty) {
         throw Exception('Os addons Stremio não devolveram uma fonte reproduzível para este título. Confirma a ligação e tenta novamente.');
@@ -2210,7 +2211,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
       return;
     }
     if (_bufferingTimer != null || _sourcePromptShown) return;
-    _bufferingTimer = Timer(const Duration(seconds: 20), () {
+    _bufferingTimer = Timer(const Duration(seconds: 12), () {
       _bufferingTimer = null;
       if (!mounted || !_buffering || _sourcePromptShown || _switching) return;
       _sourcePromptShown = true;
@@ -2290,15 +2291,15 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
         }
         if (stream.isTorrent) {
           await _channel.invokeMethod('playTorrentNative', args)
-              .timeout(const Duration(seconds: 12));
+              .timeout(const Duration(seconds: 10));
         } else {
           await _channel.invokeMethod('playNative', args)
-              .timeout(const Duration(seconds: 12));
+              .timeout(const Duration(seconds: 8));
         }
         // READY only means that ExoPlayer accepted the media. Keep the
         // loading state until an actual video frame has been rendered.
         final readyDeadline = DateTime.now().add(
-          stream.isTorrent ? const Duration(seconds: 30) : const Duration(seconds: 10),
+          stream.isTorrent ? const Duration(seconds: 22) : const Duration(seconds: 9),
         );
         Map<String, dynamic>? readyState;
         while (DateTime.now().isBefore(readyDeadline)) {
@@ -2319,7 +2320,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
         }
 
         final frameDeadline = DateTime.now().add(
-          stream.isTorrent ? const Duration(seconds: 10) : const Duration(seconds: 8),
+          stream.isTorrent ? const Duration(seconds: 8) : const Duration(seconds: 7),
         );
         Map<String, dynamic>? frameState;
         while (DateTime.now().isBefore(frameDeadline)) {
