@@ -9,6 +9,7 @@ import android.widget.FrameLayout
 import com.google.android.exoplayer2.C
 import com.google.android.exoplayer2.ExoPlayer
 import com.google.android.exoplayer2.DefaultLoadControl
+import com.google.android.exoplayer2.DefaultRenderersFactory
 import com.google.android.exoplayer2.MediaItem
 import com.google.android.exoplayer2.Player
 import com.google.android.exoplayer2.trackselection.TrackSelectionOverride
@@ -39,6 +40,7 @@ internal object KMNativePlayer {
     private val views = linkedSetOf<PlayerView>()
     @Volatile private var playbackRequested = false
     private var lastError: String? = null
+    @Volatile private var pendingSeekPositionMs: Long? = null
     @Volatile private var renderedFirstVideoFrame = false
     @Volatile private var renderedVideoWidth = 0
     @Volatile private var renderedVideoHeight = 0
@@ -87,7 +89,12 @@ internal object KMNativePlayer {
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
         val factory = DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx.applicationContext, http))
+        // Fall back to another compatible decoder when the preferred hardware
+        // decoder cannot handle a particular stream on this device.
+        val renderersFactory = DefaultRenderersFactory(ctx.applicationContext)
+            .setEnableDecoderFallback(true)
         val p = ExoPlayer.Builder(ctx.applicationContext)
+            .setRenderersFactory(renderersFactory)
             .setLoadControl(loadControl)
             .setMediaSourceFactory(factory)
             .build()
@@ -97,7 +104,18 @@ internal object KMNativePlayer {
                 lastError = error.message ?: error.errorCodeName
             }
             override fun onPlaybackStateChanged(state: Int) {
-                if (state == Player.STATE_READY) lastError = null
+                if (state == Player.STATE_READY) {
+                    lastError = null
+                    // A seek can arrive before the media timeline is known.
+                    val pending = pendingSeekPositionMs
+                    if (pending != null) {
+                        val duration = p.duration.takeIf {
+                            it != C.TIME_UNSET && it > 0
+                        } ?: 0L
+                        if (duration > 0L) p.seekTo(pending.coerceAtMost(duration))
+                        pendingSeekPositionMs = null
+                    }
+                }
             }
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 renderedVideoWidth = videoSize.width
@@ -182,6 +200,7 @@ internal object KMNativePlayer {
         p.setMediaSource(audioSource)
         p.prepare()
         val start = (args["startPositionMs"] as? Number)?.toLong() ?: 0L
+        pendingSeekPositionMs = start.takeIf { it > 0L }
         if (start > 0) p.seekTo(start)
         val shouldPlay = args["playWhenReady"] as? Boolean ?: true
         playbackRequested = shouldPlay
@@ -234,6 +253,7 @@ internal object KMNativePlayer {
         p.setMediaSource(source)
         p.prepare()
         val start = (args["startPositionMs"] as? Number)?.toLong() ?: 0L
+        pendingSeekPositionMs = start.takeIf { it > 0L }
         if (start > 0) p.seekTo(start)
         val shouldPlay = args["playWhenReady"] as? Boolean ?: true
         playbackRequested = shouldPlay
@@ -299,6 +319,7 @@ internal object KMNativePlayer {
         p.setMediaSource(source)
         p.prepare()
         val start = (args?.get("startPositionMs") as? Number)?.toLong() ?: 0L
+        pendingSeekPositionMs = start.takeIf { it > 0L }
         if (start > 0) p.seekTo(start)
         playbackRequested = args?.get("playWhenReady") as? Boolean ?: true
         p.playWhenReady = playbackRequested
@@ -417,10 +438,25 @@ internal object KMNativePlayer {
         }
         views.forEach { it.resizeMode = resizeMode }
     }
-    @Synchronized fun seek(ms: Long) { exoPlayer?.seekTo(ms.coerceAtLeast(0L)) }
+    @Synchronized fun seek(ms: Long) {
+        val player = exoPlayer ?: return
+        val target = ms.coerceAtLeast(0L)
+        val duration = player.duration.takeIf {
+            it != C.TIME_UNSET && it > 0L
+        } ?: 0L
+        if (duration > 0L) {
+            pendingSeekPositionMs = null
+            player.seekTo(target.coerceAtMost(duration))
+        } else {
+            // Retain the requested position until ExoPlayer publishes duration.
+            pendingSeekPositionMs = target
+            player.seekTo(target)
+        }
+    }
     @Synchronized fun stop() {
         KMTorrentBridge.stop()
         playbackRequested = false
+        pendingSeekPositionMs = null
         exoPlayer?.stop()
         exoPlayer?.clearMediaItems()
         lastError = null
