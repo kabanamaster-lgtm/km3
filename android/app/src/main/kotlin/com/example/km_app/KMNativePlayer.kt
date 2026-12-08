@@ -67,7 +67,7 @@ internal object KMNativePlayer {
         exoPlayer?.let { return it }
         val http = DefaultHttpDataSource.Factory()
             .setUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36")
-            .setConnectTimeoutMs(15000).setReadTimeoutMs(30000).setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15000).setReadTimeoutMs(60000).setAllowCrossProtocolRedirects(true)
             .setDefaultRequestProperties(mapOf("Referer" to "https://www.youtube.com/", "Origin" to "https://www.youtube.com"))
         // Keep buffering bounded and adapt it to the device memory class.
         // ExoPlayer buffers in RAM; it must not try to preload the whole film.
@@ -76,10 +76,12 @@ internal object KMNativePlayer {
         val highMemoryDevice = memoryClassMb >= 256
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                if (highMemoryDevice) 18_000 else 12_000,
-                if (highMemoryDevice) 70_000 else 45_000,
-                2_000,
-                4_000
+                // Keep a deeper forward buffer to absorb short network slowdowns.
+                // Start after a modest buffer; do not make the user wait for a large preload.
+                if (highMemoryDevice) 22_000 else 16_000,
+                if (highMemoryDevice) 75_000 else 55_000,
+                2_500,
+                6_000
             )
             .setTargetBufferBytes(if (highMemoryDevice) 48 * 1024 * 1024 else 24 * 1024 * 1024)
             .setPrioritizeTimeOverSizeThresholds(true)
@@ -150,7 +152,7 @@ internal object KMNativePlayer {
         headers.putAll(requestHeaders)
         val http = DefaultHttpDataSource.Factory()
             .setUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36")
-            .setConnectTimeoutMs(15000).setReadTimeoutMs(45000).setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15000).setReadTimeoutMs(60000).setAllowCrossProtocolRedirects(true)
             .setDefaultRequestProperties(headers)
         return DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx.applicationContext, http))
     }
