@@ -883,8 +883,8 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
             if (originalLanguage == 'en' && originalTitle.isNotEmpty) {
               return originalTitle;
             }
-            return englishTitle.isNotEmpty ? englishTitle : originalTitle;
-          }).catchError((_) => originalTitle);
+            return englishTitle;
+          }).catchError((_) => originalLanguage == 'en' ? originalTitle : '');
       final additionalSubtitlesFuture = subtitleSearchTitleFuture.then((searchTitle) async {
         final filename = searchTitle.trim().isEmpty ? null : searchTitle.trim();
         var subtitles = await opensubtitlesClient.findPortugueseSubtitles(
