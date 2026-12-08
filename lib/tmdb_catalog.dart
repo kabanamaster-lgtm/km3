@@ -2263,10 +2263,13 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
   }
 
   Future<void> _seekTo(int position) async {
-    // Do not issue a seek while the source has not published its real timeline:
-    // using an artificial 24-hour duration can make ExoPlayer jump to zero.
-    if (!mounted || _durationMs <= 0) return;
-    final safe = position.clamp(0, _durationMs).toInt();
+    if (!mounted) return;
+    // The native player queues seeks until ExoPlayer publishes a real timeline.
+    // Keep remote fast-forward/rewind responsive even during initial buffering,
+    // without inventing a duration that could clamp the target back to zero.
+    final safe = (_durationMs > 0
+        ? position.clamp(0, _durationMs)
+        : position.clamp(0, 0x7fffffff)).toInt();
     try {
       await _channel.invokeMethod('seekNative', {'positionMs': safe});
       await Future<void>.delayed(const Duration(milliseconds: 120));
