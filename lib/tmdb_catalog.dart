@@ -949,7 +949,9 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
               .where((id) => id.length == 11));
           if (candidateKeys.isNotEmpty) videoKey = candidateKeys.first;
         } catch (_) {
-          // A short YouTube fallback is retained for temporary NewPipe errors.
+          // If NewPipe is temporarily unavailable, continue with the fallback below.
+        }
+        if (candidateKeys.isEmpty) {
           final yt = YoutubeExplode();
           try {
             final results = await yt.search.search(query)
