@@ -9,6 +9,7 @@
         android:label="KM"
         android:icon="@mipmap/ic_launcher"
         android:banner="@drawable/km_banner"
+        android:hardwareAccelerated="true"
         android:networkSecurityConfig="@xml/km_network_security_config">
         <activity
             android:name=".MainActivity"

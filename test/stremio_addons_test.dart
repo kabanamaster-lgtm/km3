@@ -28,6 +28,51 @@ class _FakeAddonClient extends http.BaseClient {
 
 void main() {
   group('KM Stremio addon protocol', () {
+    test('loads OpenSubtitles Portuguese subtitles and prioritizes Portugal', () async {
+      final fake = _FakeAddonClient(
+        manifest: {
+          'id': 'community.opensubtitles',
+          'name': 'OpenSubtitles',
+          'types': ['movie', 'series'],
+          'resources': ['subtitles'],
+        },
+        streams: {
+          'subtitles': [
+            {
+              'id': 'ptbr',
+              'url': 'https://subs.example/movie-ptbr.srt',
+              'lang': 'pob',
+              'langName': 'Portuguese (Brazil)',
+              'mimeType': 'application/x-subrip',
+            },
+            {
+              'id': 'ptpt',
+              'url': 'https://subs.example/movie-ptpt.srt',
+              'lang': 'pt-pt',
+              'langName': 'Portuguese (Portugal)',
+              'mimeType': 'application/x-subrip',
+            },
+            {
+              'id': 'en',
+              'url': 'https://subs.example/movie-en.srt',
+              'lang': 'eng',
+              'langName': 'English',
+            },
+          ],
+        },
+      );
+      final client = KmStremioAddonClient(client: fake);
+      final result = await client.findPortugueseSubtitles(
+        imdbId: 'tt1234567',
+        mediaType: 'movie',
+      );
+
+      expect(result.map((subtitle) => subtitle.id), ['ptpt', 'ptbr']);
+      expect(result.first.isEuropeanPortuguese, isTrue);
+      expect(fake.requests.last.path, '/subtitles/movie/tt1234567.json');
+      client.dispose();
+    });
+
     test('ships HDHUB before Torrentio as built-in addons', () {
       expect(KmStremioAddonSettings.hdhubManifest,
           startsWith('https://hdhub.thevolecitor.qzz.io/'));

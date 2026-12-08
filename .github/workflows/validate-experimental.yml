@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - km-next-development-20261206
+      - km-performance-tv-20261208
   workflow_dispatch:
 
 permissions:

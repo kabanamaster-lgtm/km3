@@ -1139,17 +1139,18 @@ class _HomeScreenState extends State<HomeScreen>
       }
     }
 
-    // Keep network and memory pressure bounded: at most two catalogue
-    // requests run together, and catalogue() skips fresh disk-cache entries.
-    await Future.wait([
-      warm(KmMediaKind.movie, 'Mais Vistas Atualmente'),
-      warm(KmMediaKind.series, 'Mais Vistas Atualmente'),
-    ]);
+    // Let the first screen settle before background catalogue requests.
+    // Fetch one catalogue at a time to avoid competing with poster loading,
+    // remote-control navigation and playback on lower-powered TV devices.
+    await Future<void>.delayed(const Duration(seconds: 2));
     if (!mounted) return;
-    await Future.wait([
-      warm(KmMediaKind.movie, 'Populares'),
-      warm(KmMediaKind.series, 'Populares'),
-    ]);
+    await warm(KmMediaKind.movie, 'Mais Vistas Atualmente');
+    if (!mounted) return;
+    await warm(KmMediaKind.series, 'Mais Vistas Atualmente');
+    if (!mounted) return;
+    await warm(KmMediaKind.movie, 'Populares');
+    if (!mounted) return;
+    await warm(KmMediaKind.series, 'Populares');
   }
 
   static const String _spotifyCatalogUrl =
@@ -5337,11 +5338,11 @@ class _HomeScreenState extends State<HomeScreen>
           SizedBox(
             height: art + 58,
             child: ListView.builder(
-              cacheExtent: w * 3,
+              cacheExtent: w * 1.25, // Evita manter demasiados cartões/imagens vivos fora do ecrã.
               scrollDirection: Axis.horizontal,
               physics: const BouncingScrollPhysics(),
               itemCount: items.length,
-              itemBuilder: (_, i) {
+              itemBuilder: (context, i) {
                 final it = items[i];
                 final palette = _mediaPalette('${it.title}__${it.subtitle}__${it.coverUrl}');
                 return Container(
@@ -5392,10 +5393,14 @@ class _HomeScreenState extends State<HomeScreen>
                                   child: Stack(
                                     fit: StackFit.expand,
                                     children: [
-                                      CachedNetworkImage(imageUrl: 
-                                        it.coverUrl,
+                                      CachedNetworkImage(
+                                        imageUrl: it.coverUrl,
                                         fit: BoxFit.cover,
-                                        filterQuality: FilterQuality.medium,
+                                        memCacheWidth: (art * MediaQuery.devicePixelRatioOf(context)).round(),
+                                        memCacheHeight: (art * MediaQuery.devicePixelRatioOf(context)).round(),
+                                        fadeInDuration: const Duration(milliseconds: 120),
+                                        fadeOutDuration: const Duration(milliseconds: 80),
+                                        filterQuality: FilterQuality.low,
                                         errorWidget: (_, __, ___) => DecoratedBox(
                                           decoration: BoxDecoration(
                                             gradient: LinearGradient(

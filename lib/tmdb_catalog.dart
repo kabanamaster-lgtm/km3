@@ -438,8 +438,6 @@ class _KmMediaHubScreenState extends State<KmMediaHubScreen> {
   Widget build(BuildContext context) {
     final tv = widget.wideLayout;
     final searching = _search.text.trim().isNotEmpty;
-    final width = MediaQuery.sizeOf(context).width;
-    final columns = tv ? 6 : (width >= 1000 ? 5 : width >= 600 ? 4 : 3);
     final horizontalPadding = tv ? 34.0 : 18.0;
     return FocusTraversalGroup(
       policy: ReadingOrderTraversalPolicy(),
@@ -504,8 +502,8 @@ class _KmMediaHubScreenState extends State<KmMediaHubScreen> {
             SliverPadding(
               padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
               sliver: SliverGrid(
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: columns,
+                gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                  maxCrossAxisExtent: tv ? 230 : 190,
                   childAspectRatio: .62,
                   crossAxisSpacing: 12,
                   mainAxisSpacing: 14,
@@ -633,8 +631,6 @@ class _KmMediaHomePreviewState extends State<KmMediaHomePreview> {
   Widget build(BuildContext context) {
     if (!_loading && _items.isEmpty) return const SizedBox.shrink();
     final tv = widget.wideLayout;
-    final width = MediaQuery.sizeOf(context).width;
-    final columns = tv ? 6 : (width >= 1000 ? 5 : width >= 600 ? 4 : 3);
     final label = widget.kind == KmMediaKind.movie ? 'Filmes' : 'Séries';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -658,8 +654,8 @@ class _KmMediaHomePreviewState extends State<KmMediaHomePreview> {
             physics: const NeverScrollableScrollPhysics(),
             padding: EdgeInsets.zero,
             itemCount: _items.length,
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: columns,
+            gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: tv ? 230 : 190,
               childAspectRatio: .62,
               crossAxisSpacing: tv ? 18 : 12,
               mainAxisSpacing: tv ? 22 : 14,
@@ -814,8 +810,8 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
           requestHeaders: stream.requestHeaders,
         ));
       }
-      final playableStreams = combined.values.toList()
-        ..sort(KmMediaRules.compareStreamsForPlayback);
+      // findStreams já devolve as fontes ordenadas pelas regras de reprodução e, em caso de empate, pela prioridade HDHUB → Torrentio → addons instalados. Não voltar a ordenar aqui: isso poderia perder a prioridade original.
+      final playableStreams = combined.values.toList();
       if (playableStreams.isEmpty) {
         throw Exception('Os addons Stremio não devolveram uma fonte reproduzível para este título. Confirma a ligação e tenta novamente.');
       }
@@ -1330,8 +1326,8 @@ class _Pill extends StatelessWidget {
         if (focused && tv) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (itemContext.mounted) unawaited(Scrollable.ensureVisible(
-              itemContext, alignment: 0.5,
-              duration: const Duration(milliseconds: 190),
+              itemContext, alignment: 0.42,
+              duration: const Duration(milliseconds: 150),
               curve: Curves.easeOutCubic,
             ));
           });
@@ -1354,8 +1350,8 @@ class KmMediaPoster extends StatelessWidget {
     if (focused && tv) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (itemContext.mounted) unawaited(Scrollable.ensureVisible(
-          itemContext, alignment: 0.5,
-          duration: const Duration(milliseconds: 190),
+          itemContext, alignment: 0.42,
+          duration: const Duration(milliseconds: 150),
           curve: Curves.easeOutCubic,
         ));
       });
@@ -1369,17 +1365,28 @@ class KmMediaPoster extends StatelessWidget {
   }, child: Builder(builder: (context) {
     final focused = Focus.of(context).hasFocus;
     final imageUrl = landscape && item.backdrop.isNotEmpty ? item.backdrop : item.poster;
-    return GestureDetector(onTap: onTap, child: AnimatedContainer(duration: const Duration(milliseconds: 130), transform: Matrix4.identity()..scale(focused ? 1.045 : 1.0), transformAlignment: Alignment.center,
+    final pixelRatio = MediaQuery.devicePixelRatioOf(context);
+    final targetWidth = landscape ? (tv ? 280.0 : 205.0) : (tv ? 165.0 : 128.0);
+    return GestureDetector(onTap: onTap, child: AnimatedContainer(
+      duration: const Duration(milliseconds: 180), curve: Curves.easeOutCubic,
+      transform: Matrix4.identity()..scale(focused ? 1.065 : 1.0), transformAlignment: Alignment.center,
       decoration: BoxDecoration(
         color: focused ? _accent.withOpacity(.10) : Colors.transparent,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: focused ? _accent : Colors.white10,
-          width: focused ? 3 : 1),
+          width: focused ? 2.5 : 1),
         boxShadow: focused ? [
-          BoxShadow(color: _accent.withOpacity(.52), blurRadius: 20, spreadRadius: 1),
+          BoxShadow(color: _accent.withOpacity(.58), blurRadius: 24, spreadRadius: 1.5),
         ] : const []),
       child: ClipRRect(borderRadius: BorderRadius.circular(11), child: Stack(fit: StackFit.expand, children: [
-        if (imageUrl.isNotEmpty) CachedNetworkImage(imageUrl: imageUrl, fit: BoxFit.cover, errorWidget: (_, __, ___) => _fallback()) else _fallback(),
+        if (imageUrl.isNotEmpty) CachedNetworkImage(
+          imageUrl: imageUrl, fit: BoxFit.cover,
+          memCacheWidth: (targetWidth * pixelRatio).round(),
+          memCacheHeight: ((landscape ? (tv ? 150.0 : 112.0) : targetWidth * 1.48) * pixelRatio).round(),
+          fadeInDuration: const Duration(milliseconds: 120),
+          fadeOutDuration: const Duration(milliseconds: 80),
+          errorWidget: (_, __, ___) => _fallback(),
+        ) else _fallback(),
         Align(alignment: Alignment.bottomCenter, child: Container(height: landscape ? 58 : 70, decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Colors.black87])))),
         Positioned(left: 7, right: 7, bottom: 8, child: Text(item.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontFamily: 'Arial', fontSize: 11, fontWeight: FontWeight.w800, shadows: [Shadow(color: Colors.black87, blurRadius: 1, offset: Offset(0, 0.5))]))),
         if (item.rating > 0) Positioned(left: 7, top: 7, child: Container(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4), decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(7)), child: Text('★ ' + item.rating.toStringAsFixed(1), style: const TextStyle(color: Colors.white, fontSize: 9)))),
@@ -2059,40 +2066,99 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
     } catch (_) {}
   }
 
+  Future<void> _selectSource(int selected) async {
+    if (!mounted || selected < 0 || selected >= widget.streams.length) return;
+
+    // Read ExoPlayer immediately before switching. The Flutter "playing"
+    // flag can be false while a stream is buffering even though playback
+    // is still requested; using it here could make the newly selected source
+    // appear not to have switched because it starts paused.
+    var resumePosition = _positionMs;
+    var resumePlayback = _playWhenReady;
+    try {
+      final state = await _channel.invokeMapMethod<String, dynamic>('nativeState');
+      final nativePosition = (state?['positionMs'] as num?)?.toInt();
+      if (nativePosition != null && nativePosition >= 0) {
+        resumePosition = nativePosition;
+      }
+      if (state != null && state['playWhenReady'] is bool) {
+        resumePlayback = state['playWhenReady'] == true;
+      }
+    } catch (_) {
+      // Keep the last Flutter snapshot if the native state is temporarily unavailable.
+    }
+    if (!mounted) return;
+    setState(() {
+      _positionMs = resumePosition;
+      _playWhenReady = resumePlayback;
+    });
+    // Selecting the current row is also a useful explicit retry.
+    await _startAt(selected, startPositionMs: resumePosition, playWhenReady: resumePlayback);
+  }
+
   Future<void> _showSources() async {
     if (!mounted || _sourcePromptOpen) return;
     _sourcePromptOpen = true;
-    final selected = await showModalBottomSheet<int>(
-      context: context,
-      backgroundColor: const Color(0xFF151515),
-      builder: (context) => SafeArea(child: ListView(
-        shrinkWrap: true,
-        children: [
-          const Padding(
-            padding: EdgeInsets.fromLTRB(18, 18, 18, 10),
-            child: Text('Escolher fonte', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w900)),
-          ),
-          for (var i = 0; i < widget.streams.length; i++)
-            ListTile(
-              autofocus: i == 0,
-              leading: Icon(i == _sourceIndex ? Icons.radio_button_checked : Icons.radio_button_off, color: i == _sourceIndex ? _accent : Colors.white54),
-              title: Text(widget.streams[i].name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
-              subtitle: Text(
-                '${widget.streams[i].quality} · ${widget.streams[i].addon}'
-                '${widget.streams[i].seedCount == null ? '' : ' · ${widget.streams[i].seedCount} seeds'}'
-                '${widget.streams[i].originalAudio ? ' · Áudio original' : ''}',
-                style: const TextStyle(color: Colors.white54, fontSize: 11),
-              ),
-              onTap: () => Navigator.pop(context, i),
+    int? selected;
+    try {
+      selected = await showModalBottomSheet<int>(
+        context: context,
+        backgroundColor: const Color(0xFF151515),
+        isScrollControlled: true,
+        useSafeArea: true,
+        builder: (sheetContext) => FractionallySizedBox(
+          heightFactor: 0.78,
+          child: FocusTraversalGroup(
+            policy: ReadingOrderTraversalPolicy(),
+            child: ListView(
+              padding: const EdgeInsets.only(bottom: 20),
+              children: [
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(20, 20, 20, 12),
+                  child: Text('Escolher servidor', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w900)),
+                ),
+                for (var i = 0; i < widget.streams.length; i++)
+                  Card(
+                    color: i == _sourceIndex ? _accent.withOpacity(0.16) : const Color(0xFF202020),
+                    margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                    child: ListTile(
+                      autofocus: i == _sourceIndex,
+                      selected: i == _sourceIndex,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      leading: Icon(
+                        i == _sourceIndex ? Icons.radio_button_checked : Icons.play_circle_outline_rounded,
+                        color: i == _sourceIndex ? _accent : Colors.white70,
+                      ),
+                      title: Text(
+                        widget.streams[i].name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+                      ),
+                      subtitle: Text(
+                        '${widget.streams[i].quality} · ${widget.streams[i].addon}'
+                        '${widget.streams[i].seedCount == null ? '' : ' · ${widget.streams[i].seedCount} seeds'}'
+                        '${widget.streams[i].originalAudio ? ' · Áudio original' : ''}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: Colors.white60, fontSize: 12),
+                      ),
+                      trailing: i == _sourceIndex
+                          ? const Icon(Icons.check_circle_rounded, color: _accent)
+                          : const Icon(Icons.chevron_right_rounded, color: Colors.white38),
+                      onTap: () => Navigator.pop(sheetContext, i),
+                    ),
+                  ),
+              ],
             ),
-        ],
-      )),
-    );
-    _sourcePromptOpen = false;
-    if (!mounted) return;
-    if (selected != null && selected != _sourceIndex) {
-      await _startAt(selected, startPositionMs: _positionMs, playWhenReady: _playing);
+          ),
+        ),
+      );
+    } finally {
+      _sourcePromptOpen = false;
     }
+    if (!mounted || selected == null) return;
+    await _selectSource(selected);
   }
 
   Future<void> _showSubtitles() async {
@@ -2305,7 +2371,12 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
             leading: const Icon(Icons.video_library, color: Colors.white70),
             title: const Text('Mudar fonte', style: TextStyle(color: Colors.white, fontSize: 16)),
             subtitle: const Text('Escolher outro stream', style: TextStyle(color: Colors.white54)),
-            onTap: () { Navigator.pop(context); _showSources(); },
+            onTap: () {
+              Navigator.pop(context);
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted) _showSources();
+              });
+            },
           ),
           ListTile(leading: const Icon(Icons.audiotrack, color: Colors.white70), title: const Text('Faixa de áudio', style: TextStyle(color: Colors.white, fontSize: 16)), subtitle: const Text('Idioma e faixa original', style: TextStyle(color: Colors.white54)), onTap: () { Navigator.pop(context); _showAudioTracks(); }),
           ListTile(leading: const Icon(Icons.subtitles, color: Colors.white70), title: const Text('Legendas e tamanho', style: TextStyle(color: Colors.white, fontSize: 16)), subtitle: const Text('Ativar, escolher idioma e ajustar letra', style: TextStyle(color: Colors.white54)), onTap: () { Navigator.pop(context); _showSubtitles(); }),
