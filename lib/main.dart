@@ -1871,9 +1871,7 @@ class _HomeScreenState extends State<HomeScreen>
                                     ? 'HDHUB'
                                     : urls[index] == KmStremioAddonSettings.torrentioManifest
                                         ? 'Torrentio'
-                                        : urls[index] == KmStremioAddonSettings.mediaFusionManifest
-                                            ? 'MediaFusion'
-                                            : (Uri.tryParse(urls[index])?.host ?? urls[index]),
+                                        : (Uri.tryParse(urls[index])?.host ?? urls[index]),
                                 style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
                               subtitle: Text(urls[index], maxLines: 1, overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(color: Colors.white38, fontSize: 10)),
@@ -1881,15 +1879,12 @@ class _HomeScreenState extends State<HomeScreen>
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   if (urls[index] == KmStremioAddonSettings.hdhubManifest ||
-                                      urls[index] == KmStremioAddonSettings.torrentioManifest ||
-                                      urls[index] == KmStremioAddonSettings.mediaFusionManifest)
+                                      urls[index] == KmStremioAddonSettings.torrentioManifest)
                                     Row(mainAxisSize: MainAxisSize.min, children: [
                                       Text(
                                         urls[index] == KmStremioAddonSettings.hdhubManifest
                                             ? 'Integrado · 1.º'
-                                            : urls[index] == KmStremioAddonSettings.torrentioManifest
-                                                ? 'Integrado · 2.º'
-                                                : 'Integrado · 3.º',
+                                            : 'Opcional · 2.º',
                                         style: const TextStyle(color: Colors.greenAccent, fontSize: 10, fontWeight: FontWeight.w700),
                                       ),
                                       Switch(
