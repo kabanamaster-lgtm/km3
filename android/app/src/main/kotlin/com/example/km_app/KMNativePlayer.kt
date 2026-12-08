@@ -56,6 +56,9 @@ internal object KMNativePlayer {
                 Color.BLACK,
                 Typeface.create("Arial", Typeface.NORMAL)
             ))
+            // Reduce the default bottom inset so captions sit slightly lower,
+            // while retaining a small safe margin from the screen edge.
+            setBottomPaddingFraction(0.035f)
             setFractionalTextSize(subtitleTextSize)
         }
     }
