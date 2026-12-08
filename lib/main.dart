@@ -4044,6 +4044,13 @@ class _HomeScreenState extends State<HomeScreen>
             'playWhenReady': true,
           }).timeout(const Duration(seconds: 12));
           recovered = await _waitForNativeReady(seq);
+          // A READY state alone is not enough for video: after a network
+          // recovery ExoPlayer can be ready while the surface is still black.
+          // Require a rendered frame, valid dimensions and advancing position
+          // before keeping video mode; otherwise continue to the audio fallback.
+          if (recovered) {
+            recovered = await _waitForNativeVideoFrame(seq);
+          }
           if (recovered && mounted && seq == _playSeq) {
             final width = (streams?['width'] as num?)?.toDouble() ?? 16;
             final height = (streams?['height'] as num?)?.toDouble() ?? 9;
