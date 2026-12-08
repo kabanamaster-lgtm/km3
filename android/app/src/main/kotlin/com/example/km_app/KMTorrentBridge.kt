@@ -39,11 +39,15 @@ internal object KMTorrentBridge {
 
         if (stream == null) {
             val saveDirectory = File(context.cacheDir, "km_torrent_cache")
+            val memoryClassMb = (context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager)
+                ?.memoryClass ?: 192
+            val prepareBytes = if (memoryClassMb >= 256) 16L else 12L
             val options = TorrentOptions.Builder()
                 .saveLocation(saveDirectory)
                 .removeFilesAfterStop(true)
                 .autoDownload(false)
-                .prepareSize(12L * 1024L * 1024L)
+                // Small bounded temporary prebuffer; files are removed after playback stops.
+                .prepareSize(prepareBytes * 1024L * 1024L)
                 .build()
             stream = TorrentStream.init(options)
         }
