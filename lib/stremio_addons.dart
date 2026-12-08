@@ -324,7 +324,7 @@ class KmStremioAddonClient {
   final http.Client _client;
   static const _manifestTimeout = Duration(seconds: 10);
   static const _streamTimeout = Duration(seconds: 14);
-  static const _manifestCacheTtl = Duration(minutes: 30);
+  static const _manifestCacheTtl = Duration(hours: 6);
   static const _maxStreamsPerAddon = 40;
   static final Map<String, Map<String, dynamic>> _streamManifestCache = {};
   static final Map<String, DateTime> _streamManifestCacheAt = {};
@@ -445,13 +445,10 @@ class KmStremioAddonClient {
         : '$imdbId:$seasonNumber:$episodeNumber';
     final manifestUri = Uri.parse(openSubtitlesManifest);
     try {
-      final manifestResponse = await _client.get(
-        manifestUri,
-        headers: const {'Accept': 'application/json'},
-      ).timeout(_manifestTimeout);
-      if (manifestResponse.statusCode != HttpStatus.ok) return [];
-      final manifest = jsonDecode(manifestResponse.body);
-      if (manifest is! Map ||
+      // Reuse the same cached OpenSubtitles v3 manifest as stream discovery;
+      // its capabilities rarely change and should not cost a request per title.
+      final manifest = await _loadStreamManifest(manifestUri);
+      if (manifest == null ||
           !_supportsResource(manifest['resources'], 'subtitles')) return [];
       final types = manifest['types'];
       if (types is! List ||
