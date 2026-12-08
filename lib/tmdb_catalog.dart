@@ -3193,7 +3193,8 @@ class _KmTrailerScreenState extends State<KmTrailerScreen> {
       while (watch.elapsed < const Duration(seconds: 12)) {
         await Future<void>.delayed(const Duration(milliseconds: 300));
         final state = await _nativeChannel.invokeMapMethod<String, dynamic>('nativeState');
-        if (state?['renderedFirstFrame'] == true) {
+        if (state?['renderedFirstFrame'] == true &&
+            ((state?['positionMs'] as num?)?.toInt() ?? 0) > 0) {
           if (!fromCache && extracted != null) {
             _cacheNativeTrailerSource(cacheKey, extracted);
           }
