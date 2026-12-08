@@ -1905,7 +1905,12 @@ class _HomeScreenState extends State<HomeScreen>
                               dense: true,
                               contentPadding: EdgeInsets.zero,
                               leading: const Icon(Icons.extension_outlined, color: kBlueSoft, size: 20),
-                              title: Text(Uri.tryParse(urls[index])?.host ?? urls[index],
+                              title: Text(
+                                urls[index] == KmStremioAddonSettings.hdhubManifest
+                                    ? 'HDHUB'
+                                    : urls[index] == KmStremioAddonSettings.torrentioManifest
+                                        ? 'Torrentio'
+                                        : (Uri.tryParse(urls[index])?.host ?? urls[index]),
                                 style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
                               subtitle: Text(urls[index], maxLines: 1, overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(color: Colors.white38, fontSize: 10)),
@@ -1915,9 +1920,22 @@ class _HomeScreenState extends State<HomeScreen>
                                   if (urls[index] == KmStremioAddonSettings.torrentioManifest)
                                     const Padding(
                                       padding: EdgeInsets.symmetric(horizontal: 12),
-                                      child: Text('Integrado · sempre ativo',
+                                      child: Text('Integrado · 2.º na prioridade',
                                         style: TextStyle(color: Colors.greenAccent, fontSize: 10, fontWeight: FontWeight.w700)),
                                     )
+                                  else if (urls[index] == KmStremioAddonSettings.hdhubManifest)
+                                    Row(mainAxisSize: MainAxisSize.min, children: [
+                                      const Text('Integrado · 1.º',
+                                        style: TextStyle(color: Colors.greenAccent, fontSize: 10, fontWeight: FontWeight.w700)),
+                                      Switch(
+                                        value: enabledByUrl[urls[index]] ?? true,
+                                        activeColor: kBlueSoft,
+                                        onChanged: (enabled) async {
+                                          await KmStremioAddonSettings.setEnabled(urls[index], enabled);
+                                          setDialogState(() => enabledByUrl[urls[index]] = enabled);
+                                        },
+                                      ),
+                                    ])
                                   else ...[
                                     Switch(
                                       value: enabledByUrl[urls[index]] ?? true,
