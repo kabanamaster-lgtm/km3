@@ -3215,6 +3215,7 @@ class _KmTrailerScreenState extends State<KmTrailerScreen> {
       }
       throw TimeoutException('O trailer não apresentou o primeiro frame.');
     } catch (_) {
+      _nativeTrailerCache.remove('$videoId|1080');
       try { await _nativeChannel.invokeMethod('stopNative'); } catch (_) {}
       _nativePollTimer?.cancel();
       if (mounted) setState(() {
