@@ -1046,7 +1046,8 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
             final title = (item['title'] ?? '').toString().toLowerCase();
             final uploader = (item['uploader'] ?? '').toString().toLowerCase();
             if (title.isEmpty || !wantedTitles.any(title.contains)) return -100;
-            final duration = (item['duration'] as num?)?.toInt() ?? 0;
+            final duration = (item['durationSeconds'] as num?)?.toInt() ??
+                (item['duration'] as num?)?.toInt() ?? 0;
             if (duration > 600) return -100;
             var value = 10;
             if (title.contains(searchTitle.toLowerCase())) value += 8;
@@ -1077,8 +1078,8 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
               final title = video.title.toLowerCase();
               final titleMatches = (originalTitle.isNotEmpty && title.contains(originalTitle)) ||
                   title.contains(localizedTitle);
-              return titleMatches &&
-                  (title.contains('trailer') || title.contains('teaser'));
+              final isTrailer = title.contains('trailer') || title.contains('teaser');
+              return titleMatches && isTrailer;
             }).toList();
             candidateKeys.addAll(matching.map((video) => video.id.value));
             if (candidateKeys.isNotEmpty) videoKey = candidateKeys.first;
@@ -1207,7 +1208,7 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
                 .clamp(500.0, 640.0).toDouble()
             : 390,
         child: Stack(fit: StackFit.expand, children: [
-        if (backdrop != null && backdrop.isNotEmpty) CachedNetworkImage(imageUrl: 'https://image.tmdb.org/t/p/original' + backdrop, fit: BoxFit.cover),
+        if (backdrop != null && backdrop.isNotEmpty) CachedNetworkImage(imageUrl: 'https://image.tmdb.org/t/p/w1280' + backdrop, fit: BoxFit.cover),
         const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x55000000), Colors.black]))),
         if (tv) const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.centerLeft, end: Alignment.centerRight, colors: [Color(0xCC000000), Color(0x44000000), Colors.transparent], stops: [0.0, 0.48, 1.0]))),
         Positioned(left: tv ? 42 : 18, right: 18, bottom: 24, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1582,7 +1583,7 @@ class KmMediaPoster extends StatelessWidget {
     final focused = Focus.of(context).hasFocus;
     final imageUrl = landscape && item.backdrop.isNotEmpty
         ? (tv && item.backdropPath != null
-            ? 'https://image.tmdb.org/t/p/original${item.backdropPath}'
+            ? 'https://image.tmdb.org/t/p/w1280${item.backdropPath}'
             : item.backdrop)
         : (item.posterPath != null
             ? 'https://image.tmdb.org/t/p/w1280${item.posterPath}'
