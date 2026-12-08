@@ -584,7 +584,9 @@ class KmStremioAddonClient {
     final cacheKey = _KmStremioStreamCache.keyFor(
       '$rawUrl|$mediaType|$contentId|${preferredAudioLanguage ?? ''}',
     );
-    final cached = await _KmStremioStreamCache.read(
+    // Disk cache lookup must not sit in front of the network request.
+    // Start both together so a valid live source can win immediately.
+    final cachedFuture = _KmStremioStreamCache.read(
       cacheKey,
       maxAge: const Duration(hours: 24),
       sourceOrder: sourceOrder,
@@ -601,9 +603,11 @@ class KmStremioAddonClient {
       onTimeout: () => <_KmStremioCandidate>[],
     );
     if (result.isNotEmpty) {
-      await _KmStremioStreamCache.write(cacheKey, result);
+      unawaited(_KmStremioStreamCache.write(cacheKey, result));
       return result;
     }
+    // Only wait for disk cache after a live lookup has failed.
+    final cached = await cachedFuture;
     // When an addon is temporarily offline, retain its last useful stream list
     // for up to a day instead of leaving the user with an empty source picker.
     final reusableTorrents = cached?.candidates
