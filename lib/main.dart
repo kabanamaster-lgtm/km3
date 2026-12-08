@@ -883,6 +883,7 @@ class _HomeScreenState extends State<HomeScreen>
   Map<String, dynamic>? _currentAudioStream;
   bool _musicVideoMode = false;
   bool _relatedExpanded = false;
+  double _relatedSwipeDistance = 0;
   bool _musicVideoFullscreen = false;
   double _musicVideoAspectRatio = 16 / 9;
   KMTrack? _cur;
@@ -7020,15 +7021,25 @@ class _HomeScreenState extends State<HomeScreen>
 
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
-      // A quick, eased swipe reveals or dismisses the related queue.
+      // Use both travelled distance and release velocity so the mobile
+      // related queue responds to deliberate swipes without reacting to taps.
+      onVerticalDragStart: (_) => _relatedSwipeDistance = 0,
+      onVerticalDragUpdate: (details) {
+        _relatedSwipeDistance += details.primaryDelta ?? 0;
+      },
       onVerticalDragEnd: (details) {
+        final distance = _relatedSwipeDistance;
         final velocity = details.primaryVelocity ?? 0;
-        if (velocity < -120) {
+        if (distance < -44 || velocity < -420) {
           if (!_relatedExpanded) setState(() => _relatedExpanded = true);
-        } else if (velocity > 120) {
-          if (_relatedExpanded) setState(() => _relatedExpanded = false);
-          _minimizePlayer();
+        } else if (distance > 44 || velocity > 420) {
+          if (_relatedExpanded) {
+            setState(() => _relatedExpanded = false);
+          } else {
+            _minimizePlayer();
+          }
         }
+        _relatedSwipeDistance = 0;
       },
       child: AnimatedSize(
         duration: const Duration(milliseconds: 380),
@@ -7317,7 +7328,7 @@ class _HomeScreenState extends State<HomeScreen>
     final globalRadioMatches = _tvScreenKey.currentState?.searchCatalog(searchQuery, radios: true) ?? const <_KMTvChannel>[];
     final wideLayout = tv ||
         (mediaSize.width >= 700 && mediaSize.width > mediaSize.height);
-    final showFilmSeriesTabs = mediaSize.width >= 700 || mediaSize.width > mediaSize.height;
+    final showFilmSeriesTabs = true; // Filmes e Séries também ficam sempre acessíveis na barra inferior do telemóvel.
     final ready = _nativeReady;
     final ar = _cur != null ? _mediaAspectRatio(_cur!, ready, tv: wideLayout) : (16 / 9);
     final durMs = _nativeDurationMs.round();
