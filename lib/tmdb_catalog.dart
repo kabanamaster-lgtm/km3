@@ -1046,6 +1046,7 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
             final title = (item['title'] ?? '').toString().toLowerCase();
             final uploader = (item['uploader'] ?? '').toString().toLowerCase();
             if (title.isEmpty || !wantedTitles.any(title.contains)) return -100;
+            if (!title.contains('trailer') && !title.contains('teaser')) return -100;
             final duration = (item['durationSeconds'] as num?)?.toInt() ??
                 (item['duration'] as num?)?.toInt() ?? 0;
             if (duration > 600) return -100;
@@ -1079,7 +1080,8 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
               final titleMatches = (originalTitle.isNotEmpty && title.contains(originalTitle)) ||
                   title.contains(localizedTitle);
               final isTrailer = title.contains('trailer') || title.contains('teaser');
-              return titleMatches && isTrailer;
+              return titleMatches && isTrailer &&
+                  (video.duration == null || video.duration!.inSeconds <= 600);
             }).toList();
             candidateKeys.addAll(matching.map((video) => video.id.value));
             if (candidateKeys.isNotEmpty) videoKey = candidateKeys.first;
