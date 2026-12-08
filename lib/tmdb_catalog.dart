@@ -52,7 +52,7 @@ class KmMediaItem {
   final String? posterPath, backdropPath;
   final double rating;
   String get year => date.length >= 4 ? date.substring(0, 4) : '';
-  String get poster => posterPath == null ? '' : 'https://image.tmdb.org/t/p/w500' + posterPath!;
+  String get poster => posterPath == null ? '' : 'https://image.tmdb.org/t/p/w780' + posterPath!;
   String get backdrop => backdropPath == null ? '' : 'https://image.tmdb.org/t/p/w1280' + backdropPath!;
   String get favoriteKey => '${kind.name}:$id';
   Map<String, dynamic> toStoredJson() => {
@@ -793,58 +793,36 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
               episodeNumber: episodeNumber,
               preferredAudioLanguage: (_data?['original_language'] ?? '').toString(),
             );
-      final addonSubtitleFuture = addonUrls.isEmpty
-          ? Future<List<KmMediaSubtitle>>.value(<KmMediaSubtitle>[])
-          : addonClient.findSubtitles(
-              manifestUrls: addonUrls,
-              imdbId: stremioId,
-              mediaType: mediaType,
-              seasonNumber: seasonNumber,
-              episodeNumber: episodeNumber,
-            );
-      final openSubtitleFuture = imdbId != null && imdbId.startsWith('tt')
-          ? opensubtitlesClient.findPortugueseSubtitles(
+      // Subtitle lookup is deliberately limited to OpenSubtitles.
+      // Search English matches in parallel with stream discovery so they can
+      // be attached as soon as the first playable source is ready.
+      final additionalSubtitlesFuture = imdbId != null && imdbId.startsWith('tt')
+          ? opensubtitlesClient.findEnglishSubtitles(
               imdbId: imdbId,
               mediaType: mediaType,
               seasonNumber: seasonNumber,
               episodeNumber: episodeNumber,
-            )
+            ).catchError((_) => <KmMediaSubtitle>[])
           : Future<List<KmMediaSubtitle>>.value(<KmMediaSubtitle>[]);
-
-      final additionalSubtitlesFuture =
-          Future.wait<List<KmMediaSubtitle>>([
-        addonSubtitleFuture,
-        openSubtitleFuture,
-      ]).then((batches) {
-        final unique = <String, KmMediaSubtitle>{};
-        for (final subtitle in batches.expand((batch) => batch)) {
-          unique.putIfAbsent(subtitle.url, () => subtitle);
-        }
-        return KmMediaRules.prioritizePortuguese(unique.values);
-      }).catchError((_) => <KmMediaSubtitle>[]);
 
       List<KmMediaStream> stremioStreams;
       try {
         stremioStreams = await streamsFuture;
       } catch (_) {
+        addonClient.dispose();
         unawaited(additionalSubtitlesFuture.whenComplete(() {
-          addonClient.dispose();
           opensubtitlesClient.dispose();
         }));
         rethrow;
       }
+      addonClient.dispose();
       unawaited(additionalSubtitlesFuture.whenComplete(() {
-        addonClient.dispose();
         opensubtitlesClient.dispose();
       }));
       if (!mounted) return;
       final combined = <String, KmMediaStream>{};
       for (final stream in stremioStreams) {
         if (!stream.isDirectHttp && !stream.isTorrent) continue;
-        final mergedSubtitles = <String, KmMediaSubtitle>{
-          for (final subtitle in stream.subtitles)
-            subtitle.url: subtitle,
-        }.values.toList();
         // Torrentio can return several files from the same infoHash. Keep
         // each file index distinct, while merging exact duplicate sources.
         final sourceKey = stream.isTorrent
@@ -862,7 +840,7 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
           quality: stream.quality,
           qualityHeight: stream.qualityHeight,
           addon: stream.addon,
-          subtitles: mergedSubtitles,
+          subtitles: const <KmMediaSubtitle>[],
           requestHeaders: stream.requestHeaders,
         ));
       }
@@ -941,25 +919,50 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
           .where((key) => key.isNotEmpty).toList();
       String? videoKey = candidateKeys.isNotEmpty ? candidateKeys.first : null;
       if (videoKey == null || videoKey.isEmpty) {
-        final yt = YoutubeExplode();
+        final query = '${widget.item.title} ${widget.item.year} official trailer';
+        // NewPipe runs the YouTube search on its worker thread and avoids
+        // waiting for the slower Dart search implementation on the common path.
         try {
-          final query = '${widget.item.title} ${widget.item.year} official trailer';
-          final results = await yt.search.search(query);
-          final preferred = results.where((video) {
-            final title = video.title.toLowerCase();
-            return title.contains(widget.item.title.toLowerCase()) &&
-                (title.contains('trailer') || title.contains('teaser') ||
-                 title.contains('official'));
-          }).toList();
-          final matching = preferred.isNotEmpty ? preferred : results.where(
-              (video) => video.title.toLowerCase().contains(
-                  widget.item.title.toLowerCase())).toList();
-          candidateKeys.addAll(matching.map((video) => video.id.value));
-          if (videoKey == null && candidateKeys.isNotEmpty) {
-            videoKey = candidateKeys.first;
+          final raw = await _channel.invokeListMethod<dynamic>(
+            'searchYouTube', {'query': query, 'limit': 10},
+          ).timeout(const Duration(seconds: 6));
+          final results = (raw ?? const <dynamic>[])
+              .whereType<Map>()
+              .map((item) => Map<String, dynamic>.from(item))
+              .toList();
+          final wanted = widget.item.title.toLowerCase();
+          int score(Map<String, dynamic> item) {
+            final title = (item['title'] ?? '').toString().toLowerCase();
+            final uploader = (item['uploader'] ?? '').toString().toLowerCase();
+            if (title.isEmpty || !title.contains(wanted)) return -100;
+            var value = 10;
+            if (title.contains('official')) value += 5;
+            if (title.contains('trailer')) value += 8;
+            if (title.contains('teaser')) value += 3;
+            if (uploader.contains('official')) value += 2;
+            return value;
           }
-        } finally {
-          yt.close();
+          results.sort((a, b) => score(b).compareTo(score(a)));
+          candidateKeys.addAll(results
+              .where((item) => score(item) >= 10)
+              .map((item) => (item['id'] ?? '').toString())
+              .where((id) => id.length == 11));
+          if (candidateKeys.isNotEmpty) videoKey = candidateKeys.first;
+        } catch (_) {
+          // A short YouTube fallback is retained for temporary NewPipe errors.
+          final yt = YoutubeExplode();
+          try {
+            final results = await yt.search.search(query)
+                .timeout(const Duration(seconds: 5));
+            final matching = results.where((video) =>
+              video.title.toLowerCase().contains(widget.item.title.toLowerCase()) &&
+              (video.title.toLowerCase().contains('trailer') ||
+               video.title.toLowerCase().contains('teaser'))).toList();
+            candidateKeys.addAll(matching.map((video) => video.id.value));
+            if (candidateKeys.isNotEmpty) videoKey = candidateKeys.first;
+          } finally {
+            yt.close();
+          }
         }
       }
       if (!mounted) return;
@@ -1905,7 +1908,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
             quality: stream.quality,
             qualityHeight: stream.qualityHeight,
             addon: stream.addon,
-            subtitles: KmMediaRules.prioritizePortuguese(unique.values),
+            subtitles: unique.values.toList(),
             requestHeaders: stream.requestHeaders,
             torrentUri: stream.torrentUri,
             infoHash: stream.infoHash,
@@ -1981,7 +1984,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
 
   KmMediaSubtitle? _preferredSubtitleFor(KmMediaStream stream) {
     if (_preferredSubtitleLanguage == 'off') return null;
-    final subtitles = KmMediaRules.prioritizePortuguese(stream.subtitles);
+    final subtitles = stream.subtitles;
     if (_preferredSubtitleLanguage.isNotEmpty) {
       final wanted = _preferredSubtitleLanguage.toLowerCase();
       for (final subtitle in subtitles) {
@@ -1989,16 +1992,10 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
             subtitle.language.toLowerCase() == wanted) return subtitle;
       }
     }
-    for (final subtitle in subtitles) {
-      if (subtitle.isEuropeanPortuguese) return subtitle;
-    }
-    for (final subtitle in subtitles) {
-      if (subtitle.isPortuguese && !subtitle.isBrazilianPortuguese) return subtitle;
-    }
-    for (final subtitle in subtitles) {
-      if (subtitle.isBrazilianPortuguese) return subtitle;
-    }
-    return null;
+    // OpenSubtitles English match is selected automatically when available.
+    // If none exists, the player remains without subtitles and the picker
+    // stays available for any OpenSubtitles result returned later.
+    return subtitles.isNotEmpty ? subtitles.first : null;
   }
 
   String _subtitleMime(KmMediaSubtitle subtitle) {
