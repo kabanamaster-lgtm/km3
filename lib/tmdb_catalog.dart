@@ -1,6 +1,7 @@
 import 'stremio_addons.dart';
 import 'dart:async';
 import 'dart:convert';
+import 'km_buffering_phrases.dart';
 import 'dart:io';
 import 'package:path_provider/path_provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -509,12 +510,9 @@ class _KmMediaHubScreenState extends State<KmMediaHubScreen> {
               ),
             ),
         ] else ...[
-          SliverToBoxAdapter(child: _Hero(
-            items: (_sections['Em destaque'] ?? const <KmMediaItem>[]).take(8).toList(),
-            tv: tv,
-            onTap: _details,
-          )),
-          for (final category in _categories.where((value) => value != 'Em destaque'))
+          // "Em destaque" remains a normal Trending row; the oversized
+          // featured hero is intentionally omitted from Films and Series.
+          for (final category in _categories)
             if ((_sections[category] ?? const []).isNotEmpty) ...[
               SliverToBoxAdapter(child: Padding(
                 padding: EdgeInsets.fromLTRB(horizontalPadding, 22, horizontalPadding, 10),
@@ -2373,12 +2371,6 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
                 IconButton(autofocus: widget.wideLayout, iconSize: widget.wideLayout ? 30 : 24, onPressed: _close, icon: const Icon(Icons.arrow_back_rounded, color: Colors.white)),
                 Expanded(child: Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis,
                   style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800))),
-                IconButton(iconSize: widget.wideLayout ? 30 : 24, tooltip: 'Escolher fonte', onPressed: _showSources,
-                  icon: const Icon(Icons.video_library_rounded, color: Colors.white70)),
-                IconButton(iconSize: widget.wideLayout ? 30 : 24, tooltip: 'Legendas e tamanho', onPressed: _showSubtitles,
-                  icon: Icon(Icons.subtitles_rounded, color: _selectedSubtitle == null ? Colors.white70 : _accent)),
-                IconButton(iconSize: widget.wideLayout ? 30 : 24, tooltip: 'Opções do leitor', onPressed: _showPlayerOptions,
-                  icon: const Icon(Icons.tune_rounded, color: Colors.white70)),
               ]),
               const Spacer(),
               if (_error != null)
@@ -2416,9 +2408,35 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
                     const SizedBox(width: 18),
                     IconButton(iconSize: widget.wideLayout ? 42 : 30, onPressed: () => _seekTo(_positionMs + 30000), icon: Icon(Icons.forward_30_rounded, color: Colors.white, size: widget.wideLayout ? 38 : 30)),
                   ]),
-                  const SizedBox(height: 6),
-                  Text(widget.streams[_sourceIndex].name, maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white60, fontSize: 10)),
+                  const SizedBox(height: 8),
+                  Row(children: [
+                    IconButton(
+                      tooltip: 'Escolher fonte',
+                      iconSize: widget.wideLayout ? 28 : 23,
+                      visualDensity: VisualDensity.compact,
+                      onPressed: _showSources,
+                      icon: const Icon(Icons.video_library_rounded, color: Colors.white70),
+                    ),
+                    IconButton(
+                      tooltip: 'Legendas e tamanho',
+                      iconSize: widget.wideLayout ? 28 : 23,
+                      visualDensity: VisualDensity.compact,
+                      onPressed: _showSubtitles,
+                      icon: Icon(Icons.subtitles_rounded,
+                          color: _selectedSubtitle == null ? Colors.white70 : _accent),
+                    ),
+                    IconButton(
+                      tooltip: 'Opções do leitor',
+                      iconSize: widget.wideLayout ? 28 : 23,
+                      visualDensity: VisualDensity.compact,
+                      onPressed: _showPlayerOptions,
+                      icon: const Icon(Icons.tune_rounded, color: Colors.white70),
+                    ),
+                    const Spacer(),
+                    Flexible(child: Text(widget.streams[_sourceIndex].name,
+                      maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white60, fontSize: 10))),
+                  ]),
                 ]),
               ),
             ])),
@@ -2443,8 +2461,8 @@ class _KMBufferingOverlayState extends State<_KMBufferingOverlay>
     with SingleTickerProviderStateMixin {
   late final AnimationController _pulse;
   Timer? _phraseTimer;
-  int _phraseIndex = DateTime.now().microsecondsSinceEpoch %
-      KmBufferingPhraseGenerator.total;
+  int _phraseIndex = (DateTime.now().microsecondsSinceEpoch %
+      KmBufferingPhraseGenerator.total).toInt();
 
   @override
   void initState() {
@@ -2457,7 +2475,7 @@ class _KMBufferingOverlayState extends State<_KMBufferingOverlay>
     )..repeat(reverse: true);
     _phraseTimer = Timer.periodic(const Duration(milliseconds: 4500), (_) {
       if (mounted) setState(() =>
-          _phraseIndex = (_phraseIndex + 1) % KmBufferingPhraseGenerator.total);
+          _phraseIndex = ((_phraseIndex + 1) % KmBufferingPhraseGenerator.total).toInt());
     });
   }
 

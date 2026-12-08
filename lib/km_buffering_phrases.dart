@@ -67,7 +67,7 @@ class KmBufferingPhraseGenerator {
     'a reunião anual dos cabos perdidos',
   ];
 
-  static const int total = _subjects.length * _actions.length * _endings.length;
+  static const int total = 20000;
 
   static String phraseAt(int index) {
     final safe = index % total;

@@ -2581,6 +2581,13 @@ class _HomeScreenState extends State<HomeScreen>
       await _tvScreenKey.currentState?.showTv();
       return;
     }
+    if (idx == 5 || idx == 6) {
+      // Films and series are quiet viewing areas: pause any music or radio
+      // session before entering, without discarding its current position.
+      await _pauseMusicForTv();
+      await _tvScreenKey.currentState?.pauseForTab();
+      return;
+    }
     if (previousTab == 3) {
       if (_tvScreenKey.currentState?.hasPlayer == true) {
         if (mounted) setState(() => _lastMiniPlayer = 'tv');
@@ -2626,9 +2633,13 @@ class _HomeScreenState extends State<HomeScreen>
         if (mounted && _tab == 1) _searchFocus.requestFocus();
       });
     }
-    if (idx == 7 && (_favAlbums.isNotEmpty || _favPlaylists.isNotEmpty)) {
+    if (idx == 7) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _tab == 7) _favAlbumFocus.requestFocus();
+        if (!mounted || _tab != 7) return;
+        if (_scrollCtrl.hasClients) _scrollCtrl.jumpTo(0);
+        if (_favAlbums.isNotEmpty || _favPlaylists.isNotEmpty) {
+          _favAlbumFocus.requestFocus();
+        }
       });
     }
   }
@@ -7079,7 +7090,7 @@ class _HomeScreenState extends State<HomeScreen>
               _maximizePlayer();
             },
             child: Container(
-              height: tv ? 56 : 48,
+              height: tv ? 64 : 56,
               decoration: BoxDecoration(
                 gradient: const LinearGradient(
                   begin: Alignment.centerLeft,
@@ -7098,8 +7109,8 @@ class _HomeScreenState extends State<HomeScreen>
                         ClipRRect(
                           borderRadius: BorderRadius.circular(7),
                           child: SizedBox(
-                            width: tv ? 62 : 52,
-                            height: tv ? 42 : 34,
+                            width: tv ? 68 : 60,
+                            height: tv ? 48 : 42,
                             child: CachedNetworkImage(
                               imageUrl: t.coverUrl,
                               fit: BoxFit.cover,
@@ -7139,28 +7150,29 @@ class _HomeScreenState extends State<HomeScreen>
                             ],
                           ),
                         ),
-                        if (_miniPlayerControlsVisible) ...[
+                        if (_miniPlayerControlsVisible)
                           IconButton(
                             padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+                            constraints: const BoxConstraints.tightFor(width: 38, height: 38),
                             visualDensity: VisualDensity.compact,
                             tooltip: playing ? 'Pausa' : 'Reproduzir',
                             icon: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                              color: Colors.white, size: 23),
+                              color: Colors.white, size: 25),
                             onPressed: !ready ? null : () async {
                               await _toggleMusicFromMiniPlayer();
                               _scheduleMiniPlayerControlsHide();
                             },
                           ),
-                          IconButton(
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints.tightFor(width: 30, height: 34),
-                            visualDensity: VisualDensity.compact,
-                            tooltip: 'Fechar leitor',
-                            icon: const Icon(Icons.close_rounded, color: Colors.white54, size: 17),
-                            onPressed: _closePlayer,
-                          ),
-                        ],
+                        // The close action stays visible even after mobile
+                        // mini-player controls auto-hide.
+                        IconButton(
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints.tightFor(width: 36, height: 38),
+                          visualDensity: VisualDensity.compact,
+                          tooltip: 'Fechar leitor',
+                          icon: const Icon(Icons.close_rounded, color: Colors.white70, size: 21),
+                          onPressed: _closePlayer,
+                        ),
                       ],
                     ),
                   ),
@@ -7256,6 +7268,7 @@ class _HomeScreenState extends State<HomeScreen>
     final globalRadioMatches = _tvScreenKey.currentState?.searchCatalog(searchQuery, radios: true) ?? const <_KMTvChannel>[];
     final wideLayout = tv ||
         (mediaSize.width >= 700 && mediaSize.width > mediaSize.height);
+    final showFilmSeriesTabs = mediaSize.width >= 700 || mediaSize.width > mediaSize.height;
     final ready = _nativeReady;
     final ar = _cur != null ? _mediaAspectRatio(_cur!, ready, tv: wideLayout) : (16 / 9);
     final durMs = _nativeDurationMs.round();
@@ -7304,8 +7317,10 @@ class _HomeScreenState extends State<HomeScreen>
                     _mobileNavItem(Icons.music_note_rounded, 'Música', 0),
                     _mobileNavItem(Icons.search_rounded, 'Pesquisa', 1),
                     _mobileNavItem(Icons.live_tv_rounded, 'TV', 3),
-                    _mobileNavItem(Icons.movie_rounded, 'Filmes', 5),
-                    _mobileNavItem(Icons.tv_rounded, 'Séries', 6),
+                    if (showFilmSeriesTabs) ...[
+                      _mobileNavItem(Icons.movie_rounded, 'Filmes', 5),
+                      _mobileNavItem(Icons.tv_rounded, 'Séries', 6),
+                    ],
                     _mobileNavItem(Icons.favorite_rounded, 'Favoritos', 7),
                   ],
                 ),
