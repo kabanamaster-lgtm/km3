@@ -523,7 +523,10 @@ class KmStremioAddonClient {
     }
     // When an addon is temporarily offline, retain its last useful stream list
     // for up to a day instead of leaving the user with an empty source picker.
-    return cached?.candidates ?? result;
+    final reusableTorrents = cached?.candidates
+        .where((candidate) => candidate.stream.isTorrent).toList() ??
+        <_KmStremioCandidate>[];
+    return reusableTorrents.isNotEmpty ? reusableTorrents : result;
   }
 
   Future<List<_KmStremioCandidate>> _queryAddonNetwork({
