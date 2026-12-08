@@ -388,7 +388,13 @@ class KmStremioAddonClient {
   static const String openSubtitlesManifest =
       'https://opensubtitles-v3.strem.io/manifest.json';
 
-  Uri? _resourceEndpoint(Uri manifestUri, String resource, String mediaType, String contentId) {
+  Uri? _resourceEndpoint(
+    Uri manifestUri,
+    String resource,
+    String mediaType,
+    String contentId, {
+    String? filename,
+  }) {
     var base = manifestUri;
     if (base.path.endsWith('/manifest.json')) {
       base = base.replace(
@@ -403,7 +409,11 @@ class KmStremioAddonClient {
         fragment: null,
       );
     }
-    var endpoint = base.resolve('${resource}/${mediaType}/${contentId}.json');
+    final cleanFilename = filename?.trim() ?? '';
+    final extra = cleanFilename.isEmpty
+        ? ''
+        : '/filename=${Uri.encodeComponent(cleanFilename)}';
+    var endpoint = base.resolve('${resource}/${mediaType}/${contentId}${extra}.json');
     if (manifestUri.hasQuery) {
       endpoint = endpoint.replace(queryParameters: manifestUri.queryParameters);
     }
@@ -435,6 +445,7 @@ class KmStremioAddonClient {
     required String mediaType,
     int? seasonNumber,
     int? episodeNumber,
+    String? filename,
   }) async {
     if (!RegExp(r'^(tt[0-9]+|tmdb:[0-9]+)$').hasMatch(imdbId) ||
         (mediaType != 'movie' && mediaType != 'series')) return [];
@@ -455,6 +466,7 @@ class KmStremioAddonClient {
           !types.map((e) => e.toString()).contains(mediaType)) return [];
       final endpoint = _resourceEndpoint(
         manifestUri, 'subtitles', mediaType, contentId,
+        filename: filename,
       );
       if (endpoint == null) return [];
       final response = await _client.get(
