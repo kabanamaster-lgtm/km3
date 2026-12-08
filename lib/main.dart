@@ -2573,6 +2573,26 @@ class _HomeScreenState extends State<HomeScreen>
     if (mounted) setState(() {});
   }
 
+  Future<void> _pauseMusicForMedia() async {
+    final keepMiniPlayer = _cur != null && _nativeReady && _lastMiniPlayer == 'music';
+    if (_cur != null && _nativeReady) {
+      await _newPipeChannel.invokeMethod('pauseNative').catchError((_) {});
+      if (mounted) {
+        setState(() {
+          _nativePlaying = false;
+          if (keepMiniPlayer) {
+            _minimized = true;
+            _miniPlayerControlsVisible = true;
+            _lastMiniPlayer = 'music';
+          }
+        });
+        if (keepMiniPlayer) _scheduleMiniPlayerControlsHide();
+      }
+    }
+    // Radio/TV has its own video controller; pause it as well when leaving TV.
+    await _tvScreenKey.currentState?.pauseForTab();
+  }
+
   Future<void> _syncPlaybackForTab(int idx, int previousTab) async {
     if (idx == 3) {
       await _pauseMusicForTv();
@@ -2584,8 +2604,7 @@ class _HomeScreenState extends State<HomeScreen>
     if (idx == 5 || idx == 6) {
       // Films and series are quiet viewing areas: pause any music or radio
       // session before entering, without discarding its current position.
-      await _pauseMusicForTv();
-      await _tvScreenKey.currentState?.pauseForTab();
+      await _pauseMusicForMedia();
       return;
     }
     if (previousTab == 3) {
