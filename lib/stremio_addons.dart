@@ -484,8 +484,8 @@ class KmStremioAddonClient {
     return KmMediaRules.prioritizePortuguese(unique.values);
   }
 
-  /// Searches English subtitle matches exclusively through the integrated OpenSubtitles service.
-  /// No other Stremio addon is queried for subtitle files.
+  /// Searches subtitles only through the integrated OpenSubtitles service.
+  /// English matches are ranked first; other returned languages stay selectable.
   Future<List<KmMediaSubtitle>> findEnglishSubtitles({
     required String imdbId,
     required String mediaType,
