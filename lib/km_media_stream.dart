@@ -98,11 +98,12 @@ class KmMediaRules {
   }
 
   static int compareStreamsForPlayback(KmMediaStream a, KmMediaStream b) {
-    // Choose the user's preferred original audio first, then the best
-    // supported picture quality. For equal quality, prefer torrent swarms
-    // with more seeds; source/addon priority breaks the final ties.
+    // Preserve original audio first, then prefer the strongest torrent swarm.
+    // Resolution breaks ties between equally healthy sources.
     final original = (b.originalAudio ? 1 : 0).compareTo(a.originalAudio ? 1 : 0);
     if (original != 0) return original;
+    final seeds = (b.seedCount ?? -1).compareTo(a.seedCount ?? -1);
+    if (seeds != 0) return seeds;
     int qualityRank(KmMediaStream stream) {
       final height = stream.qualityHeight;
       if (height != null && height >= 4320) return 0;
@@ -118,7 +119,7 @@ class KmMediaRules {
     if (quality != 0) return quality;
     final torrent = (b.isTorrent ? 1 : 0).compareTo(a.isTorrent ? 1 : 0);
     if (torrent != 0) return torrent;
-    return (b.seedCount ?? -1).compareTo(a.seedCount ?? -1);
+    return 0;
   }
 
   static int? heightFrom(String quality, String value) {
