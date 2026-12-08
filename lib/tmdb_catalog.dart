@@ -703,7 +703,14 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
       final d = await widget.api.details(widget.item);
       final videos = ((d['videos'] as Map?)?['results'] as List? ?? const []).whereType<Map>().map((e) => Map<String, dynamic>.from(e))
         .where((e) => (e['site'] ?? '').toString().toLowerCase() == 'youtube' && (e['key'] ?? '').toString().isNotEmpty).toList();
-      videos.sort((a, b) => ((a['type'] == 'Trailer') ? 0 : 1).compareTo((b['type'] == 'Trailer') ? 0 : 1));
+      int trailerPriority(Map<String, dynamic> video) {
+        final name = (video['name'] ?? '').toString().toLowerCase();
+        final type = (video['type'] ?? '').toString().toLowerCase();
+        final official = name.contains('official');
+        final trailer = type == 'trailer';
+        return (official ? 0 : 2) + (trailer ? 0 : 1);
+      }
+      videos.sort((a, b) => trailerPriority(a).compareTo(trailerPriority(b)));
       final seasons = (d['seasons'] as List? ?? const []).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).where((e) => (e['season_number'] as num? ?? 0) > 0).toList();
       if (mounted) setState(() {
         _data = d;
@@ -871,7 +878,12 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
       final officialTrailers = _videos.where((video) =>
           (video['site'] ?? '').toString().toLowerCase() == 'youtube' &&
           (video['type'] ?? '').toString().toLowerCase() == 'trailer' &&
-          (video['key'] ?? '').toString().trim().isNotEmpty).toList();
+          (video['key'] ?? '').toString().trim().isNotEmpty).toList()
+        ..sort((a, b) {
+          final aOfficial = (a['name'] ?? '').toString().toLowerCase().contains('official');
+          final bOfficial = (b['name'] ?? '').toString().toLowerCase().contains('official');
+          return (aOfficial ? 0 : 1).compareTo(bOfficial ? 0 : 1);
+        });
       String? videoKey = officialTrailers.isNotEmpty
           ? officialTrailers.first['key']?.toString()
           : null;
@@ -2663,95 +2675,26 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
 }
 
 
-class _KMBufferingOverlay extends StatefulWidget {
+class _KMBufferingOverlay extends StatelessWidget {
   const _KMBufferingOverlay();
 
   @override
-  State<_KMBufferingOverlay> createState() => _KMBufferingOverlayState();
-}
-
-class _KMBufferingOverlayState extends State<_KMBufferingOverlay>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _pulse;
-  Timer? _phraseTimer;
-  int _phraseIndex = (DateTime.now().microsecondsSinceEpoch %
-      KmBufferingPhraseGenerator.total).toInt();
-
-  @override
-  void initState() {
-    super.initState();
-    _pulse = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 850),
-      lowerBound: 0.0,
-      upperBound: 1.0,
-    )..repeat(reverse: true);
-    _phraseTimer = Timer.periodic(const Duration(milliseconds: 4500), (_) {
-      if (mounted) setState(() =>
-          _phraseIndex = ((_phraseIndex + 1) % KmBufferingPhraseGenerator.total).toInt());
-    });
-  }
-
-  @override
-  void dispose() {
-    _phraseTimer?.cancel();
-    _pulse.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final phrase = KmBufferingPhraseGenerator.phraseAt(_phraseIndex);
-    return Positioned.fill(
-      child: ColoredBox(
-        color: const Color(0xE6000000),
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 22),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 620),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  AnimatedBuilder(
-                    animation: _pulse,
-                    builder: (context, child) => Transform.scale(
-                      scale: 0.88 + (_pulse.value * 0.16),
-                      child: child,
-                    ),
-                    child: const SizedBox(
-                      width: 48,
-                      height: 48,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 3,
-                        color: Colors.white,
-                        backgroundColor: Colors.white12,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 280),
-                    child: Text(
-                      phrase,
-                      key: ValueKey<String>(phrase),
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 17,
-                        fontWeight: FontWeight.w600,
-                        height: 1.4,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+  Widget build(BuildContext context) => const Positioned.fill(
+    child: ColoredBox(
+      color: Color(0xE6000000),
+      child: Center(
+        child: SizedBox(
+          width: 44,
+          height: 44,
+          child: CircularProgressIndicator(
+            strokeWidth: 3,
+            color: Colors.white,
+            backgroundColor: Colors.white12,
           ),
         ),
       ),
-    );
-  }
+    ),
+  );
 }
 
 class KmTrailerScreen extends StatefulWidget {
@@ -2842,9 +2785,19 @@ class _KmTrailerScreenState extends State<KmTrailerScreen> {
           final manifest = await yt.videos.streamsClient
               .getManifest(widget.videoKey)
               .timeout(const Duration(seconds: 25));
-          controller = await tryInitialize(
-            manifest.muxed.withHighestBitrate().url,
-          );
+          final preferred = manifest.muxed
+              .where((stream) => stream.videoResolution.height >= 720)
+              .toList()
+            ..sort((a, b) => b.videoResolution.height.compareTo(a.videoResolution.height));
+          final available = manifest.muxed.toList()
+            ..sort((a, b) => b.videoResolution.height.compareTo(a.videoResolution.height));
+          // Use 1080p/720p whenever available; only fall below 720p when
+          // YouTube exposes no stream at the requested quality or higher.
+          final selected = preferred.isNotEmpty ? preferred.first
+              : available.isNotEmpty ? available.first : null;
+          if (selected != null) {
+            controller = await tryInitialize(selected.url);
+          }
         } finally {
           yt.close();
         }
