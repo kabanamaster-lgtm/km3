@@ -1328,8 +1328,8 @@ class _Pill extends StatelessWidget {
         if (focused && tv) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (itemContext.mounted) unawaited(Scrollable.ensureVisible(
-              itemContext, alignment: 0.5,
-              duration: const Duration(milliseconds: 190),
+              itemContext, alignment: 0.42,
+              duration: const Duration(milliseconds: 150),
               curve: Curves.easeOutCubic,
             ));
           });
@@ -1352,8 +1352,8 @@ class KmMediaPoster extends StatelessWidget {
     if (focused && tv) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (itemContext.mounted) unawaited(Scrollable.ensureVisible(
-          itemContext, alignment: 0.5,
-          duration: const Duration(milliseconds: 190),
+          itemContext, alignment: 0.42,
+          duration: const Duration(milliseconds: 150),
           curve: Curves.easeOutCubic,
         ));
       });
@@ -1367,17 +1367,28 @@ class KmMediaPoster extends StatelessWidget {
   }, child: Builder(builder: (context) {
     final focused = Focus.of(context).hasFocus;
     final imageUrl = landscape && item.backdrop.isNotEmpty ? item.backdrop : item.poster;
-    return GestureDetector(onTap: onTap, child: AnimatedContainer(duration: const Duration(milliseconds: 130), transform: Matrix4.identity()..scale(focused ? 1.045 : 1.0), transformAlignment: Alignment.center,
+    final pixelRatio = MediaQuery.devicePixelRatioOf(context);
+    final targetWidth = landscape ? (tv ? 280.0 : 205.0) : (tv ? 165.0 : 128.0);
+    return GestureDetector(onTap: onTap, child: AnimatedContainer(
+      duration: const Duration(milliseconds: 180), curve: Curves.easeOutCubic,
+      transform: Matrix4.identity()..scale(focused ? 1.065 : 1.0), transformAlignment: Alignment.center,
       decoration: BoxDecoration(
         color: focused ? _accent.withOpacity(.10) : Colors.transparent,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: focused ? _accent : Colors.white10,
-          width: focused ? 3 : 1),
+          width: focused ? 2.5 : 1),
         boxShadow: focused ? [
-          BoxShadow(color: _accent.withOpacity(.52), blurRadius: 20, spreadRadius: 1),
+          BoxShadow(color: _accent.withOpacity(.58), blurRadius: 24, spreadRadius: 1.5),
         ] : const []),
       child: ClipRRect(borderRadius: BorderRadius.circular(11), child: Stack(fit: StackFit.expand, children: [
-        if (imageUrl.isNotEmpty) CachedNetworkImage(imageUrl: imageUrl, fit: BoxFit.cover, errorWidget: (_, __, ___) => _fallback()) else _fallback(),
+        if (imageUrl.isNotEmpty) CachedNetworkImage(
+          imageUrl: imageUrl, fit: BoxFit.cover,
+          memCacheWidth: (targetWidth * pixelRatio).round(),
+          memCacheHeight: ((landscape ? (tv ? 150.0 : 112.0) : targetWidth * 1.48) * pixelRatio).round(),
+          fadeInDuration: const Duration(milliseconds: 120),
+          fadeOutDuration: const Duration(milliseconds: 80),
+          errorWidget: (_, __, ___) => _fallback(),
+        ) else _fallback(),
         Align(alignment: Alignment.bottomCenter, child: Container(height: landscape ? 58 : 70, decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Colors.black87])))),
         Positioned(left: 7, right: 7, bottom: 8, child: Text(item.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800))),
         if (item.rating > 0) Positioned(left: 7, top: 7, child: Container(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4), decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(7)), child: Text('★ ' + item.rating.toStringAsFixed(1), style: const TextStyle(color: Colors.white, fontSize: 9)))),
