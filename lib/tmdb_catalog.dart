@@ -885,9 +885,10 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
           final bOfficial = (b['name'] ?? '').toString().toLowerCase().contains('official');
           return (aOfficial ? 0 : 1).compareTo(bOfficial ? 0 : 1);
         });
-      String? videoKey = officialTrailers.isNotEmpty
-          ? officialTrailers.first['key']?.toString()
-          : null;
+      final candidateKeys = officialTrailers
+          .map((video) => (video['key'] ?? '').toString().trim())
+          .where((key) => key.isNotEmpty).toList();
+      String? videoKey = candidateKeys.isNotEmpty ? candidateKeys.first : null;
       if (videoKey == null || videoKey.isEmpty) {
         final yt = YoutubeExplode();
         try {
@@ -902,7 +903,10 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
           final matching = preferred.isNotEmpty ? preferred : results.where(
               (video) => video.title.toLowerCase().contains(
                   widget.item.title.toLowerCase())).toList();
-          if (matching.isNotEmpty) videoKey = matching.first.id.value;
+          candidateKeys.addAll(matching.map((video) => video.id.value));
+          if (videoKey == null && candidateKeys.isNotEmpty) {
+            videoKey = candidateKeys.first;
+          }
         } finally {
           yt.close();
         }
@@ -914,6 +918,7 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
       await Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => KmTrailerScreen(
           videoKey: videoKey!,
+          fallbackVideoKeys: candidateKeys.skip(1).toList(),
           wideLayout: widget.wideLayout,
           restorePortrait: MediaQuery.orientationOf(context) == Orientation.portrait,
         ),
@@ -2702,10 +2707,12 @@ class KmTrailerScreen extends StatefulWidget {
   const KmTrailerScreen({
     super.key,
     required this.videoKey,
+    this.fallbackVideoKeys = const [],
     this.wideLayout = false,
     this.restorePortrait = true,
   });
   final String videoKey;
+  final List<String> fallbackVideoKeys;
   final bool wideLayout;
   final bool restorePortrait;
   @override
@@ -2747,6 +2754,11 @@ class _KmTrailerScreenState extends State<KmTrailerScreen> {
       );
       try {
         await candidate.initialize().timeout(const Duration(seconds: 30));
+        final size = candidate.value.size;
+        if (!candidate.value.isInitialized || size.width <= 0 || size.height <= 0) {
+          await candidate.dispose();
+          return null;
+        }
         return candidate;
       } catch (_) {
         await candidate.dispose();
@@ -2754,54 +2766,86 @@ class _KmTrailerScreenState extends State<KmTrailerScreen> {
       }
     }
 
+    final candidateKeys = <String>{
+      widget.videoKey,
+      ...widget.fallbackVideoKeys,
+    }.where((key) => key.trim().isNotEmpty).toList();
+
     try {
-      // Prefer KM's bundled NewPipe extractor on Android. If the returned
-      // stream itself cannot be opened, continue to the YoutubeExplode fallback.
-      if (defaultTargetPlatform == TargetPlatform.android) {
+      for (final candidateKey in candidateKeys) {
+        if (!mounted) return;
+        controller = null;
+
+        // Prefer KM's bundled NewPipe extractor on Android. If the returned
+        // source fails its first-frame check, continue with another trailer.
+        if (defaultTargetPlatform == TargetPlatform.android) {
+          try {
+            final extracted = await const MethodChannel('km.newpipe/extractor')
+                .invokeMapMethod<String, dynamic>(
+                  'extractYouTubeStream',
+                  <String, dynamic>{
+                    'videoId': candidateKey,
+                    'maxHeight': 1080,
+                    'preferHls': true,
+                  },
+                )
+                .timeout(const Duration(seconds: 35));
+            final rawUrl = (extracted?['url'] ?? '').toString().trim();
+            final parsed = Uri.tryParse(rawUrl);
+            if (parsed != null &&
+                (parsed.scheme == 'https' || parsed.scheme == 'http')) {
+              controller = await tryInitialize(parsed);
+            }
+          } catch (_) {
+            // Continue to the secondary extractor.
+          }
+        }
+
+        if (controller == null) {
+          final yt = YoutubeExplode();
+          try {
+            final manifest = await yt.videos.streamsClient
+                .getManifest(candidateKey)
+                .timeout(const Duration(seconds: 25));
+            final preferred = manifest.muxed
+                .where((stream) => stream.videoResolution.height >= 720)
+                .toList()
+              ..sort((a, b) => b.videoResolution.height.compareTo(a.videoResolution.height));
+            final available = manifest.muxed.toList()
+              ..sort((a, b) => b.videoResolution.height.compareTo(a.videoResolution.height));
+            // Use 1080p/720p whenever available; only fall below 720p when
+            // YouTube exposes no stream at the requested quality or higher.
+            final selected = preferred.isNotEmpty ? preferred.first
+                : available.isNotEmpty ? available.first : null;
+            if (selected != null) {
+              controller = await tryInitialize(selected.url);
+            }
+          } catch (_) {
+            controller = null;
+          } finally {
+            yt.close();
+          }
+        }
+
+        final candidate = controller;
+        if (candidate == null) continue;
         try {
-          final extracted = await const MethodChannel('km.newpipe/extractor')
-              .invokeMapMethod<String, dynamic>(
-                'extractYouTubeStream',
-                <String, dynamic>{
-                  'videoId': widget.videoKey,
-                  'maxHeight': 1080,
-                  'preferHls': true,
-                },
-              )
-              .timeout(const Duration(seconds: 35));
-          final rawUrl = (extracted?['url'] ?? '').toString().trim();
-          final parsed = Uri.tryParse(rawUrl);
-          if (parsed != null &&
-              (parsed.scheme == 'https' || parsed.scheme == 'http')) {
-            controller = await tryInitialize(parsed);
+          final before = candidate.value.position;
+          await candidate.play();
+          await Future<void>.delayed(const Duration(seconds: 3));
+          final value = candidate.value;
+          final size = value.size;
+          final validImage = value.isInitialized &&
+              size.width > 0 && size.height > 0;
+          final advancing = value.position > before;
+          if (validImage && advancing && value.errorDescription == null) {
+            break;
           }
         } catch (_) {
-          // Fall through to the secondary extractor below.
+          // A controller that cannot render or advance is not accepted.
         }
-      }
-
-      if (controller == null) {
-        final yt = YoutubeExplode();
-        try {
-          final manifest = await yt.videos.streamsClient
-              .getManifest(widget.videoKey)
-              .timeout(const Duration(seconds: 25));
-          final preferred = manifest.muxed
-              .where((stream) => stream.videoResolution.height >= 720)
-              .toList()
-            ..sort((a, b) => b.videoResolution.height.compareTo(a.videoResolution.height));
-          final available = manifest.muxed.toList()
-            ..sort((a, b) => b.videoResolution.height.compareTo(a.videoResolution.height));
-          // Use 1080p/720p whenever available; only fall below 720p when
-          // YouTube exposes no stream at the requested quality or higher.
-          final selected = preferred.isNotEmpty ? preferred.first
-              : available.isNotEmpty ? available.first : null;
-          if (selected != null) {
-            controller = await tryInitialize(selected.url);
-          }
-        } finally {
-          yt.close();
-        }
+        await candidate.dispose();
+        controller = null;
       }
 
       final readyController = controller;
