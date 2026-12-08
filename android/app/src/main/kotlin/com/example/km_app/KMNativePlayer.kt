@@ -464,9 +464,9 @@ internal object KMNativePlayer {
             pendingSeekPositionMs = null
             player.seekTo(target.coerceAtMost(duration))
         } else {
-            // Retain the requested position until ExoPlayer publishes duration.
+            // Do not seek against an unknown/zero-duration timeline: ExoPlayer
+            // may clamp that request to zero. Apply it when the real timeline arrives.
             pendingSeekPositionMs = target
-            player.seekTo(target)
         }
     }
     @Synchronized fun stop() {
