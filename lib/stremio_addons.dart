@@ -17,7 +17,6 @@ class KmStremioAddonEntry {
 class KmStremioAddonSettings {
   static const String hdhubManifest = 'https://hdhub.thevolecitor.qzz.io/eyJ0b3Jib3giOiJ1bnNldCIsInF1YWxpdGllcyI6IjIxNjBwLDEwODBwLDcyMHAiLCJzb3J0IjoiZGVzYyJ9/manifest.json';
   static const String torrentioManifest = 'https://torrentio.strem.fun/manifest.json';
-  static const String mediaFusionManifest = 'https://mediafusion.elfhosted.com/D-WuItI3fd9UU_kNG5jaoRrTeeCebx4corzSsUN2yQ1zvr62EZGQo1AQ9kGobjOHQ5g-5WZtcTsNRISYW_n3iitebA_0vlCF8doAE5HTeCqbxCFGDm8UeV_V4inbsWGEmFJ25oAw6YOYXwftE-svfJb5AFZnXGSKskFt9yMSPcNhAUF1WOqmkedkz2NYXxx7fqJ5lggDpybdfzHOeqTfMT9a1mkpAbPoqo0_HHZHjBvPO_xzeSPpXUYGAShU58DtFdb0RLnc70Y0PYV6gpxNckDUOH-XeuOLaYLygFRRJc8BwkRmD4IHTu9ITLmHdRwIcLUWuHv5xGDOaAd5tAIZ2NMyp1xO1BBiOjomv42PaSp6yaE_xNp6ZdDaoMJ5NcI4IIyDd3q_lqGOpKrMlx9HC-BkjgLsiDUR0EmloEBkoKrfj8jGj0hpchtIUKLGCZp8gtFjuRcinzybknYHNI8vrG5Z5XJrEgXq6T3_nUbGf-m6d-ndlekWX8T70JKgMnJnNEEBJZG1dFH6HMKhB_NhCtZBmLcPoqeLZWSnpgZjpuvw72-sgjTWzharx5LM8FgIRTYZSQeC_5t0s99v0A75BUv5kOzk5-LMPak3gC14YYQTUeXrtlQ_P_HMOifqnhi2dD8tBJdedzmzRT17n3VD14agpzTzv2OqKGbJD9C6MfRjMG_LHULB4NLb18h_cwv5cWeXjKY47BlGV1Dxgw1TQMxuWubWEQY-B1CHGNgcfK5v4YuLkm3uShyck6VMaPECt3f3pr59AFJl5SWRU0HPiXKcw1uoTzTpJsHJf6ShP72kafb7Z5tt_tLO30vhf3B4N-Pk2pDBQ68D5Nx1WeBW7COYnNueNd-LYGDQWcXIc1qT5P0bWF5VMP0npdlcDjJlYPWc256GJzEBXcmcGGVooPe95SjjU_rweBclsIUcnS3NWXKV5bdgp7WK8KTk8nmRkbZwP0ZPPRXGb9mrw9dGetgFl1H_5990IcqKTNsRzXgfFlftOQNAeaoLLPVmNQ9VBe/manifest.json';
 
   static Future<File> _file() async {
     final directory = await getApplicationSupportDirectory();
@@ -33,36 +32,46 @@ class KmStremioAddonSettings {
   }
 
   static Future<List<KmStremioAddonEntry>> loadEntries() async {
-    // Built-in source order: HDHUB, Torrentio, then MediaFusion.
-    final urls = <String>[hdhubManifest, torrentioManifest, mediaFusionManifest];
+    // HDHUB is enabled by default. Torrentio is installed but opt-in.
+    final urls = <String>[hdhubManifest, torrentioManifest];
     final disabled = <String>{};
+    Set<String>? explicitlyEnabled;
     try {
       final file = await _file();
       if (await file.exists()) {
         final decoded = jsonDecode(await file.readAsString());
         List<dynamic> rawUrls;
         List<dynamic> rawDisabled = const [];
+        List<dynamic>? rawEnabled;
         if (decoded is List) {
           rawUrls = decoded;
         } else if (decoded is Map) {
           rawUrls = decoded['addons'] is List ? decoded['addons'] as List : const [];
           rawDisabled = decoded['disabled'] is List ? decoded['disabled'] as List : const [];
+          rawEnabled = decoded['enabled'] is List ? decoded['enabled'] as List : null;
         } else {
           rawUrls = const [];
         }
         urls.addAll(rawUrls.map((entry) => entry.toString().trim()));
         disabled.addAll(rawDisabled.map((value) => value.toString()));
+        if (rawEnabled != null) {
+          explicitlyEnabled = rawEnabled.map((value) => value.toString()).toSet();
+        }
       }
     } catch (_) {
       // A damaged preferences file falls back to the default enabled state.
     }
     final seen = <String>{};
-    return urls.where((url) => _isHttpUrl(url) && seen.add(url)).map((url) =>
-      KmStremioAddonEntry(
-        url: url,
-        enabled: !disabled.contains(url),
-      ),
-    ).toList();
+    return urls.where((url) {
+      final uri = Uri.tryParse(url);
+      final retiredMediaFusion = (uri?.host ?? '').toLowerCase().contains('mediafusion');
+      return !retiredMediaFusion && _isHttpUrl(url) && seen.add(url);
+    }).map((url) {
+      final enabled = explicitlyEnabled != null
+          ? explicitlyEnabled!.contains(url)
+          : !disabled.contains(url) && url != torrentioManifest;
+      return KmStremioAddonEntry(url: url, enabled: enabled);
+    }).toList();
   }
 
   static Future<List<String>> load() async =>
@@ -73,6 +82,7 @@ class KmStremioAddonSettings {
     await file.parent.create(recursive: true);
     final payload = jsonEncode({
       'addons': entries.map((entry) => entry.url).toList(),
+      'enabled': entries.where((entry) => entry.enabled).map((entry) => entry.url).toList(),
       'disabled': entries.where((entry) => !entry.enabled).map((entry) => entry.url).toList(),
     });
     // Commit the new addon list atomically so an interrupted update cannot
@@ -84,13 +94,16 @@ class KmStremioAddonSettings {
 
   static Future<void> save(Iterable<String> urls) async {
     final previous = {for (final entry in await loadEntries()) entry.url: entry.enabled};
-    final seen = <String>{hdhubManifest, torrentioManifest, mediaFusionManifest};
+    final seen = <String>{hdhubManifest, torrentioManifest};
     final entries = <KmStremioAddonEntry>[
       KmStremioAddonEntry(url: hdhubManifest, enabled: previous[hdhubManifest] ?? true),
-      KmStremioAddonEntry(url: torrentioManifest, enabled: previous[torrentioManifest] ?? true),
-      KmStremioAddonEntry(url: mediaFusionManifest, enabled: previous[mediaFusionManifest] ?? true),
+      KmStremioAddonEntry(url: torrentioManifest, enabled: previous[torrentioManifest] ?? false),
       ...urls.map((value) => value.trim())
-          .where((url) => url != hdhubManifest && url != torrentioManifest && _isHttpUrl(url) && seen.add(url))
+          .where((url) {
+            final host = Uri.tryParse(url)?.host.toLowerCase() ?? '';
+            return url != hdhubManifest && url != torrentioManifest &&
+                !host.contains('mediafusion') && _isHttpUrl(url) && seen.add(url);
+          })
           .map((url) => KmStremioAddonEntry(url: url, enabled: previous[url] ?? true)),
     ];
     await _write(entries);
@@ -322,8 +335,9 @@ class KmStremioAddonClient {
       : _client = client ?? http.Client();
 
   final http.Client _client;
-  static const _manifestTimeout = Duration(seconds: 10);
-  static const _streamTimeout = Duration(seconds: 14);
+  static const _manifestTimeout = Duration(seconds: 6);
+  static const _streamTimeout = Duration(seconds: 9);
+  Future<void> _pendingAddonQueries = Future<void>.value();
   static const _manifestCacheTtl = Duration(hours: 6);
   static const _maxStreamsPerAddon = 40;
   static final Map<String, Map<String, dynamic>> _streamManifestCache = {};
@@ -583,7 +597,7 @@ class KmStremioAddonClient {
       sourceOrder: sourceOrder,
       preferredAudioLanguage: preferredAudioLanguage,
     ).timeout(
-      const Duration(seconds: 16),
+      const Duration(seconds: 10),
       onTimeout: () => <_KmStremioCandidate>[],
     );
     if (result.isNotEmpty) {
@@ -823,17 +837,33 @@ class KmStremioAddonClient {
         ? contentIdBase
         : '$contentIdBase:$seasonNumber:$episodeNumber';
 
-    // Query configured addons concurrently so a slow addon does not delay
-    // results from faster addons. Each addon has independent timeouts.
-    final batches = await Future.wait(
-      urls.asMap().entries.map((entry) => _queryAddon(
-            rawUrl: entry.value,
-            mediaType: mediaType,
-            contentId: contentId,
-            sourceOrder: entry.key,
-             preferredAudioLanguage: preferredAudioLanguage,
-          )),
+    // Query addons concurrently, but do not make the first playable result
+    // wait for the slowest provider. Give other sources a short grace window
+    // so the picker still has alternatives without delaying first playback.
+    final batches = List<List<_KmStremioCandidate>>.generate(
+      urls.length, (_) => <_KmStremioCandidate>[],
     );
+    final firstResult = Completer<void>();
+    final pending = urls.asMap().entries.map((entry) async {
+      final result = await _queryAddon(
+        rawUrl: entry.value,
+        mediaType: mediaType,
+        contentId: contentId,
+        sourceOrder: entry.key,
+        preferredAudioLanguage: preferredAudioLanguage,
+      );
+      batches[entry.key] = result;
+      if (result.isNotEmpty && !firstResult.isCompleted) firstResult.complete();
+    }).toList();
+    final allDone = Future.wait(pending);
+    _pendingAddonQueries = allDone.then((_) {});
+    await Future.any<void>([firstResult.future, allDone.then((_) {})]);
+    if (firstResult.isCompleted) {
+      await Future.any<void>([
+        allDone.then((_) {}),
+        Future<void>.delayed(const Duration(milliseconds: 650)),
+      ]);
+    }
 
     final unique = <String, _KmStremioCandidate>{};
     for (final batch in batches) {
@@ -859,5 +889,9 @@ class KmStremioAddonClient {
     return sorted.map((candidate) => candidate.stream).toList();
   }
 
-  void dispose() => _client.close();
+  void dispose() {
+    // Early-result stream discovery may leave slower addon requests running.
+    // Keep the HTTP client alive until those independent requests have settled.
+    unawaited(_pendingAddonQueries.whenComplete(_client.close));
+  }
 }
