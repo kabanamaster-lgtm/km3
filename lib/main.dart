@@ -114,46 +114,6 @@ class KMCollectionItem {
   }
 }
 
-class _SpotifyDiscoverySection {
-  final String id;
-  final String title;
-  final String group;
-  final String coverUrl;
-  final String spotifyUrl;
-  final List<KMTrack> tracks;
-
-  const _SpotifyDiscoverySection({
-    required this.id,
-    required this.title,
-    required this.group,
-    required this.coverUrl,
-    required this.spotifyUrl,
-    required this.tracks,
-  });
-
-  Map<String, dynamic> toJson() => {
-    'id': id, 'title': title, 'group': group,
-    'coverUrl': coverUrl, 'spotifyUrl': spotifyUrl,
-    'tracks': tracks.map((track) => track.toJson()).toList(),
-  };
-
-  factory _SpotifyDiscoverySection.fromJson(Map data) {
-    final rawTracks = (data['tracks'] as List?) ?? const [];
-    return _SpotifyDiscoverySection(
-      id: (data['id'] ?? '').toString(),
-      title: (data['title'] ?? 'Spotify playlist').toString(),
-      group: (data['group'] ?? 'Descoberta').toString(),
-      coverUrl: (data['coverUrl'] ?? '').toString(),
-      spotifyUrl: (data['spotifyUrl'] ?? '').toString(),
-      tracks: rawTracks.whereType<Map>()
-          .map((item) => KMTrack.fromJson(item))
-          .where((track) => track.title.trim().isNotEmpty &&
-              track.artist.trim().isNotEmpty)
-          .toList(),
-    );
-  }
-}
-
 class KMTopicBlock {
   final String id;
   final String name;
@@ -726,9 +686,6 @@ class _HomeScreenState extends State<HomeScreen>
   List<KMCollectionItem> _portugalPlaylists = [];
   List<KMCollectionItem> _worldPlaylists = [];
   List<KMCollectionItem> _newReleaseAlbums = [];
-  List<_SpotifyDiscoverySection> _spotifySections = [];
-  List<KMCollectionItem> _spotifyNewReleases = [];
-  String _spotifyDiscoveryCategory = 'Tudo';
   List<KMCollectionItem> _featuredPlaylists = [];
   List<KMCollectionItem> _featuredArtists = [];
   List<KMCollectionItem> _featuredAlbums = [];
@@ -1017,15 +974,6 @@ class _HomeScreenState extends State<HomeScreen>
             .whereType<Map>()
             .map((e) => KMCollectionItem.fromJson(e))
             .toList();
-        _spotifySections = ((s['spotifyDiscovery'] as List?) ?? [])
-            .whereType<Map>()
-            .map((e) => _SpotifyDiscoverySection.fromJson(e))
-            .where((section) => section.tracks.isNotEmpty)
-            .toList();
-        _spotifyNewReleases = ((s['spotifyNewReleases'] as List?) ?? [])
-            .whereType<Map>()
-            .map((e) => KMCollectionItem.fromJson(e))
-            .toList();
         _loading = false;
       });
     }
@@ -1043,7 +991,6 @@ class _HomeScreenState extends State<HomeScreen>
         _fetchCharts(save: false).timeout(
           const Duration(seconds: 25), onTimeout: () {}),
         _loadSpotlightPlaylist(),
-        _loadSpotifyDiscovery(),
       ]);
       if (!mounted) return;
       setState(() {
@@ -1084,48 +1031,6 @@ class _HomeScreenState extends State<HomeScreen>
     await warm(KmMediaKind.movie, 'Populares');
     if (!mounted) return;
     await warm(KmMediaKind.series, 'Populares');
-  }
-
-  static const String _spotifyCatalogUrl =
-      'https://raw.githubusercontent.com/kabanamaster-lgtm/km3/km-next-development-20261206/data/spotify_discovery.json';
-
-  Future<void> _loadSpotifyDiscovery() async {
-    try {
-      final response = await http.get(Uri.parse(_spotifyCatalogUrl))
-          .timeout(const Duration(seconds: 15));
-      if (response.statusCode != 200) return;
-      final decoded = jsonDecode(response.body);
-      if (decoded is! Map) return;
-      final rawSections = (decoded['sections'] as List?) ?? const [];
-      final sections = rawSections.whereType<Map>()
-          .map((item) => _SpotifyDiscoverySection.fromJson(item))
-          .where((section) => section.tracks.isNotEmpty)
-          .toList();
-      final rawReleases = (decoded['newReleases'] as List?) ?? const [];
-      final releases = rawReleases.whereType<Map>().map((item) {
-        final artist = (item['artist'] ?? '').toString().trim();
-        final date = (item['releaseDate'] ?? '').toString().trim();
-        final subtitle = [artist, date, 'Spotify'].where((v) => v.isNotEmpty).join(' · ');
-        return KMCollectionItem(
-          id: 'spotify_album_${(item['id'] ?? '').toString()}',
-          title: (item['title'] ?? 'Novo lançamento').toString(),
-          subtitle: subtitle,
-          coverUrl: (item['coverUrl'] ?? '').toString(),
-          type: KMCollectionType.album,
-        );
-      }).where((item) => item.title.trim().isNotEmpty).toList();
-      if ((sections.isEmpty && releases.isEmpty) || !mounted) return;
-      setState(() {
-        _spotifySections = sections;
-        _spotifyNewReleases = releases;
-      });
-      await _cache.write({
-        'spotifyDiscovery': sections.map((section) => section.toJson()).toList(),
-        'spotifyNewReleases': releases.map((item) => item.toJson()).toList(),
-      });
-    } catch (_) {
-      // Manter a última versão em cache se a atualização remota falhar.
-    }
   }
 
   Future<void> _loadSpotlightPlaylist() async {
@@ -2729,7 +2634,7 @@ class _HomeScreenState extends State<HomeScreen>
       if (item.tracklistUrl != null &&
           item.tracklistUrl!.contains('api.deezer.com')) {
         tracks = await _fetchDeezerCollectionTracks(item, limit: 40);
-      } else if (item.id.trim().isNotEmpty && !item.id.startsWith('MPREb') && !item.id.startsWith('spotify_album_')) {
+      } else if (item.id.trim().isNotEmpty && !item.id.startsWith('MPREb')) {
         tracks = await _fetchYtPlaylistTracks(item.id, item.title, limit: 20);
       }
       if (tracks.isEmpty) {
