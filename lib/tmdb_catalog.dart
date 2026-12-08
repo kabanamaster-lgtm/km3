@@ -1423,19 +1423,36 @@ class _Pill extends StatelessWidget {
   );
 }
 
+void _ensureMediaPosterVisible(BuildContext context) {
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (!context.mounted) return;
+    final target = context.findRenderObject();
+    if (target == null || !target.attached) return;
+    final viewport = RenderAbstractViewport.maybeOf(target);
+    final scrollable = Scrollable.maybeOf(context);
+    if (viewport == null || scrollable == null) return;
+    final position = scrollable.position;
+    if (!position.hasContentDimensions) return;
+    final leading = viewport.getOffsetToReveal(target, 0).offset;
+    final trailing = viewport.getOffsetToReveal(target, 1).offset;
+    final current = position.pixels;
+    final visibleEnd = current + position.viewportDimension;
+    if (leading < current - 2 || trailing > visibleEnd + 2) {
+      unawaited(Scrollable.ensureVisible(
+        context,
+        alignment: 0.42,
+        duration: const Duration(milliseconds: 110),
+        curve: Curves.easeOutCubic,
+      ));
+    }
+  });
+}
+
 class KmMediaPoster extends StatelessWidget {
   const KmMediaPoster({required this.item, required this.tv, required this.onTap, required this.isFavorite, required this.onToggleFavorite, this.landscape = false, this.expand = false});
   final KmMediaItem item; final bool tv; final VoidCallback onTap; final bool isFavorite; final VoidCallback onToggleFavorite; final bool landscape; final bool expand;
   @override Widget build(BuildContext context) => SizedBox(width: expand ? double.infinity : (landscape ? (tv ? 280 : 205) : (tv ? 165 : 128)), height: landscape ? (tv ? 150 : 112) : null, child: Builder(builder: (itemContext) => Focus(canRequestFocus: true, onFocusChange: (focused) {
-    if (focused && tv) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (itemContext.mounted) unawaited(Scrollable.ensureVisible(
-          itemContext, alignment: 0.42,
-          duration: const Duration(milliseconds: 150),
-          curve: Curves.easeOutCubic,
-        ));
-      });
-    }
+    if (focused && tv) _ensureMediaPosterVisible(itemContext);
   }, onKeyEvent: (node, event) {
     // The poster also contains a separately focusable favourite button.
     // Only activate the poster when it owns primary focus.
