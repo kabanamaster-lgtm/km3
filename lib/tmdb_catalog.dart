@@ -240,7 +240,7 @@ class KmTmdbService {
     final provider = providers[category];
     String path;
     Map<String, String> params = {'region': 'PT'};
-    if (category == 'Mais Vistas Atualmente') {
+    if (category == 'Trending Movies' || category == 'Mais Vistas Atualmente') {
       path = '/trending/' + type + '/week';
     } else if (category == 'A passar agora') {
       path = kind == KmMediaKind.movie ? '/movie/now_playing' : '/tv/on_the_air';
@@ -342,6 +342,19 @@ class KmTmdbService {
     return data;
   }
 
+  Future<List<Map<String, dynamic>>> videoResults(
+      KmMediaItem item, {String language = 'en-US'}) async {
+    final type = item.kind == KmMediaKind.movie ? 'movie' : 'tv';
+    final data = await _getCached(
+      '/$type/${item.id}/videos',
+      {'language': language},
+    );
+    return (data['results'] as List? ?? const [])
+        .whereType<Map>()
+        .map((video) => Map<String, dynamic>.from(video))
+        .toList();
+  }
+
   Future<List<Map<String, dynamic>>> episodes(int id, int season) async {
     final data = await _getCached('/tv/' + id.toString() + '/season/' + season.toString());
     return (data['episodes'] as List? ?? const []).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
@@ -371,7 +384,9 @@ class _KmMediaHubScreenState extends State<KmMediaHubScreen> {
   List<KmMediaItem> _results = [];
   bool _loading = true, _searching = false;
   String? _error;
-  static const _categories = ['Mais Vistas Atualmente', 'Populares', 'Mais Vistas Streaming', 'Netflix', 'Prime Video', 'Max', 'Disney+', 'Mais Bem Classificados', 'A passar agora', 'A estrear', 'Apple TV+', 'SkyShowtime', 'Filmin'];
+  List<String> get _categories => widget.kind == KmMediaKind.movie
+      ? const ['Trending Movies', 'Populares', 'Mais Vistas Streaming', 'Netflix', 'Prime Video', 'Max', 'Disney+', 'Mais Bem Classificados', 'A passar agora', 'A estrear', 'Apple TV+', 'SkyShowtime', 'Filmin']
+      : const ['Mais Vistas Atualmente', 'Populares', 'Mais Vistas Streaming', 'Netflix', 'Prime Video', 'Max', 'Disney+', 'Mais Bem Classificados', 'A passar agora', 'A estrear', 'Apple TV+', 'SkyShowtime', 'Filmin'];
   String get _label => widget.kind == KmMediaKind.movie ? 'Filmes' : 'Séries';
 
   @override
@@ -730,14 +745,22 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
   Future<void> _load() async {
     try {
       final d = await widget.api.details(widget.item);
-      final videos = ((d['videos'] as Map?)?['results'] as List? ?? const []).whereType<Map>().map((e) => Map<String, dynamic>.from(e))
-        .where((e) => (e['site'] ?? '').toString().toLowerCase() == 'youtube' && (e['key'] ?? '').toString().isNotEmpty).toList();
+      final videos = ((d['videos'] as Map?)?['results'] as List? ?? const [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .where((e) => (e['site'] ?? '').toString().toLowerCase() == 'youtube' &&
+              (e['key'] ?? '').toString().trim().isNotEmpty &&
+              const ['trailer', 'teaser'].contains((e['type'] ?? '').toString().toLowerCase()))
+          .toList();
       int trailerPriority(Map<String, dynamic> video) {
-        final name = (video['name'] ?? '').toString().toLowerCase();
         final type = (video['type'] ?? '').toString().toLowerCase();
-        final official = name.contains('official');
-        final trailer = type == 'trailer';
-        return (official ? 0 : 2) + (trailer ? 0 : 1);
+        final official = video['official'] == true ||
+            (video['name'] ?? '').toString().toLowerCase().contains('official');
+        final language = (video['iso_639_1'] ?? '').toString().toLowerCase();
+        final size = (video['size'] as num?)?.toInt() ?? 0;
+        return (type == 'trailer' ? 0 : 10) +
+            (language == 'en' ? 0 : 2) + (official ? 0 : 1) -
+            (size >= 1080 ? 1 : 0);
       }
       videos.sort((a, b) => trailerPriority(a).compareTo(trailerPriority(b)));
       final seasons = (d['seasons'] as List? ?? const []).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).where((e) => (e['season_number'] as num? ?? 0) > 0).toList();
@@ -750,10 +773,51 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
             ? (seasons.first['season_number'] as num?)?.toInt()
             : null;
       });
+      unawaited(_loadEnglishTrailerFallback());
       if (widget.item.kind == KmMediaKind.series && _season != null) {
         await _selectSeason(_season!);
       }
     } catch (_) { if (mounted) setState(() => _loading = false); }
+  }
+
+  Future<void> _loadEnglishTrailerFallback() async {
+    final hasTrailer = _videos.any((video) =>
+        (video['site'] ?? '').toString().toLowerCase() == 'youtube' &&
+        (video['key'] ?? '').toString().trim().isNotEmpty &&
+        (video['type'] ?? '').toString().toLowerCase() == 'trailer');
+    if (hasTrailer) return;
+    try {
+      final fallback = await widget.api.videoResults(widget.item, language: 'en-US');
+      if (!mounted || fallback.isEmpty) return;
+      final merged = <String, Map<String, dynamic>>{
+        for (final video in _videos)
+          if ((video['key'] ?? '').toString().isNotEmpty)
+            (video['key'] ?? '').toString(): video,
+      };
+      for (final video in fallback) {
+        final key = (video['key'] ?? '').toString().trim();
+        final site = (video['site'] ?? '').toString().toLowerCase();
+        final type = (video['type'] ?? '').toString().toLowerCase();
+        if (key.isEmpty || site != 'youtube' ||
+            (type != 'trailer' && type != 'teaser')) continue;
+        merged.putIfAbsent(key, () => video);
+      }
+      final videos = merged.values.toList()
+        ..sort((a, b) {
+          int rank(Map<String, dynamic> video) {
+            final type = (video['type'] ?? '').toString().toLowerCase();
+            final official = video['official'] == true ||
+                (video['name'] ?? '').toString().toLowerCase().contains('official');
+            final language = (video['iso_639_1'] ?? '').toString().toLowerCase();
+            return (type == 'trailer' ? 0 : 10) +
+                (language == 'en' ? 0 : 2) + (official ? 0 : 1);
+          }
+          return rank(a).compareTo(rank(b));
+        });
+      if (mounted) setState(() => _videos = videos);
+    } catch (_) {
+      // A missing English trailer must not block the detail page.
+    }
   }
 
   Future<void> _selectSeason(int number) async {
@@ -911,7 +975,8 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
     try {
       final officialTrailers = _videos.where((video) =>
           (video['site'] ?? '').toString().toLowerCase() == 'youtube' &&
-          (video['type'] ?? '').toString().toLowerCase() == 'trailer' &&
+          const ['trailer', 'teaser'].contains(
+              (video['type'] ?? '').toString().toLowerCase()) &&
           (video['key'] ?? '').toString().trim().isNotEmpty).toList()
         ..sort((a, b) {
           final aOfficial = (a['name'] ?? '').toString().toLowerCase().contains('official');
@@ -923,7 +988,11 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
           .where((key) => key.isNotEmpty).toList();
       String? videoKey = candidateKeys.isNotEmpty ? candidateKeys.first : null;
       if (videoKey == null || videoKey.isEmpty) {
-        final query = '${widget.item.title} ${widget.item.year} official trailer';
+        final originalTitle = (_data?[widget.item.kind == KmMediaKind.movie
+            ? 'original_title' : 'original_name'] ?? '').toString().trim();
+        final searchTitle = originalTitle.isNotEmpty
+            ? originalTitle : widget.item.title;
+        final query = '$searchTitle ${widget.item.year} official trailer';
         // NewPipe runs the YouTube search on its worker thread and avoids
         // waiting for the slower Dart search implementation on the common path.
         try {
@@ -934,12 +1003,18 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
               .whereType<Map>()
               .map((item) => Map<String, dynamic>.from(item))
               .toList();
-          final wanted = widget.item.title.toLowerCase();
+          final wantedTitles = <String>{
+            searchTitle.toLowerCase(),
+            widget.item.title.toLowerCase(),
+          }.where((value) => value.isNotEmpty).toList();
           int score(Map<String, dynamic> item) {
             final title = (item['title'] ?? '').toString().toLowerCase();
             final uploader = (item['uploader'] ?? '').toString().toLowerCase();
-            if (title.isEmpty || !title.contains(wanted)) return -100;
+            if (title.isEmpty || !wantedTitles.any(title.contains)) return -100;
+            final duration = (item['duration'] as num?)?.toInt() ?? 0;
+            if (duration > 600) return -100;
             var value = 10;
+            if (title.contains(searchTitle.toLowerCase())) value += 8;
             if (title.contains('official')) value += 5;
             if (title.contains('trailer')) value += 8;
             if (title.contains('teaser')) value += 3;
@@ -960,10 +1035,16 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
           try {
             final results = await yt.search.search(query)
                 .timeout(const Duration(seconds: 5));
-            final matching = results.where((video) =>
-              video.title.toLowerCase().contains(widget.item.title.toLowerCase()) &&
-              (video.title.toLowerCase().contains('trailer') ||
-               video.title.toLowerCase().contains('teaser'))).toList();
+            final originalTitle = (_data?[widget.item.kind == KmMediaKind.movie
+                ? 'original_title' : 'original_name'] ?? '').toString().trim().toLowerCase();
+            final localizedTitle = widget.item.title.toLowerCase();
+            final matching = results.where((video) {
+              final title = video.title.toLowerCase();
+              final titleMatches = (originalTitle.isNotEmpty && title.contains(originalTitle)) ||
+                  title.contains(localizedTitle);
+              return titleMatches &&
+                  (title.contains('trailer') || title.contains('teaser'));
+            }).toList();
             candidateKeys.addAll(matching.map((video) => video.id.value));
             if (candidateKeys.isNotEmpty) videoKey = candidateKeys.first;
           } finally {
@@ -1468,7 +1549,7 @@ class KmMediaPoster extends StatelessWidget {
         ? (tv && item.backdropPath != null
             ? 'https://image.tmdb.org/t/p/original${item.backdropPath}'
             : item.backdrop)
-        : (tv && item.posterPath != null
+        : (item.posterPath != null
             ? 'https://image.tmdb.org/t/p/w1280${item.posterPath}'
             : item.poster);
     final pixelRatio = MediaQuery.devicePixelRatioOf(context);
@@ -1487,10 +1568,10 @@ class KmMediaPoster extends StatelessWidget {
       child: ClipRRect(borderRadius: BorderRadius.circular(11), child: Stack(fit: StackFit.expand, children: [
         if (imageUrl.isNotEmpty) CachedNetworkImage(
           imageUrl: imageUrl, fit: BoxFit.cover,
-          // Decode TV artwork at twice the display pixel size so focused
-          // poster cards stay sharp when enlarged on a large screen.
-          memCacheWidth: (targetWidth * pixelRatio * (tv ? 2 : 1)).round(),
-          memCacheHeight: ((landscape ? (tv ? 150.0 : 112.0) : targetWidth * 1.48) * pixelRatio * (tv ? 2 : 1)).round(),
+          // Use the same high-resolution TMDb source and decode scale on
+          // mobile and TV; cache dimensions remain tied to the visible card.
+          memCacheWidth: (targetWidth * pixelRatio * 2).round(),
+          memCacheHeight: ((landscape ? (tv ? 150.0 : 112.0) : targetWidth * 1.48) * pixelRatio * 2).round(),
           fadeInDuration: const Duration(milliseconds: 120),
           fadeOutDuration: const Duration(milliseconds: 80),
           errorWidget: (_, __, ___) => _fallback(),
