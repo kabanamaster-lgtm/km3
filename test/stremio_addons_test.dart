@@ -180,7 +180,7 @@ void main() {
       );
       final client = KmStremioAddonClient(client: fake);
       final result = await client.findStreams(
-        manifestUrls: ['https://addons.example/manifest.json'],
+        manifestUrls: ['https://addons.example/torrentio-sources/manifest.json'],
         mediaType: 'movie',
         imdbId: 'tt1234567',
       );
