@@ -3046,6 +3046,13 @@ class _KmTrailerScreenState extends State<KmTrailerScreen> {
   bool _loading = true;
   bool _forcedLandscape = false;
   String? _error;
+  bool _nativeAndroid = false;
+  bool _nativePlaying = false;
+  bool _nativePollBusy = false;
+  int _nativePositionMs = 0;
+  int _nativeDurationMs = 0;
+  Timer? _nativePollTimer;
+  static const MethodChannel _nativeChannel = MethodChannel('km.newpipe/extractor');
 
   @override
   void initState() {
@@ -3059,6 +3066,96 @@ class _KmTrailerScreenState extends State<KmTrailerScreen> {
       ]);
     }
     unawaited(_loadTrailer());
+  }
+
+  Future<bool> _tryNativeTrailer(String videoId) async {
+    if (defaultTargetPlatform != TargetPlatform.android) return false;
+    try {
+      setState(() { _nativeAndroid = true; _loading = true; _error = null; });
+      await WidgetsBinding.instance.endOfFrame;
+      final extracted = await _nativeChannel.invokeMapMethod<String, dynamic>(
+        'extractYouTubeStreams',
+        {'videoId': videoId, 'maxHeight': 1080},
+      ).timeout(const Duration(seconds: 12));
+      final videoUrl = (extracted?['videoUrl'] ?? '').toString().trim();
+      final audioUrl = (extracted?['audioUrl'] ?? '').toString().trim();
+      final videoUri = Uri.tryParse(videoUrl);
+      if (videoUri == null || (videoUri.scheme != 'https' && videoUri.scheme != 'http')) {
+        throw Exception('NewPipe não devolveu vídeo reproduzível.');
+      }
+      await _nativeChannel.invokeMethod('playNative', <String, dynamic>{
+        'videoUrl': videoUrl,
+        'audioUrl': audioUrl,
+        'videoMimeType': (extracted?['videoMimeType'] ?? '').toString(),
+        'audioMimeType': (extracted?['audioMimeType'] ?? '').toString(),
+        'useYoutubeHeaders': true,
+        'playWhenReady': true,
+      }).timeout(const Duration(seconds: 5));
+      final watch = Stopwatch()..start();
+      while (watch.elapsed < const Duration(seconds: 12)) {
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        final state = await _nativeChannel.invokeMapMethod<String, dynamic>('nativeState');
+        if (state?['renderedFirstFrame'] == true) {
+          if (!mounted) return false;
+          setState(() {
+            _loading = false;
+            _nativePlaying = state?['playing'] == true;
+            _nativePositionMs = (state?['positionMs'] as num?)?.toInt() ?? 0;
+            _nativeDurationMs = (state?['durationMs'] as num?)?.toInt() ?? 0;
+          });
+          _nativePollTimer?.cancel();
+          _nativePollTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
+            unawaited(_pollNativeTrailer());
+          });
+          return true;
+        }
+        final error = (state?['error'] ?? '').toString();
+        if (error.isNotEmpty) throw Exception(error);
+      }
+      throw TimeoutException('O trailer não apresentou o primeiro frame.');
+    } catch (_) {
+      try { await _nativeChannel.invokeMethod('stopNative'); } catch (_) {}
+      _nativePollTimer?.cancel();
+      if (mounted) setState(() {
+        _nativeAndroid = false;
+        _nativePlaying = false;
+        _nativePositionMs = 0;
+        _nativeDurationMs = 0;
+      });
+      return false;
+    }
+  }
+
+  Future<void> _pollNativeTrailer() async {
+    if (!_nativeAndroid || _nativePollBusy) return;
+    _nativePollBusy = true;
+    try {
+      final state = await _nativeChannel.invokeMapMethod<String, dynamic>('nativeState');
+      if (!mounted || state == null) return;
+      setState(() {
+        _nativePlaying = state['playing'] == true;
+        _nativePositionMs = (state['positionMs'] as num?)?.toInt() ?? _nativePositionMs;
+        _nativeDurationMs = (state['durationMs'] as num?)?.toInt() ?? _nativeDurationMs;
+      });
+    } catch (_) {
+      // A missed status poll must not interrupt trailer playback.
+    } finally {
+      _nativePollBusy = false;
+    }
+  }
+
+  Future<void> _toggleNativeTrailer() async {
+    try {
+      await _nativeChannel.invokeMethod(_nativePlaying ? 'pauseNative' : 'resumeNative');
+      await _pollNativeTrailer();
+    } catch (_) {}
+  }
+
+  void _seekNativeTrailer(int positionMs) {
+    if (_nativeDurationMs <= 0) return;
+    final target = positionMs.clamp(0, _nativeDurationMs).toInt();
+    setState(() => _nativePositionMs = target);
+    _nativeChannel.invokeMethod('seekNative', {'positionMs': target}).catchError((_) {});
   }
 
   Future<void> _loadTrailer() async {
@@ -3098,6 +3195,11 @@ class _KmTrailerScreenState extends State<KmTrailerScreen> {
         if (!mounted) return;
         controller = null;
 
+        // Use NewPipe's separate video/audio streams first, as the Nuvio-style
+        // path can retain 1080p instead of being limited to YouTube muxed formats.
+        if (await _tryNativeTrailer(candidateKey)) return;
+
+        // Fallback to HLS/muxed extraction if the native adaptive path fails.
         // Prefer KM's bundled NewPipe extractor on Android. If the returned
         // source fails its first-frame check, continue with another trailer.
         if (defaultTargetPlatform == TargetPlatform.android) {
@@ -3197,6 +3299,8 @@ class _KmTrailerScreenState extends State<KmTrailerScreen> {
 
   @override
   void dispose() {
+    _nativePollTimer?.cancel();
+    if (_nativeAndroid) _nativeChannel.invokeMethod('stopNative').catchError((_) {});
     _controller?.dispose();
     if (_forcedLandscape && widget.restorePortrait) {
       SystemChrome.setPreferredOrientations(const [DeviceOrientation.portraitUp]);
@@ -3212,9 +3316,14 @@ class _KmTrailerScreenState extends State<KmTrailerScreen> {
       body: Stack(children: [
         Positioned.fill(
           child: Center(
-            child: _loading
-                ? const CircularProgressIndicator(color: _accent)
-                : _error != null
+            child: _nativeAndroid
+                ? Stack(fit: StackFit.expand, children: [
+                    const SizedBox.expand(child: AndroidView(viewType: 'km.exoplayer/player')),
+                    if (_loading) const Center(child: CircularProgressIndicator(color: _accent)),
+                  ])
+                : _loading
+                    ? const CircularProgressIndicator(color: _accent)
+                    : _error != null
                     ? Stack(
                         fit: StackFit.expand,
                         children: [
@@ -3242,6 +3351,33 @@ class _KmTrailerScreenState extends State<KmTrailerScreen> {
                         : const SizedBox.shrink(),
           ),
         ),
+        if (_nativeAndroid && !_loading)
+          Positioned(
+            left: 16, right: 16, bottom: 18,
+            child: Row(children: [
+              IconButton(
+                autofocus: widget.wideLayout,
+                tooltip: _nativePlaying ? 'Pausar' : 'Reproduzir',
+                onPressed: _toggleNativeTrailer,
+                icon: Icon(_nativePlaying ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.white, size: 30),
+              ),
+              Text(_trailerTime(Duration(milliseconds: _nativePositionMs)), style: const TextStyle(color: Colors.white70, fontSize: 12)),
+              const SizedBox(width: 8),
+              Expanded(child: Slider(
+                value: _nativePositionMs.clamp(0, _nativeDurationMs > 0 ? _nativeDurationMs : 1).toDouble(),
+                min: 0,
+                max: (_nativeDurationMs > 0 ? _nativeDurationMs : 1).toDouble(),
+                onChanged: _nativeDurationMs <= 0 ? null : (value) => setState(() => _nativePositionMs = value.round()),
+                onChangeEnd: _nativeDurationMs <= 0 ? null : (value) => _seekNativeTrailer(value.round()),
+                activeColor: _accent,
+                inactiveColor: Colors.white24,
+              )),
+              const SizedBox(width: 8),
+              Text(_trailerTime(Duration(milliseconds: _nativeDurationMs)), style: const TextStyle(color: Colors.white70, fontSize: 12)),
+            ]),
+          ),
+        if (_nativeAndroid && _error != null)
+          Center(child: Text(_error!, style: const TextStyle(color: Colors.white70))),
         if (controller != null && controller.value.isInitialized)
           Positioned(
             left: 16, right: 16, bottom: 18,
