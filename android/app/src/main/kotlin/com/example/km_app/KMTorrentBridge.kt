@@ -41,7 +41,9 @@ internal object KMTorrentBridge {
             val saveDirectory = File(context.cacheDir, "km_torrent_cache")
             val memoryClassMb = (context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager)
                 ?.memoryClass ?: 192
-            val prepareBytes = if (memoryClassMb >= 256) 16L else 12L
+            // A slightly deeper startup window reduces early stalls on variable swarms.
+            // Keep the amount bounded so lower-memory devices are not overloaded.
+            val prepareBytes = if (memoryClassMb >= 256) 20L else 16L
             val options = TorrentOptions.Builder()
                 .saveLocation(saveDirectory)
                 .removeFilesAfterStop(true)
