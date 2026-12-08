@@ -534,26 +534,28 @@ class KmStremioAddonClient {
             .toString().trim().toLowerCase();
         final langName = (item['langName'] ?? item['languageName'] ?? '')
             .toString().trim();
-        final english = lang == 'eng' || lang == 'en' ||
-            lang == 'english' || langName.toLowerCase().contains('english');
-        if (!english) continue;
         final format = (item['mimeType'] ?? item['format'] ??
             uri!.path.split('.').last).toString();
         subtitles.add(KmMediaSubtitle(
           id: (item['id'] ?? url).toString(),
           url: url,
-          language: langName.isEmpty ? 'English' : langName,
-          lang: 'eng',
+          language: langName.isEmpty
+              ? (lang.isEmpty ? 'Desconhecido' : lang.toUpperCase())
+              : langName,
+          lang: lang.isEmpty ? null : lang,
           format: format,
         ));
       }
-      // Prefer full English subtitles over SDH/forced variants when labels
-      // make that distinction available, while keeping all matches selectable.
+      // Keep every language returned by OpenSubtitles for manual selection,
+      // but put English matches first so the player can apply one automatically.
       subtitles.sort((a, b) {
         int rank(KmMediaSubtitle value) {
+          final language = (value.lang ?? '').toLowerCase();
           final label = value.language.toLowerCase();
-          if (label.contains('sdh') || label.contains('hearing impaired')) return 2;
-          if (label.contains('forced')) return 1;
+          final english = language == 'eng' || language == 'en' ||
+              language == 'english' || label.contains('english');
+          if (!english) return 2;
+          if (label.contains('sdh') || label.contains('hearing impaired')) return 1;
           return 0;
         }
         return rank(a).compareTo(rank(b));
