@@ -7,6 +7,7 @@ on:
       - km-next-development-20261206
       - km-performance-tv-20261208
       - km-feature-improvements-20261208
+      - km-player-startup-fix-20261208
   workflow_dispatch:
 
 permissions:
