@@ -129,6 +129,190 @@ class _KmStremioCandidate {
   final int sourceOrder;
 }
 
+class _KmStremioCachedBatch {
+  const _KmStremioCachedBatch({required this.candidates, required this.isFresh});
+  final List<_KmStremioCandidate> candidates;
+  final bool isFresh;
+}
+
+class _KmStremioStreamCache {
+  static const int _maxEntries = 80;
+  static Map<String, dynamic>? _store;
+  static Future<Map<String, dynamic>>? _loading;
+  static Future<void> _queue = Future.value();
+
+  static String keyFor(String input) {
+    var hash = 0x811c9dc5;
+    for (final byte in utf8.encode(input)) {
+      hash = ((hash ^ byte) * 0x01000193) & 0xFFFFFFFF;
+    }
+    return 'stream:$hash';
+  }
+
+  static Future<File?> _file() async {
+    try {
+      final root = await getApplicationSupportDirectory();
+      final directory = Directory('${root.path}/km_cache');
+      if (!await directory.exists()) await directory.create(recursive: true);
+      return File('${directory.path}/stremio_streams_v1.json');
+    } catch (_) { return null; }
+  }
+
+  static Future<Map<String, dynamic>> _readStore() {
+    final current = _store;
+    if (current != null) return Future.value(current);
+    return _loading ??= _loadStore();
+  }
+
+  static Future<Map<String, dynamic>> _loadStore() async {
+    await _queue;
+    var loaded = <String, dynamic>{};
+    try {
+      final file = await _file();
+      if (file != null && await file.exists()) {
+        final decoded = jsonDecode(await file.readAsString());
+        if (decoded is Map) loaded = Map<String, dynamic>.from(decoded);
+      }
+    } catch (_) { loaded = <String, dynamic>{}; }
+    _store = loaded;
+    return loaded;
+  }
+
+  static List<_KmStremioCandidate> _decode(dynamic raw, int sourceOrder) {
+    if (raw is! List) return <_KmStremioCandidate>[];
+    final result = <_KmStremioCandidate>[];
+    for (final entry in raw.whereType<Map>()) {
+      final data = entry['stream'];
+      if (data is! Map) continue;
+      final subtitles = (data['subtitles'] as List? ?? const [])
+          .whereType<Map>()
+          .map((item) => KmMediaSubtitle(
+            id: (item['id'] ?? '').toString(),
+            url: (item['url'] ?? '').toString(),
+            language: (item['language'] ?? '').toString(),
+            lang: item['lang']?.toString(),
+            format: item['format']?.toString(),
+          )).toList();
+      final headers = <String, String>{};
+      final rawHeaders = data['requestHeaders'];
+      if (rawHeaders is Map) {
+        for (final header in rawHeaders.entries) {
+          headers[header.key.toString()] = header.value.toString();
+        }
+      }
+      final stream = KmMediaStream(
+        name: (data['name'] ?? '').toString(),
+        title: (data['title'] ?? '').toString(),
+        url: data['url']?.toString(),
+        quality: (data['quality'] ?? 'Auto').toString(),
+        qualityHeight: (data['qualityHeight'] as num?)?.toInt(),
+        addon: (data['addon'] ?? '').toString(),
+        subtitles: subtitles,
+        requestHeaders: headers,
+        torrentUri: data['torrentUri']?.toString(),
+        infoHash: data['infoHash']?.toString(),
+        fileIndex: (data['fileIndex'] as num?)?.toInt(),
+        seedCount: (data['seedCount'] as num?)?.toInt(),
+        originalAudio: data['originalAudio'] == true,
+      );
+      result.add(_KmStremioCandidate(
+        stream: stream,
+        responseTimeMs: (entry['responseTimeMs'] as num?)?.toInt() ?? 0,
+        sourceOrder: sourceOrder,
+      ));
+    }
+    return result;
+  }
+
+  static List<Map<String, dynamic>> _encode(
+      List<_KmStremioCandidate> candidates) =>
+      candidates.map((candidate) {
+        final stream = candidate.stream;
+        return <String, dynamic>{
+          'responseTimeMs': candidate.responseTimeMs,
+          'stream': <String, dynamic>{
+            'name': stream.name,
+            'title': stream.title,
+            'url': stream.url,
+            'quality': stream.quality,
+            'qualityHeight': stream.qualityHeight,
+            'addon': stream.addon,
+            'torrentUri': stream.torrentUri,
+            'infoHash': stream.infoHash,
+            'fileIndex': stream.fileIndex,
+            'seedCount': stream.seedCount,
+            'originalAudio': stream.originalAudio,
+            'requestHeaders': stream.requestHeaders,
+            'subtitles': stream.subtitles.map((subtitle) => <String, dynamic>{
+              'id': subtitle.id,
+              'url': subtitle.url,
+              'language': subtitle.language,
+              'lang': subtitle.lang,
+              'format': subtitle.format,
+            }).toList(),
+          },
+        };
+      }).toList();
+
+  static Future<_KmStremioCachedBatch?> read(
+    String key, {
+    required Duration ttl,
+    required Duration maxAge,
+    required int sourceOrder,
+  }) async {
+    try {
+      final raw = (await _readStore())[key];
+      if (raw is! Map || raw['value'] is! List) return null;
+      final savedAt = DateTime.fromMillisecondsSinceEpoch(
+          (raw['savedAt'] as num?)?.toInt() ?? 0);
+      final age = DateTime.now().difference(savedAt);
+      if (age.isNegative || age > maxAge) return null;
+      final candidates = _decode(raw['value'], sourceOrder);
+      if (candidates.isEmpty) return null;
+      return _KmStremioCachedBatch(
+        candidates: candidates,
+        isFresh: age <= ttl,
+      );
+    } catch (_) { return null; }
+  }
+
+  static Future<void> write(
+      String key, List<_KmStremioCandidate> candidates) async {
+    if (candidates.isEmpty) return;
+    try {
+      final store = await _readStore();
+      store[key] = {
+        'savedAt': DateTime.now().millisecondsSinceEpoch,
+        'value': _encode(candidates),
+      };
+      if (store.length > _maxEntries) {
+        num savedAt(dynamic value) {
+          final raw = value is Map ? value['savedAt'] : null;
+          return raw is num ? raw : 0;
+        }
+        final ordered = store.entries.toList()
+          ..sort((a, b) => savedAt(a.value).compareTo(savedAt(b.value)));
+        for (final entry in ordered.take(store.length - _maxEntries)) {
+          store.remove(entry.key);
+        }
+      }
+      final snapshot = Map<String, dynamic>.from(store);
+      _queue = _queue.then((_) async {
+        try {
+          final file = await _file();
+          if (file == null) return;
+          final temporary = File('${file.path}.tmp');
+          await temporary.writeAsString(jsonEncode(snapshot), flush: true);
+          await temporary.rename(file.path);
+        } catch (_) {
+          // A cache write must never block or break stream selection.
+        }
+      });
+      await _queue;
+    } catch (_) {}
+  }
+}
+
 /// Reads the public Stremio Addon protocol. Direct HTTP(S) sources are
 /// forwarded to ExoPlayer; magnet, infoHash and .torrent sources are handed to
 /// KM's bundled BitTorrent bridge, which streams the selected video file into
@@ -309,6 +493,40 @@ class KmStremioAddonClient {
   }
 
   Future<List<_KmStremioCandidate>> _queryAddon({
+    required String rawUrl,
+    required String mediaType,
+    required String contentId,
+    required int sourceOrder,
+    String? preferredAudioLanguage,
+  }) async {
+    final cacheKey = _KmStremioStreamCache.keyFor(
+      '$rawUrl|$mediaType|$contentId|${preferredAudioLanguage ?? ''}',
+    );
+    final cached = await _KmStremioStreamCache.read(
+      cacheKey,
+      ttl: const Duration(minutes: 10),
+      maxAge: const Duration(hours: 24),
+      sourceOrder: sourceOrder,
+    );
+    if (cached != null && cached.isFresh) return cached.candidates;
+
+    final result = await _queryAddonNetwork(
+      rawUrl: rawUrl,
+      mediaType: mediaType,
+      contentId: contentId,
+      sourceOrder: sourceOrder,
+      preferredAudioLanguage: preferredAudioLanguage,
+    );
+    if (result.isNotEmpty) {
+      await _KmStremioStreamCache.write(cacheKey, result);
+      return result;
+    }
+    // When an addon is temporarily offline, retain its last useful stream list
+    // for up to a day instead of leaving the user with an empty source picker.
+    return cached?.candidates ?? result;
+  }
+
+  Future<List<_KmStremioCandidate>> _queryAddonNetwork({
     required String rawUrl,
     required String mediaType,
     required String contentId,
