@@ -1074,7 +1074,7 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
           const Text('Episódios', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900)),
           const SizedBox(height: 10),
           SizedBox(
-            height: tv ? 290 : 246, // Cartões de episódios incluem imagem 16:9, título, descrição e padding.
+            height: tv ? 270 : 236,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               itemCount: _episodes.length,
