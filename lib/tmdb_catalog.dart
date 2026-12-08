@@ -887,23 +887,46 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
           }).catchError((_) => originalTitle);
       final additionalSubtitlesFuture = subtitleSearchTitleFuture.then((searchTitle) async {
         final filename = searchTitle.trim().isEmpty ? null : searchTitle.trim();
-        final subtitles = await opensubtitlesClient.findPortugueseSubtitles(
+        var subtitles = await opensubtitlesClient.findPortugueseSubtitles(
           imdbId: subtitleLookupId,
           mediaType: mediaType,
           seasonNumber: seasonNumber,
           episodeNumber: episodeNumber,
           filename: filename,
         );
-        if (subtitles.isNotEmpty || subtitleLookupId == tmdbSubtitleId) {
-          return subtitles;
+        if (subtitles.isEmpty && subtitleLookupId != tmdbSubtitleId) {
+          subtitles = await opensubtitlesClient.findPortugueseSubtitles(
+            imdbId: tmdbSubtitleId,
+            mediaType: mediaType,
+            seasonNumber: seasonNumber,
+            episodeNumber: episodeNumber,
+            filename: filename,
+          );
         }
-        return opensubtitlesClient.findPortugueseSubtitles(
-          imdbId: tmdbSubtitleId,
+        if (subtitles.isNotEmpty) return subtitles;
+        // If title-only matching misses, retry with the selected release name,
+        // which may carry the exact English filename used by the subtitle source.
+        final availableStreams = await streamsFuture;
+        final releaseFilename = availableStreams.isNotEmpty
+            ? availableStreams.first.title.trim() : '';
+        if (releaseFilename.isEmpty || releaseFilename == filename) return subtitles;
+        subtitles = await opensubtitlesClient.findPortugueseSubtitles(
+          imdbId: subtitleLookupId,
           mediaType: mediaType,
           seasonNumber: seasonNumber,
           episodeNumber: episodeNumber,
-          filename: filename,
+          filename: releaseFilename,
         );
+        if (subtitles.isEmpty && subtitleLookupId != tmdbSubtitleId) {
+          subtitles = await opensubtitlesClient.findPortugueseSubtitles(
+            imdbId: tmdbSubtitleId,
+            mediaType: mediaType,
+            seasonNumber: seasonNumber,
+            episodeNumber: episodeNumber,
+            filename: releaseFilename,
+          );
+        }
+        return subtitles;
       }).catchError((_) => <KmMediaSubtitle>[]);
 
       List<KmMediaStream> stremioStreams;
