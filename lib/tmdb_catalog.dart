@@ -746,6 +746,7 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
           ? imdbId
           : 'tmdb:${widget.item.id}';
       var stremioStreams = <KmMediaStream>[];
+      var addonSubtitles = <KmMediaSubtitle>[];
       final addonUrls = await KmStremioAddonSettings.load();
       if (addonUrls.isNotEmpty) {
         final client = KmStremioAddonClient();
@@ -757,6 +758,14 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
             seasonNumber: seasonNumber,
             episodeNumber: episodeNumber,
             preferredAudioLanguage: (_data?['original_language'] ?? '').toString(),
+          );
+          // Ask every enabled addon that advertises the subtitles resource.
+          addonSubtitles = await client.findSubtitles(
+            manifestUrls: addonUrls,
+            imdbId: stremioId,
+            mediaType: widget.item.kind == KmMediaKind.movie ? 'movie' : 'series',
+            seasonNumber: seasonNumber,
+            episodeNumber: episodeNumber,
           );
         } finally { client.dispose(); }
       }
@@ -781,7 +790,7 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
       for (final stream in stremioStreams) {
         if (!stream.isDirectHttp && !stream.isTorrent) continue;
         final mergedSubtitles = <String, KmMediaSubtitle>{
-          for (final subtitle in [...stream.subtitles, ...portugueseSubtitles])
+          for (final subtitle in [...stream.subtitles, ...addonSubtitles, ...portugueseSubtitles])
             subtitle.url: subtitle,
         }.values.toList();
         // Torrentio can return several files from the same infoHash. Keep
