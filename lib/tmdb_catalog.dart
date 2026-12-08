@@ -2246,11 +2246,23 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
   }
 
   Future<void> _seekTo(int position) async {
-    final upperBound = _durationMs > 0 ? _durationMs : 86400000;
-    final safe = position.clamp(0, upperBound).toInt();
+    // Do not issue a seek while the source has not published its real timeline:
+    // using an artificial 24-hour duration can make ExoPlayer jump to zero.
+    if (!mounted || _durationMs <= 0) return;
+    final safe = position.clamp(0, _durationMs).toInt();
     try {
       await _channel.invokeMethod('seekNative', {'positionMs': safe});
-      setState(() => _positionMs = safe);
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      final state = await _channel.invokeMapMethod<String, dynamic>('nativeState');
+      if (!mounted) return;
+      final actual = (state?['positionMs'] as num?)?.toInt();
+      final duration = (state?['durationMs'] as num?)?.toInt() ?? _durationMs;
+      setState(() {
+        _positionMs = actual != null && (actual - safe).abs() < 2500
+            ? actual
+            : safe;
+        if (duration > 0) _durationMs = duration;
+      });
     } catch (_) {}
   }
 
