@@ -4882,11 +4882,21 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _musicPauseOrResume() async {
-    if (_nativePlaying) {
+    Map<String, dynamic>? nativeState;
+    try {
+      nativeState = await _newPipeChannel
+          .invokeMapMethod<String, dynamic>('nativeState')
+          .timeout(const Duration(seconds: 2));
+    } catch (_) {}
+    final nativeError = (nativeState?['error'] ?? '').toString().trim();
+    final actuallyPlaying = nativeState?['playing'] == true &&
+        nativeState?['ended'] != true && nativeError.isEmpty;
+    if (actuallyPlaying) {
       await _newPipeChannel.invokeMethod('pauseNative');
+      _nativePlaying = false;
     } else {
-      // Clear stale Flutter-side error/buffering flags before asking ExoPlayer
-      // to resume. The native bridge also re-prepares ended/idle media.
+      // Do not trust a stale Flutter flag after ExoPlayer ended or errored.
+      // Clear recovery state and let the native bridge re-prepare the item.
       _nativeErrorSince = null;
       _nativeBufferingSince = null;
       _nativeLastRecoveryAt = null;
