@@ -12,6 +12,7 @@ import com.google.android.exoplayer2.MediaItem
 import com.google.android.exoplayer2.Player
 import com.google.android.exoplayer2.trackselection.TrackSelectionOverride
 import com.google.android.exoplayer2.PlaybackException
+import com.google.android.exoplayer2.video.VideoSize
 import com.google.android.exoplayer2.source.MediaSource
 import com.google.android.exoplayer2.source.MergingMediaSource
 import com.google.android.exoplayer2.source.DefaultMediaSourceFactory
@@ -36,6 +37,9 @@ internal object KMNativePlayer {
     private val views = linkedSetOf<PlayerView>()
     @Volatile private var playbackRequested = false
     private var lastError: String? = null
+    @Volatile private var renderedFirstVideoFrame = false
+    @Volatile private var renderedVideoWidth = 0
+    @Volatile private var renderedVideoHeight = 0
     @Volatile private var subtitleTextSize = 0.052f
 
     private fun applySubtitleStyle(view: PlayerView) {
@@ -85,6 +89,13 @@ internal object KMNativePlayer {
             }
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_READY) lastError = null
+            }
+            override fun onRenderedFirstFrame() {
+                renderedFirstVideoFrame = true
+            }
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                renderedVideoWidth = videoSize.width
+                renderedVideoHeight = videoSize.height
             }
         })
         exoPlayer = p
@@ -150,6 +161,9 @@ internal object KMNativePlayer {
         args["audioMimeType"]?.toString()?.takeIf { it.isNotBlank() }?.let { builder.setMimeType(it) }
         val audioSource = factory.createMediaSource(builder.build())
         lastError = null
+        renderedFirstVideoFrame = false
+        renderedVideoWidth = 0
+        renderedVideoHeight = 0
         p.setMediaSource(audioSource)
         p.prepare()
         val start = (args["startPositionMs"] as? Number)?.toLong() ?: 0L
@@ -199,6 +213,9 @@ internal object KMNativePlayer {
             MergingMediaSource(true, videoSource, factory.createMediaSource(audioBuilder.build()))
         } else videoSource
         lastError = null
+        renderedFirstVideoFrame = false
+        renderedVideoWidth = 0
+        renderedVideoHeight = 0
         p.setMediaSource(source)
         p.prepare()
         val start = (args["startPositionMs"] as? Number)?.toLong() ?: 0L
@@ -274,7 +291,10 @@ internal object KMNativePlayer {
             "ready" to false, "playing" to false, "playWhenReady" to playbackRequested,
             "playbackState" to Player.STATE_IDLE, "buffering" to false,
             "positionMs" to 0L, "durationMs" to 0L, "ended" to false,
-            "error" to (lastError ?: "")
+            "error" to (lastError ?: ""),
+            "renderedFirstFrame" to renderedFirstVideoFrame,
+            "videoWidth" to renderedVideoWidth,
+            "videoHeight" to renderedVideoHeight
         )
         val duration = p.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
         return mapOf(
@@ -288,7 +308,10 @@ internal object KMNativePlayer {
             "positionMs" to p.currentPosition,
             "durationMs" to duration,
             "ended" to (p.playbackState == Player.STATE_ENDED),
-            "error" to (lastError ?: "")
+            "error" to (lastError ?: ""),
+            "renderedFirstFrame" to renderedFirstVideoFrame,
+            "videoWidth" to renderedVideoWidth,
+            "videoHeight" to renderedVideoHeight
         )
     }
 
