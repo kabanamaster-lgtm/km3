@@ -58,7 +58,7 @@ jobs:
         with:
           ref: ${{ github.ref }}
       - name: Check Android Gradle helper scripts
-        run: python3 -m py_compile tools/configure_newpipe_gradle.py tools/configure_km_release_signing.py
+        run: python3 -m py_compile tools/configure_newpipe_gradle.py tools/configure_km_release_signing.py tools/configure_km_launch_theme.py
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
@@ -94,6 +94,7 @@ jobs:
           python3 -m pip install --user Pillow
           python3 tools/generate_launcher_icon.py
           dart run flutter_launcher_icons
+          python3 tools/configure_km_launch_theme.py
       - name: Compile Android Kotlin and Java sources without packaging an APK
         working-directory: android
         run: ./gradlew :app:compileReleaseKotlin :app:compileReleaseJavaWithJavac --no-daemon

@@ -57,6 +57,7 @@ jobs:
           mkdir -p android/app/src/main/java
           cp -R tools/torrentstream/src/main/java/com android/app/src/main/java/
           python3 tools/configure_newpipe_gradle.py
+          python3 tools/configure_km_launch_theme.py
 
       - name: Flutter version
         run: flutter --version
