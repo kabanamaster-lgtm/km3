@@ -3097,6 +3097,7 @@ class _KmTrailerScreenState extends State<KmTrailerScreen> {
   int _nativeDurationMs = 0;
   Timer? _nativePollTimer;
   static const MethodChannel _nativeChannel = MethodChannel('km.newpipe/extractor');
+  static final Map<String, Map<String, dynamic>> _nativeTrailerCache = {};
 
   @override
   void initState() {
@@ -3112,15 +3113,50 @@ class _KmTrailerScreenState extends State<KmTrailerScreen> {
     unawaited(_loadTrailer());
   }
 
+  DateTime? _nativeUrlExpiry(String rawUrl) {
+    final uri = Uri.tryParse(rawUrl);
+    final seconds = int.tryParse(uri?.queryParameters['expire'] ?? '');
+    return seconds == null
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(seconds * 1000);
+  }
+
+  void _cacheNativeTrailerSource(String key, Map<String, dynamic> source) {
+    final videoUrl = (source['videoUrl'] ?? '').toString();
+    final audioUrl = (source['audioUrl'] ?? '').toString();
+    final videoExpiry = _nativeUrlExpiry(videoUrl);
+    final audioExpiry = audioUrl.isEmpty ? videoExpiry : _nativeUrlExpiry(audioUrl);
+    if (videoExpiry == null || audioExpiry == null) return;
+    final expiry = videoExpiry.isBefore(audioExpiry) ? videoExpiry : audioExpiry;
+    if (!expiry.isAfter(DateTime.now().add(const Duration(minutes: 1)))) return;
+    _nativeTrailerCache[key] = {...source, 'expiresAt': expiry};
+    if (_nativeTrailerCache.length > 24) {
+      final oldest = _nativeTrailerCache.entries.reduce((a, b) {
+        final aExpiry = a.value['expiresAt'] as DateTime;
+        final bExpiry = b.value['expiresAt'] as DateTime;
+        return aExpiry.isBefore(bExpiry) ? a : b;
+      }).key;
+      _nativeTrailerCache.remove(oldest);
+    }
+  }
+
   Future<bool> _tryNativeTrailer(String videoId) async {
     if (defaultTargetPlatform != TargetPlatform.android) return false;
     try {
       setState(() { _nativeAndroid = true; _loading = true; _error = null; });
       await WidgetsBinding.instance.endOfFrame;
-      final extracted = await _nativeChannel.invokeMapMethod<String, dynamic>(
-        'extractYouTubeStreams',
-        {'videoId': videoId, 'maxHeight': 1080},
-      ).timeout(const Duration(seconds: 12));
+      final cacheKey = '$videoId|1080';
+      final cachedSource = _nativeTrailerCache[cacheKey];
+      final cachedExpiry = cachedSource?['expiresAt'] as DateTime?;
+      final fromCache = cachedSource != null && cachedExpiry != null &&
+          cachedExpiry.isAfter(DateTime.now().add(const Duration(minutes: 1)));
+      if (cachedSource != null && !fromCache) _nativeTrailerCache.remove(cacheKey);
+      final Map<String, dynamic>? extracted = fromCache
+          ? (Map<String, dynamic>.from(cachedSource)..remove('expiresAt'))
+          : await _nativeChannel.invokeMapMethod<String, dynamic>(
+              'extractYouTubeStreams',
+              {'videoId': videoId, 'maxHeight': 1080},
+            ).timeout(const Duration(seconds: 12));
       final videoUrl = (extracted?['videoUrl'] ?? '').toString().trim();
       final audioUrl = (extracted?['audioUrl'] ?? '').toString().trim();
       final videoUri = Uri.tryParse(videoUrl);
@@ -3140,6 +3176,9 @@ class _KmTrailerScreenState extends State<KmTrailerScreen> {
         await Future<void>.delayed(const Duration(milliseconds: 300));
         final state = await _nativeChannel.invokeMapMethod<String, dynamic>('nativeState');
         if (state?['renderedFirstFrame'] == true) {
+          if (!fromCache && extracted != null) {
+            _cacheNativeTrailerSource(cacheKey, extracted);
+          }
           if (!mounted) return false;
           setState(() {
             _loading = false;
