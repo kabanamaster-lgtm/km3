@@ -775,52 +775,74 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
       final stremioId = imdbId != null && RegExp(r'^tt[0-9]+$').hasMatch(imdbId)
           ? imdbId
           : 'tmdb:${widget.item.id}';
-      var stremioStreams = <KmMediaStream>[];
-      var addonSubtitles = <KmMediaSubtitle>[];
-      final addonUrls = await KmStremioAddonSettings.load();
-      if (addonUrls.isNotEmpty) {
-        final client = KmStremioAddonClient();
-        try {
-          stremioStreams = await client.findStreams(
-            manifestUrls: addonUrls,
-            mediaType: widget.item.kind == KmMediaKind.movie ? 'movie' : 'series',
-            imdbId: stremioId,
-            seasonNumber: seasonNumber,
-            episodeNumber: episodeNumber,
-            preferredAudioLanguage: (_data?['original_language'] ?? '').toString(),
-          );
-          // Ask every enabled addon that advertises the subtitles resource.
-          addonSubtitles = await client.findSubtitles(
-            manifestUrls: addonUrls,
-            imdbId: stremioId,
-            mediaType: widget.item.kind == KmMediaKind.movie ? 'movie' : 'series',
-            seasonNumber: seasonNumber,
-            episodeNumber: episodeNumber,
-          );
-        } finally { client.dispose(); }
-      }
+          final addonUrls = await KmStremioAddonSettings.load();
+      final mediaType = widget.item.kind == KmMediaKind.movie ? 'movie' : 'series';
+      final addonClient = KmStremioAddonClient();
       final opensubtitlesClient = KmStremioAddonClient();
-      List<KmMediaSubtitle> portugueseSubtitles = [];
-      if (imdbId != null && imdbId.startsWith('tt')) {
-        try {
-          portugueseSubtitles = await opensubtitlesClient.findPortugueseSubtitles(
-            imdbId: imdbId,
-            mediaType: widget.item.kind == KmMediaKind.movie ? 'movie' : 'series',
-            seasonNumber: seasonNumber,
-            episodeNumber: episodeNumber,
-          );
-        } finally {
-          opensubtitlesClient.dispose();
+
+      // Start all three source lookups (HDHUB, Torrentio and MediaFusion)
+      // concurrently inside findStreams. Subtitle lookups run alongside them,
+      // never in front of the first playable frame.
+      final streamsFuture = addonUrls.isEmpty
+          ? Future<List<KmMediaStream>>.value(<KmMediaStream>[])
+          : addonClient.findStreams(
+              manifestUrls: addonUrls,
+              mediaType: mediaType,
+              imdbId: stremioId,
+              seasonNumber: seasonNumber,
+              episodeNumber: episodeNumber,
+              preferredAudioLanguage: (_data?['original_language'] ?? '').toString(),
+            );
+      final addonSubtitleFuture = addonUrls.isEmpty
+          ? Future<List<KmMediaSubtitle>>.value(<KmMediaSubtitle>[])
+          : addonClient.findSubtitles(
+              manifestUrls: addonUrls,
+              imdbId: stremioId,
+              mediaType: mediaType,
+              seasonNumber: seasonNumber,
+              episodeNumber: episodeNumber,
+            );
+      final openSubtitleFuture = imdbId != null && imdbId.startsWith('tt')
+          ? opensubtitlesClient.findPortugueseSubtitles(
+              imdbId: imdbId,
+              mediaType: mediaType,
+              seasonNumber: seasonNumber,
+              episodeNumber: episodeNumber,
+            )
+          : Future<List<KmMediaSubtitle>>.value(<KmMediaSubtitle>[]);
+
+      final additionalSubtitlesFuture =
+          Future.wait<List<KmMediaSubtitle>>([
+        addonSubtitleFuture,
+        openSubtitleFuture,
+      ]).then((batches) {
+        final unique = <String, KmMediaSubtitle>{};
+        for (final subtitle in batches.expand((batch) => batch)) {
+          unique.putIfAbsent(subtitle.url, () => subtitle);
         }
-      } else {
-        opensubtitlesClient.dispose();
+        return KmMediaRules.prioritizePortuguese(unique.values);
+      }).catchError((_) => <KmMediaSubtitle>[]);
+
+      List<KmMediaStream> stremioStreams;
+      try {
+        stremioStreams = await streamsFuture;
+      } catch (_) {
+        unawaited(additionalSubtitlesFuture.whenComplete(() {
+          addonClient.dispose();
+          opensubtitlesClient.dispose();
+        }));
+        rethrow;
       }
+      unawaited(additionalSubtitlesFuture.whenComplete(() {
+        addonClient.dispose();
+        opensubtitlesClient.dispose();
+      }));
       if (!mounted) return;
       final combined = <String, KmMediaStream>{};
       for (final stream in stremioStreams) {
         if (!stream.isDirectHttp && !stream.isTorrent) continue;
         final mergedSubtitles = <String, KmMediaSubtitle>{
-          for (final subtitle in [...stream.subtitles, ...addonSubtitles, ...portugueseSubtitles])
+          for (final subtitle in stream.subtitles)
             subtitle.url: subtitle,
         }.values.toList();
         // Torrentio can return several files from the same infoHash. Keep
@@ -858,6 +880,7 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
         builder: (_) => KmMediaPlayerScreen(
           title: playbackTitle,
           streams: playableStreams,
+          additionalSubtitles: additionalSubtitlesFuture,
           preferredAudioLanguage: (_data?['original_language'] ?? '').toString(),
           wideLayout: widget.wideLayout,
           restorePortrait: MediaQuery.orientationOf(context) == Orientation.portrait,
@@ -1791,12 +1814,14 @@ class KmMediaPlayerScreen extends StatefulWidget {
     super.key,
     required this.title,
     required this.streams,
+    this.additionalSubtitles,
     this.preferredAudioLanguage = '',
     this.wideLayout = false,
     this.restorePortrait = true,
   });
   final String title;
   final List<KmMediaStream> streams;
+  final Future<List<KmMediaSubtitle>>? additionalSubtitles;
   final String preferredAudioLanguage;
   final bool wideLayout;
   final bool restorePortrait;
@@ -1810,6 +1835,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
   Timer? _pollTimer;
   Timer? _hideTimer;
   Timer? _bufferingTimer;
+  late List<KmMediaStream> _streams;
   int _sourceIndex = 0;
   int _positionMs = 0;
   int _durationMs = 0;
@@ -1834,7 +1860,9 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
   @override
   void initState() {
     super.initState();
-    _selectedSubtitle = _preferredSubtitleFor(widget.streams.first);
+    _streams = List<KmMediaStream>.of(_streams);
+    _selectedSubtitle = _preferredSubtitleFor(_streams.first);
+    _loadAdditionalSubtitles();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       // Only a portrait Android session is rotated for films/episodes. The
@@ -1855,6 +1883,39 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
     _scheduleHide();
   }
 
+  void _loadAdditionalSubtitles() {
+    final future = widget.additionalSubtitles;
+    if (future == null) return;
+    unawaited(future.then((additional) {
+      if (!mounted || additional.isEmpty) return;
+      setState(() {
+        _streams = _streams.map((stream) {
+          final unique = <String, KmMediaSubtitle>{
+            for (final subtitle in stream.subtitles) subtitle.url: subtitle,
+          };
+          for (final subtitle in additional) {
+            unique.putIfAbsent(subtitle.url, () => subtitle);
+          }
+          return KmMediaStream(
+            name: stream.name,
+            title: stream.title,
+            url: stream.url,
+            quality: stream.quality,
+            qualityHeight: stream.qualityHeight,
+            addon: stream.addon,
+            subtitles: KmMediaRules.prioritizePortuguese(unique.values),
+            requestHeaders: stream.requestHeaders,
+            torrentUri: stream.torrentUri,
+            infoHash: stream.infoHash,
+            fileIndex: stream.fileIndex,
+            seedCount: stream.seedCount,
+            originalAudio: stream.originalAudio,
+          );
+        }).toList();
+      });
+    }).catchError((_) {}));
+  }
+
   bool _forcedLandscape = false;
 
   Future<void> _restorePlayerPreferences() async {
@@ -1866,7 +1927,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
     _videoResizeMode = (saved['videoResizeMode'] ?? 'fit').toString();
     _preferredSubtitleLanguage = (saved['subtitleLanguage'] ?? '').toString();
     _preferredAudioTrack = (saved['audioTrack'] ?? '').toString();
-    final stream = widget.streams.first;
+    final stream = _streams.first;
     _selectedSubtitle = _preferredSubtitleFor(stream);
     setState(() {});
   }
@@ -1942,7 +2003,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
       _bufferingTimer = null;
       if (!mounted || !_buffering || _sourcePromptShown || _switching) return;
       _sourcePromptShown = true;
-      if (_sourceIndex + 1 < widget.streams.length) {
+      if (_sourceIndex + 1 < _streams.length) {
         // A source that remains stalled after becoming ready is treated as
         // unhealthy; automatically continue to the next ranked source.
         unawaited(_startAt(
@@ -1957,7 +2018,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
   }
 
   Future<void> _startAt(int index, {int startPositionMs = 0, bool playWhenReady = true}) async {
-    if (index < 0 || index >= widget.streams.length || _switching) return;
+    if (index < 0 || index >= _streams.length || _switching) return;
     if (!mounted) return;
     final requestedSourceChanged = index != _sourceIndex;
     _switching = true;
@@ -1972,8 +2033,8 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
       _error = null;
     });
     String lastError = 'A fonte não respondeu a tempo.';
-    for (var candidate = index; candidate < widget.streams.length; candidate++) {
-      final stream = widget.streams[candidate];
+    for (var candidate = index; candidate < _streams.length; candidate++) {
+      final stream = _streams[candidate];
       if (!stream.isDirectHttp && !stream.isTorrent) continue;
       try {
         if (!mounted) { _switching = false; return; }
@@ -2020,35 +2081,68 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
           await _channel.invokeMethod('playNative', args)
               .timeout(const Duration(seconds: 12));
         }
-        final maxAttempts = stream.isTorrent ? 120 : 30;
-        for (var attempt = 0; attempt < maxAttempts; attempt++) {
-          await Future.delayed(const Duration(milliseconds: 500));
-          final state = await _channel.invokeMapMethod<String, dynamic>('nativeState');
+        // READY only means that ExoPlayer accepted the media. Keep the
+        // loading state until an actual video frame has been rendered.
+        final readyDeadline = DateTime.now().add(
+          stream.isTorrent ? const Duration(seconds: 30) : const Duration(seconds: 10),
+        );
+        Map<String, dynamic>? readyState;
+        while (DateTime.now().isBefore(readyDeadline)) {
+          final state = await _channel
+              .invokeMapMethod<String, dynamic>('nativeState')
+              .timeout(const Duration(seconds: 2));
           final error = (state?['error'] ?? '').toString();
           if (error.isNotEmpty) throw Exception(error);
           if (state?['ready'] == true) {
-            if (!mounted) return;
-            setState(() {
-              _starting = false;
-              _buffering = state?['buffering'] == true;
-              _playing = state?['playing'] == true;
-              _playWhenReady = state?['playWhenReady'] == true;
-              _positionMs = (state?['positionMs'] as num?)?.toInt() ?? startPositionMs;
-              _durationMs = (state?['durationMs'] as num?)?.toInt() ?? 0;
-              _error = null;
-            });
-            _switching = false;
-            await _channel.invokeMethod('setSubtitleSize', {'size': _subtitleSize}).catchError((_) {});
-            await _channel.invokeMethod('setPlaybackSpeedNative', {'speed': _playbackSpeed}).catchError((_) {});
-            await _channel.invokeMethod('setVolumeNative', {'volume': _playerVolume}).catchError((_) {});
-            await _channel.invokeMethod('setVideoResizeModeNative', {'mode': _videoResizeMode}).catchError((_) {});
-            await _applySavedAudioTrack();
-            _watchBuffering(_buffering);
-            _scheduleHide();
-            return;
+            readyState = state;
+            break;
           }
+          await Future<void>.delayed(const Duration(milliseconds: 350));
         }
-        throw TimeoutException('Tempo de ligação excedido.');
+        if (readyState == null) {
+          throw TimeoutException('O servidor não ficou pronto a tempo.');
+        }
+
+        final frameDeadline = DateTime.now().add(
+          stream.isTorrent ? const Duration(seconds: 10) : const Duration(seconds: 8),
+        );
+        Map<String, dynamic>? frameState;
+        while (DateTime.now().isBefore(frameDeadline)) {
+          final state = await _channel
+              .invokeMapMethod<String, dynamic>('nativeState')
+              .timeout(const Duration(seconds: 2));
+          final error = (state?['error'] ?? '').toString();
+          if (error.isNotEmpty) throw Exception(error);
+          final width = (state?['videoWidth'] as num?)?.toInt() ?? 0;
+          final height = (state?['videoHeight'] as num?)?.toInt() ?? 0;
+          if (state?['renderedFirstFrame'] == true && width > 0 && height > 0) {
+            frameState = state;
+            break;
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 250));
+        }
+        if (frameState == null) {
+          throw TimeoutException('A fonte não apresentou a primeira imagem.');
+        }
+        if (!mounted) { _switching = false; return; }
+        setState(() {
+          _starting = false;
+          _buffering = frameState?['buffering'] == true;
+          _playing = frameState?['playing'] == true;
+          _playWhenReady = frameState?['playWhenReady'] == true;
+          _positionMs = (frameState?['positionMs'] as num?)?.toInt() ?? startPositionMs;
+          _durationMs = (frameState?['durationMs'] as num?)?.toInt() ?? 0;
+          _error = null;
+        });
+        _switching = false;
+        await _channel.invokeMethod('setSubtitleSize', {'size': _subtitleSize}).catchError((_) {});
+        await _channel.invokeMethod('setPlaybackSpeedNative', {'speed': _playbackSpeed}).catchError((_) {});
+        await _channel.invokeMethod('setVolumeNative', {'volume': _playerVolume}).catchError((_) {});
+        await _channel.invokeMethod('setVideoResizeModeNative', {'mode': _videoResizeMode}).catchError((_) {});
+        await _applySavedAudioTrack();
+        _watchBuffering(_buffering);
+        _scheduleHide();
+        return;
       } catch (error) {
         if (!mounted) { _switching = false; return; }
         lastError = error.toString().replaceFirst('Exception: ', '');
@@ -2081,7 +2175,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
         // If a source fails after playback has started, try the next
         // compatible source automatically. Preserve the current position
         // and the player's play/pause intent.
-        if (_sourceIndex + 1 < widget.streams.length) {
+        if (_sourceIndex + 1 < _streams.length) {
           await _startAt(
             _sourceIndex + 1,
             startPositionMs: _positionMs,
@@ -2127,7 +2221,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
   }
 
   Future<void> _selectSource(int selected) async {
-    if (!mounted || selected < 0 || selected >= widget.streams.length) return;
+    if (!mounted || selected < 0 || selected >= _streams.length) return;
 
     // Read ExoPlayer immediately before switching. The Flutter "playing"
     // flag can be false while a stream is buffering even though playback
@@ -2177,7 +2271,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
                   padding: EdgeInsets.fromLTRB(20, 20, 20, 12),
                   child: Text('Escolher servidor', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w900)),
                 ),
-                for (var i = 0; i < widget.streams.length; i++)
+                for (var i = 0; i < _streams.length; i++)
                   Card(
                     color: i == _sourceIndex ? _accent.withOpacity(0.16) : const Color(0xFF202020),
                     margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
@@ -2190,15 +2284,15 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
                         color: i == _sourceIndex ? _accent : Colors.white70,
                       ),
                       title: Text(
-                        widget.streams[i].name,
+                        _streams[i].name,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
                       ),
                       subtitle: Text(
-                        '${widget.streams[i].quality} · ${widget.streams[i].addon}'
-                        '${widget.streams[i].seedCount == null ? '' : ' · ${widget.streams[i].seedCount} seeds'}'
-                        '${widget.streams[i].originalAudio ? ' · Áudio original' : ''}',
+                        '${_streams[i].quality} · ${_streams[i].addon}'
+                        '${_streams[i].seedCount == null ? '' : ' · ${_streams[i].seedCount} seeds'}'
+                        '${_streams[i].originalAudio ? ' · Áudio original' : ''}',
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(color: Colors.white60, fontSize: 12),
@@ -2223,7 +2317,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
 
   Future<void> _showSubtitles() async {
     var sheetSubtitleSize = _subtitleSize;
-    final availableSubtitles = widget.streams[_sourceIndex].subtitles;
+    final availableSubtitles = _streams[_sourceIndex].subtitles;
     final selected = await showModalBottomSheet<String>(
       context: context,
       backgroundColor: const Color(0xFF151515),
@@ -2445,7 +2539,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
           ListTile(leading: const Icon(Icons.aspect_ratio, color: Colors.white70), title: const Text('Tamanho da imagem', style: TextStyle(color: Colors.white, fontSize: 16)), onTap: () { Navigator.pop(context); _showVideoFit(); }),
           const Divider(color: Colors.white12, height: 12),
           ListTile(leading: const Icon(Icons.refresh, color: Colors.white70), title: const Text('Reiniciar fonte atual', style: TextStyle(color: Colors.white, fontSize: 16)), onTap: () { Navigator.pop(context); _startAt(_sourceIndex, startPositionMs: 0, playWhenReady: true); }),
-          ListTile(leading: const Icon(Icons.skip_next, color: Colors.white70), title: const Text('Tentar próxima fonte', style: TextStyle(color: Colors.white, fontSize: 16)), onTap: () { Navigator.pop(context); if (_sourceIndex + 1 < widget.streams.length) { _startAt(_sourceIndex + 1, startPositionMs: _positionMs, playWhenReady: _playing); } else { _showSources(); } }),
+          ListTile(leading: const Icon(Icons.skip_next, color: Colors.white70), title: const Text('Tentar próxima fonte', style: TextStyle(color: Colors.white, fontSize: 16)), onTap: () { Navigator.pop(context); if (_sourceIndex + 1 < _streams.length) { _startAt(_sourceIndex + 1, startPositionMs: _positionMs, playWhenReady: _playing); } else { _showSources(); } }),
           ListTile(leading: const Icon(Icons.replay, color: Colors.white70), title: const Text('Voltar ao início', style: TextStyle(color: Colors.white, fontSize: 16)), onTap: () { Navigator.pop(context); _seekTo(0); }),
         ],
       ),
@@ -2663,7 +2757,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
                   Row(children: [
                     Text(_time(_positionMs), style: const TextStyle(color: Colors.white70, fontSize: 11)),
                     const Spacer(),
-                    Text('${_sourceIndex + 1}/${widget.streams.length} · ${widget.streams[_sourceIndex].quality}',
+                    Text('${_sourceIndex + 1}/${_streams.length} · ${_streams[_sourceIndex].quality}',
                       style: const TextStyle(color: Colors.white54, fontSize: 10)),
                     const Spacer(),
                     Text(_time(_durationMs), style: const TextStyle(color: Colors.white70, fontSize: 11)),
@@ -2706,7 +2800,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
                       icon: const Icon(Icons.tune_rounded, color: Colors.white70),
                     ),
                     const Spacer(),
-                    Flexible(child: Text(widget.streams[_sourceIndex].name,
+                    Flexible(child: Text(_streams[_sourceIndex].name,
                       maxLines: 1, overflow: TextOverflow.ellipsis,
                       style: const TextStyle(color: Colors.white60, fontSize: 10))),
                   ]),
