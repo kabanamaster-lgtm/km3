@@ -781,11 +781,8 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
   }
 
   Future<void> _loadEnglishTrailerFallback() async {
-    final hasTrailer = _videos.any((video) =>
-        (video['site'] ?? '').toString().toLowerCase() == 'youtube' &&
-        (video['key'] ?? '').toString().trim().isNotEmpty &&
-        (video['type'] ?? '').toString().toLowerCase() == 'trailer');
-    if (hasTrailer) return;
+    // Always merge the English-language TMDb video results. This gives the
+    // selector more official candidates even when a localized trailer exists.
     try {
       final fallback = await widget.api.videoResults(widget.item, language: 'en-US');
       if (!mounted || fallback.isEmpty) return;
@@ -809,8 +806,10 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
             final official = video['official'] == true ||
                 (video['name'] ?? '').toString().toLowerCase().contains('official');
             final language = (video['iso_639_1'] ?? '').toString().toLowerCase();
+            final size = (video['size'] as num?)?.toInt() ?? 0;
             return (type == 'trailer' ? 0 : 10) +
-                (language == 'en' ? 0 : 2) + (official ? 0 : 1);
+                (language == 'en' ? 0 : 2) + (official ? 0 : 1) -
+                (size >= 1080 ? 1 : 0);
           }
           return rank(a).compareTo(rank(b));
         });
@@ -1007,9 +1006,17 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
               (video['type'] ?? '').toString().toLowerCase()) &&
           (video['key'] ?? '').toString().trim().isNotEmpty).toList()
         ..sort((a, b) {
-          final aOfficial = (a['name'] ?? '').toString().toLowerCase().contains('official');
-          final bOfficial = (b['name'] ?? '').toString().toLowerCase().contains('official');
-          return (aOfficial ? 0 : 1).compareTo(bOfficial ? 0 : 1);
+          int rank(Map<String, dynamic> video) {
+            final type = (video['type'] ?? '').toString().toLowerCase();
+            final official = video['official'] == true ||
+                (video['name'] ?? '').toString().toLowerCase().contains('official');
+            final language = (video['iso_639_1'] ?? '').toString().toLowerCase();
+            final size = (video['size'] as num?)?.toInt() ?? 0;
+            return (type == 'trailer' ? 0 : 10) +
+                (language == 'en' ? 0 : 2) + (official ? 0 : 1) -
+                (size >= 1080 ? 1 : 0);
+          }
+          return rank(a).compareTo(rank(b));
         });
       final candidateKeys = officialTrailers
           .map((video) => (video['key'] ?? '').toString().trim())
