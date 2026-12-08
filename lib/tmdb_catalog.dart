@@ -1997,13 +1997,15 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
             subtitle.language.toLowerCase() == wanted) return subtitle;
       }
     }
-    // Auto-apply English only. If no English match exists, keep the player
-    // clean and leave every OpenSubtitles result available in the subtitle menu.
+    // Portuguese is the default subtitle language for KM.
+    // If OpenSubtitles has no Portuguese match, leave subtitles off and
+    // preserve every available OpenSubtitles result in the selection menu.
     for (final subtitle in subtitles) {
-      final language = (subtitle.lang ?? '').toLowerCase();
-      if (language == 'eng' || language == 'en' ||
-          language == 'english' ||
-          subtitle.language.toLowerCase().contains('english')) {
+      final language = (subtitle.lang ?? '').toLowerCase().replaceAll('_', '-');
+      final label = subtitle.language.toLowerCase();
+      if (language == 'pt' || language == 'por' ||
+          language == 'pt-br' || language == 'pt-pt' ||
+          label.contains('portuguese') || label.contains('português')) {
         return subtitle;
       }
     }
@@ -3168,7 +3170,7 @@ class _KmTrailerScreenState extends State<KmTrailerScreen> {
 ).hasMatch(imdbId)
           ? imdbId
           : 'tmdb:${widget.item.id}';
-      final additionalSubtitlesFuture = opensubtitlesClient.findEnglishSubtitles(
+      final additionalSubtitlesFuture = opensubtitlesClient.findPortugueseSubtitles(
         imdbId: subtitleLookupId,
         mediaType: mediaType,
         seasonNumber: seasonNumber,
@@ -4366,13 +4368,15 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
             subtitle.language.toLowerCase() == wanted) return subtitle;
       }
     }
-    // Auto-apply English only. If no English match exists, keep the player
-    // clean and leave every OpenSubtitles result available in the subtitle menu.
+    // Portuguese is the default subtitle language for KM.
+    // If OpenSubtitles has no Portuguese match, leave subtitles off and
+    // preserve every available OpenSubtitles result in the selection menu.
     for (final subtitle in subtitles) {
-      final language = (subtitle.lang ?? '').toLowerCase();
-      if (language == 'eng' || language == 'en' ||
-          language == 'english' ||
-          subtitle.language.toLowerCase().contains('english')) {
+      final language = (subtitle.lang ?? '').toLowerCase().replaceAll('_', '-');
+      final label = subtitle.language.toLowerCase();
+      if (language == 'pt' || language == 'por' ||
+          language == 'pt-br' || language == 'pt-pt' ||
+          label.contains('portuguese') || label.contains('português')) {
         return subtitle;
       }
     }
