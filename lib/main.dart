@@ -456,6 +456,33 @@ class _VideoGlowPainter extends CustomPainter {
       oldDelegate.animation != animation || oldDelegate.accent != accent;
 }
 
+void _ensureFocusedItemVisible(BuildContext context) {
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (!context.mounted) return;
+    final target = context.findRenderObject();
+    if (target == null || !target.attached) return;
+    final viewport = RenderAbstractViewport.maybeOf(target);
+    final scrollable = Scrollable.maybeOf(context);
+    if (viewport == null || scrollable == null) return;
+    final position = scrollable.position;
+    if (!position.hasContentDimensions) return;
+    final leading = viewport.getOffsetToReveal(target, 0).offset;
+    final trailing = viewport.getOffsetToReveal(target, 1).offset;
+    final current = position.pixels;
+    final visibleEnd = current + position.viewportDimension;
+    // Do not animate the list on every focus hop. Scroll only when the
+    // focused card is actually outside the visible viewport.
+    if (leading < current - 2 || trailing > visibleEnd + 2) {
+      unawaited(Scrollable.ensureVisible(
+        context,
+        duration: const Duration(milliseconds: 110),
+        curve: Curves.easeOutCubic,
+        alignment: 0.35,
+      ));
+    }
+  });
+}
+
 class _CardBtn extends StatefulWidget {
   final Widget child;
   final VoidCallback onTap;
@@ -490,10 +517,7 @@ class _CardBtnState extends State<_CardBtn> {
       onFocusChange: (f) {
         setState(() => _focus = f);
         widget.onFocusChange?.call(f);
-        if (f && mounted) {
-          Scrollable.ensureVisible(context,
-              duration: const Duration(milliseconds: 140), alignment: 0.35);
-        }
+        if (f && mounted) _ensureFocusedItemVisible(context);
       },
       canRequestFocus: true,
       skipTraversal: false,
@@ -8733,13 +8757,7 @@ Future<void> activateForTab() async {
           canRequestFocus: true,
           skipTraversal: false,
           onFocusChange: (focused) {
-            if (focused) {
-              Scrollable.ensureVisible(
-                context,
-                duration: const Duration(milliseconds: 140),
-                alignment: 0.35,
-              );
-            }
+            if (focused) _ensureFocusedItemVisible(context);
           },
           child: Builder(builder: (context) {
             final focused = Focus.of(context).hasFocus;
