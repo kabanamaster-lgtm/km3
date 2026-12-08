@@ -2455,6 +2455,15 @@ class _HomeScreenState extends State<HomeScreen>
         ],
       );
 
+  void _jumpFavoritesToTopAfterUpdate() {
+    if (_tab != 7) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _tab == 7 && _scrollCtrl.hasClients) {
+        _scrollCtrl.jumpTo(0);
+      }
+    });
+  }
+
   bool _isFavTrack(KMTrack t) => _favTracks.any((x) => x.favKey == t.favKey);
 
   void _toggleFavTrack(KMTrack t) {
@@ -2467,6 +2476,7 @@ class _HomeScreenState extends State<HomeScreen>
       }
     });
     _saveFavs();
+    _jumpFavoritesToTopAfterUpdate();
   }
 
   bool _isFavAlbum(KMCollectionItem a) {
@@ -2488,6 +2498,7 @@ class _HomeScreenState extends State<HomeScreen>
       }
     });
     _saveFavs();
+    _jumpFavoritesToTopAfterUpdate();
   }
 
   void _toggleFavAlbum(KMCollectionItem a) {
@@ -2501,6 +2512,7 @@ class _HomeScreenState extends State<HomeScreen>
       }
     });
     _saveFavs();
+    _jumpFavoritesToTopAfterUpdate();
   }
 
   Future<void> _pauseMusicForTv() async {
@@ -5414,7 +5426,8 @@ class _HomeScreenState extends State<HomeScreen>
                                 ),
                               ),
                             ),
-                            if ((favAlbum && it.type == KMCollectionType.album) ||
+                            if ((favAlbum && (it.type == KMCollectionType.album ||
+                                    it.type == KMCollectionType.playlist)) ||
                                 it.type == KMCollectionType.artist)
                               Positioned(
                                 top: 6,
@@ -6176,6 +6189,7 @@ class _HomeScreenState extends State<HomeScreen>
       }
     });
     unawaited(_saveFavs());
+    _jumpFavoritesToTopAfterUpdate();
   }
 
   void _openSavedMedia(KmMediaItem item, bool tv) {
