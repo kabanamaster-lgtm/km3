@@ -5535,6 +5535,7 @@ class _HomeScreenState extends State<HomeScreen>
           SizedBox(
             height: art + 62,
             child: ListView.builder(
+              cacheExtent: w * 1.25,
               scrollDirection: Axis.horizontal,
               physics: const BouncingScrollPhysics(),
               itemCount: tracks.length,
