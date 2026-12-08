@@ -716,6 +716,7 @@ class KmMediaDetailsScreen extends StatefulWidget {
 }
 
 class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
+  static const MethodChannel _youtubeChannel = MethodChannel('km.newpipe/extractor');
   Map<String, dynamic>? _data;
   List<Map<String, dynamic>> _videos = [], _seasons = [], _episodes = [];
   bool _loading = true;
@@ -923,7 +924,7 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
         // NewPipe runs the YouTube search on its worker thread and avoids
         // waiting for the slower Dart search implementation on the common path.
         try {
-          final raw = await _channel.invokeListMethod<dynamic>(
+          final raw = await _youtubeChannel.invokeListMethod<dynamic>(
             'searchYouTube', {'query': query, 'limit': 10},
           ).timeout(const Duration(seconds: 6));
           final results = (raw ?? const <dynamic>[])
