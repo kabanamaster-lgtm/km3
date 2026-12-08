@@ -436,7 +436,9 @@ class KmStremioAddonClient {
     int? seasonNumber,
     int? episodeNumber,
   }) async {
-    if (!RegExp(r'^(tt[0-9]+|tmdb:[0-9]+)
+    if (!RegExp(r'^(tt[0-9]+|tmdb:[0-9]+)$').hasMatch(imdbId) ||
+        (mediaType != 'movie' && mediaType != 'series')) return [];
+    if (mediaType == 'series' &&
         (seasonNumber == null || episodeNumber == null)) return [];
     final contentId = mediaType == 'movie'
         ? imdbId
