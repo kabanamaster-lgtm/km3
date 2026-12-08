@@ -240,6 +240,9 @@ internal object KMNativePlayer {
         exoPlayer?.stop()
         exoPlayer?.clearMediaItems()
         lastError = null
+        renderedFirstVideoFrame = false
+        renderedVideoWidth = 0
+        renderedVideoHeight = 0
     }
 
     @Synchronized fun reportError(message: String) {
@@ -282,6 +285,9 @@ internal object KMNativePlayer {
             TorrentInputDataSource.Factory(torrent, torrentFileSize)
         ).createMediaSource(itemBuilder.build())
         lastError = null
+        renderedFirstVideoFrame = false
+        renderedVideoWidth = 0
+        renderedVideoHeight = 0
         p.setMediaSource(source)
         p.prepare()
         val start = (args?.get("startPositionMs") as? Number)?.toLong() ?: 0L
