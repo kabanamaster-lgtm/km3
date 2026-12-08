@@ -64,6 +64,7 @@ class KmTmdbCacheEntry {
 class _KmTmdbDiskCache {
   static const int _maxEntries = 80;
   static Map<String, dynamic>? _store;
+  static Future<Map<String, dynamic>>? _loading;
   static Future<void> _queue = Future.value();
 
   static Future<File?> _file() async {
@@ -75,18 +76,26 @@ class _KmTmdbDiskCache {
     } catch (_) { return null; }
   }
 
-  static Future<Map<String, dynamic>> _readStore() async {
+  static Future<Map<String, dynamic>> _readStore() {
+    final current = _store;
+    if (current != null) return Future.value(current);
+    return _loading ??= _loadStore();
+  }
+
+  static Future<Map<String, dynamic>> _loadStore() async {
     await _queue;
-    if (_store != null) return _store!;
-    _store = <String, dynamic>{};
+    var loaded = <String, dynamic>{};
     try {
       final file = await _file();
       if (file != null && await file.exists()) {
         final decoded = jsonDecode(await file.readAsString());
-        if (decoded is Map) _store = Map<String, dynamic>.from(decoded);
+        if (decoded is Map) loaded = Map<String, dynamic>.from(decoded);
       }
-    } catch (_) { _store = <String, dynamic>{}; }
-    return _store!;
+    } catch (_) {
+      loaded = <String, dynamic>{};
+    }
+    _store = loaded;
+    return loaded;
   }
 
   static Future<KmTmdbCacheEntry?> read(String key, {
