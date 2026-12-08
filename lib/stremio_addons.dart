@@ -53,13 +53,13 @@ class KmStremioAddonSettings {
         disabled.addAll(rawDisabled.map((value) => value.toString()));
       }
     } catch (_) {
-      // A damaged preferences file must not disable the built-in Torrentio.
+      // A damaged preferences file falls back to the default enabled state.
     }
     final seen = <String>{};
     return urls.where((url) => _isHttpUrl(url) && seen.add(url)).map((url) =>
       KmStremioAddonEntry(
         url: url,
-        enabled: url == torrentioManifest || !disabled.contains(url),
+        enabled: !disabled.contains(url),
       ),
     ).toList();
   }
@@ -86,7 +86,7 @@ class KmStremioAddonSettings {
     final seen = <String>{hdhubManifest, torrentioManifest};
     final entries = <KmStremioAddonEntry>[
       KmStremioAddonEntry(url: hdhubManifest, enabled: previous[hdhubManifest] ?? true),
-      const KmStremioAddonEntry(url: torrentioManifest, enabled: true),
+      KmStremioAddonEntry(url: torrentioManifest, enabled: previous[torrentioManifest] ?? true),
       ...urls.map((value) => value.trim())
           .where((url) => url != hdhubManifest && url != torrentioManifest && _isHttpUrl(url) && seen.add(url))
           .map((url) => KmStremioAddonEntry(url: url, enabled: previous[url] ?? true)),
@@ -95,7 +95,6 @@ class KmStremioAddonSettings {
   }
 
   static Future<void> setEnabled(String url, bool enabled) async {
-    if (url == torrentioManifest) return;
     final entries = await loadEntries();
     await _write(entries.map((entry) => entry.url == url
         ? KmStremioAddonEntry(url: entry.url, enabled: enabled)
