@@ -164,7 +164,7 @@ fun MediaScreen(kind: MediaKind) {
                         if (backdrop.isNotBlank()) AsyncImage(model = backdrop, contentDescription = selectedMedia.title, modifier = Modifier.fillMaxSize())
                         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Color(0xCC080808)).padding(18.dp)) {
                             Text(selectedMedia.title, color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-                            Text("${item.year}  •  ★ ${"%.1f".format(item.rating)}", color = Color.LightGray, fontSize = 13.sp)
+                            Text("${selectedMedia.year}  •  ★ ${"%.1f".format(selectedMedia.rating)}", color = Color.LightGray, fontSize = 13.sp)
                         }
                     }
                     Text(detail?.optString("overview").orEmpty().ifBlank { selectedMedia.overview.ifBlank { "Sinopse indisponível." } }, color = Color(0xFFCCCCCC), fontSize = 14.sp)
@@ -172,7 +172,7 @@ fun MediaScreen(kind: MediaKind) {
                         MediaAction("VOLTAR") { back() }
                         MediaAction("VER TRAILER") {
                             scope.launch {
-                                val key = runCatching { repository.trailer(item) }.getOrNull()
+                                val key = runCatching { repository.trailer(selectedMedia) }.getOrNull()
                                 if (key != null) context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=$key")))
                                 else error = "Não foi encontrado um trailer oficial no YouTube."
                             }
