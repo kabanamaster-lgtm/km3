@@ -7,7 +7,6 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.util.Locale
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -67,15 +66,7 @@ class YouTubeMusicRepository(context: Context) : MusicCatalogRepository {
             "YouTube Music 90s Hits", "YouTube Music Dance Electronic",
             "YouTube Music Portugal")
         val fresh = queries.flatMap { query ->
-            try {
-                parsePlaylists(search(query))
-            } catch (cancelled: CancellationException) {
-                // A screen change or cleared ViewModel must stop the refresh immediately.
-                throw cancelled
-            } catch (_: Exception) {
-                // Keep usable cached editorial shelves when one upstream query fails.
-                emptyList()
-            }
+            runCatching { parsePlaylists(search(query)) }.getOrDefault(emptyList())
         }.filter {
             it.provenance == PlaylistProvenance.YOUTUBE_MUSIC_EDITORIAL ||
                 it.provenance == PlaylistProvenance.YOUTUBE_CHARTS

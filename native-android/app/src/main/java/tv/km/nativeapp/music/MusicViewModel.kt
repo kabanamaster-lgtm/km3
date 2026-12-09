@@ -87,15 +87,23 @@ class MusicViewModel(
                 launch {
                     // Show the last known editorial rows immediately while the
                     // repository refreshes them when the six-hour cache expires.
-                    val cachedEditorial = runCatching {
+                    val cachedEditorial = try {
                         repository.cachedEditorialPlaylists()
-                    }.getOrDefault(emptyList())
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
                     if (cachedEditorial.isNotEmpty()) {
                         mutableState.value = mutableState.value.copy(editorialPlaylists = cachedEditorial)
                     }
-                    val editorial = runCatching {
+                    val editorial = try {
                         repository.editorialPlaylists()
-                    }.getOrDefault(cachedEditorial)
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        cachedEditorial
+                    }
                     if (editorial.isNotEmpty()) {
                         mutableState.value = mutableState.value.copy(editorialPlaylists = editorial)
                     }
@@ -259,12 +267,17 @@ class MusicViewModel(
                         val followingItems = coroutineScope {
                             batch.map { candidate ->
                                 async {
-                                    runCatching {
+                                    try {
                                         ResolvedMusicQueueItem(
                                             streamResolver.resolve(candidate), candidate.title,
                                             candidate.artist, candidate.coverUrl
                                         )
-                                    }.getOrNull()
+                                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                        throw cancelled
+                                    } catch (_: Exception) {
+                                        // Skip an unavailable upcoming track without stopping the queue.
+                                        null
+                                    }
                                 }
                             }.awaitAll().filterNotNull()
                         }
