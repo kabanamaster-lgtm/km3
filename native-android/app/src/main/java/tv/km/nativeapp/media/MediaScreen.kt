@@ -1,5 +1,7 @@
 package tv.km.nativeapp.media
 
+import android.app.Activity
+import android.content.pm.ActivityInfo
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -59,6 +61,14 @@ private val mediaPanel = Color(0xFF151515)
 @Composable
 fun MediaScreen(kind: MediaKind) {
     val context = LocalContext.current
+    val isPlayerOpen = playingCandidate != null
+    androidx.compose.runtime.DisposableEffect(isPlayerOpen) {
+        val activity = context as? Activity
+        if (isPlayerOpen) activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        onDispose {
+            if (isPlayerOpen) activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
     val repository = remember(context) { TmdbRepository(context) }
     val addonRepository = remember(context) { StremioAddonRepository(ExtensionRepository(context)) }
     val subtitlesRepository = remember { OpenSubtitlesRepository() }
