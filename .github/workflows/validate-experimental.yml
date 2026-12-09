@@ -16,8 +16,8 @@ permissions:
   contents: write
 
 concurrency:
-  group: km-validation-${{ github.ref }}-${{ github.sha }}
-  cancel-in-progress: false
+  group: km-validation-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   flutter-analysis:
