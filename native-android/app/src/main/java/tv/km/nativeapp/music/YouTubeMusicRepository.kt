@@ -1,0 +1,249 @@
+package tv.km.nativeapp.music
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * Independent YouTube Music Innertube adapter.
+ *
+ * This uses the publicly reachable YouTube Music client endpoint and does not
+ * embed or redistribute GPL client code. It is an unofficial integration:
+ * endpoint behaviour and availability can change without notice.
+ */
+class YouTubeMusicRepository(context: Context) : MusicCatalogRepository {
+    private val preferences = context.getSharedPreferences("km_music_youtube_v1", Context.MODE_PRIVATE)
+
+    override suspend fun portugalChart(): List<MusicTrack> = searchTracks("Top songs Portugal")
+
+    override suspend fun searchTracks(query: String): List<MusicTrack> = withContext(Dispatchers.IO) {
+        parseSearch(search(query), ResultKind.SONG).tracks
+    }
+
+    override suspend fun searchArtists(query: String): List<MusicArtist> = withContext(Dispatchers.IO) {
+        parseSearch(search(query), ResultKind.ARTIST).artists
+    }
+
+    override suspend fun searchAlbums(query: String): List<MusicAlbum> = withContext(Dispatchers.IO) {
+        parseSearch(search(query), ResultKind.ALBUM).albums
+    }
+
+    override suspend fun artistAlbums(artistId: String): List<MusicAlbum> = withContext(Dispatchers.IO) {
+        val root = browse(artistId)
+        parseBrowse(root).albums
+    }
+
+    override suspend fun albumTracks(albumId: String): List<MusicTrack> = withContext(Dispatchers.IO) {
+        val root = browse(albumId)
+        parseBrowse(root).tracks
+    }
+
+    override suspend fun favorites(): List<MusicTrack> = withContext(Dispatchers.IO) {
+        val rows = JSONArray(preferences.getString(KEY_FAVORITES, "[]") ?: "[]")
+        buildList {
+            for (i in 0 until rows.length()) {
+                val row = rows.optJSONObject(i) ?: continue
+                add(MusicTrack(row.optString("id"), row.optString("title"), row.optString("artist"),
+                    row.optString("cover"), row.optInt("duration"), ""))
+            }
+        }
+    }
+
+    override suspend fun toggleFavorite(track: MusicTrack): List<MusicTrack> = withContext(Dispatchers.IO) {
+        val current = favorites()
+        val updated = if (current.any { it.favoriteKey == track.favoriteKey }) {
+            current.filterNot { it.favoriteKey == track.favoriteKey }
+        } else listOf(track) + current
+        val rows = JSONArray()
+        updated.forEach { item ->
+            rows.put(JSONObject().apply {
+                put("id", item.id); put("title", item.title); put("artist", item.artist)
+                put("cover", item.coverUrl); put("duration", item.durationSeconds)
+            })
+        }
+        preferences.edit().putString(KEY_FAVORITES, rows.toString()).apply()
+        updated
+    }
+
+    private fun search(query: String): JSONObject = post("search", JSONObject().apply {
+        put("query", query.trim())
+    })
+
+    private fun browse(browseId: String): JSONObject = post("browse", JSONObject().apply {
+        put("browseId", browseId)
+    })
+
+    private fun post(endpoint: String, payload: JSONObject): JSONObject {
+        val url = URL("https://music.youtube.com/youtubei/v1/$endpoint?alt=json")
+        val connection = url.openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = "POST"
+            connection.connectTimeout = 8000
+            connection.readTimeout = 12000
+            connection.doOutput = true
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.setRequestProperty("Accept", "application/json")
+            connection.setRequestProperty("Origin", "https://music.youtube.com")
+            connection.setRequestProperty("Referer", "https://music.youtube.com/")
+            connection.setRequestProperty("User-Agent", USER_AGENT)
+            val body = JSONObject().apply {
+                put("context", JSONObject().apply {
+                    put("client", JSONObject().apply {
+                        put("clientName", "WEB_REMIX")
+                        put("clientVersion", CLIENT_VERSION)
+                        put("hl", "pt")
+                        put("gl", "PT")
+                    })
+                })
+                payload.keys().forEach { key -> put(key, payload.get(key)) }
+            }.toString()
+            connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) throw IllegalStateException("YouTube Music indisponível (HTTP $code).")
+            return JSONObject(response)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private enum class ResultKind { SONG, ARTIST, ALBUM }
+    private data class Parsed(val tracks: List<MusicTrack> = emptyList(),
+                              val artists: List<MusicArtist> = emptyList(),
+                              val albums: List<MusicAlbum> = emptyList())
+
+    private fun parseSearch(root: JSONObject, wanted: ResultKind): Parsed {
+        val tracks = mutableListOf<MusicTrack>()
+        val artists = mutableListOf<MusicArtist>()
+        val albums = mutableListOf<MusicAlbum>()
+        walk(root) { node ->
+            val renderer = node.optJSONObject("musicResponsiveListItemRenderer") ?: return@walk
+            val columns = renderer.optJSONArray("flexColumns") ?: JSONArray()
+            val texts = mutableListOf<String>()
+            for (i in 0 until columns.length()) {
+                val text = columns.optJSONObject(i)?.let { findText(it) }.orEmpty()
+                if (text.isNotBlank()) texts.add(text)
+            }
+            val title = texts.firstOrNull().orEmpty()
+            if (title.isBlank()) return@walk
+            val navigation = findNavigation(renderer)
+            val browseId = navigation.first
+            val videoId = navigation.second
+            val thumbnail = findThumbnail(renderer)
+            val subtitle = texts.drop(1).firstOrNull().orEmpty()
+            val duration = parseDuration(texts.joinToString(" "))
+            when {
+                videoId.isNotBlank() && wanted == ResultKind.SONG -> {
+                    val artist = subtitle.substringBefore(" • ").ifBlank { "Artista desconhecido" }
+                    tracks.add(MusicTrack(videoId, title, artist, thumbnail, duration, ""))
+                }
+                browseId.startsWith("UC") && wanted == ResultKind.ARTIST -> {
+                    artists.add(MusicArtist(browseId, title, thumbnail))
+                }
+                (browseId.startsWith("MPRE") || browseId.startsWith("OLAK")) && wanted == ResultKind.ALBUM -> {
+                    albums.add(MusicAlbum(browseId, title, subtitle, thumbnail))
+                }
+            }
+        }
+        return Parsed(tracks.distinctBy { it.id }, artists.distinctBy { it.id }, albums.distinctBy { it.id })
+    }
+
+    private fun parseBrowse(root: JSONObject): Parsed {
+        val tracks = mutableListOf<MusicTrack>()
+        val albums = mutableListOf<MusicAlbum>()
+        walk(root) { node ->
+            val renderer = node.optJSONObject("musicResponsiveListItemRenderer") ?: return@walk
+            val columns = renderer.optJSONArray("flexColumns") ?: JSONArray()
+            val texts = mutableListOf<String>()
+            for (i in 0 until columns.length()) {
+                val value = columns.optJSONObject(i)?.let { findText(it) }.orEmpty()
+                if (value.isNotBlank()) texts.add(value)
+            }
+            val title = texts.firstOrNull().orEmpty()
+            if (title.isBlank()) return@walk
+            val (browseId, videoId) = findNavigation(renderer)
+            val image = findThumbnail(renderer)
+            if (videoId.isNotBlank()) {
+                tracks.add(MusicTrack(videoId, title, texts.getOrNull(1).orEmpty(), image,
+                    parseDuration(texts.joinToString(" ")), ""))
+            } else if (browseId.startsWith("MPRE") || browseId.startsWith("OLAK")) {
+                albums.add(MusicAlbum(browseId, title, texts.getOrNull(1).orEmpty(), image))
+            }
+        }
+        return Parsed(tracks.distinctBy { it.id }, albums = albums.distinctBy { it.id })
+    }
+
+    private fun walk(value: JSONObject, visit: (JSONObject) -> Unit) {
+        visit(value)
+        val keys = value.keys()
+        while (keys.hasNext()) {
+            val child = value.opt(keys.next())
+            when (child) {
+                is JSONObject -> walk(child, visit)
+                is JSONArray -> for (i in 0 until child.length()) child.optJSONObject(i)?.let { walk(it, visit) }
+            }
+        }
+    }
+
+    private fun findText(value: JSONObject): String {
+        value.optJSONObject("runs")?.optJSONArray("runs")?.let { runs ->
+            return (0 until runs.length()).mapNotNull { runs.optJSONObject(it)?.optString("text") }
+                .joinToString("").trim()
+        }
+        value.optJSONObject("text")?.let { text ->
+            val simple = text.optString("simpleText")
+            if (simple.isNotBlank()) return simple
+            text.optJSONArray("runs")?.let { runs ->
+                return (0 until runs.length()).mapNotNull { runs.optJSONObject(it)?.optString("text") }
+                    .joinToString("").trim()
+            }
+        }
+        return ""
+    }
+
+    private fun findNavigation(value: JSONObject): Pair<String, String> {
+        var browseId = ""
+        var videoId = ""
+        walk(value) { node ->
+            val endpoint = node.optJSONObject("navigationEndpoint") ?: return@walk
+            val browse = endpoint.optJSONObject("browseEndpoint")?.optString("browseId").orEmpty()
+            val watch = endpoint.optJSONObject("watchEndpoint")?.optString("videoId").orEmpty()
+            if (browseId.isBlank() && browse.isNotBlank()) browseId = browse
+            if (videoId.isBlank() && watch.isNotBlank()) videoId = watch
+        }
+        return browseId to videoId
+    }
+
+    private fun findThumbnail(value: JSONObject): String {
+        var result = ""
+        walk(value) { node ->
+            if (result.isNotBlank()) return@walk
+            val thumbs = node.optJSONObject("thumbnail")?.optJSONArray("thumbnails")
+                ?: node.optJSONObject("thumbnailRenderer")?.optJSONObject("musicThumbnailRenderer")
+                    ?.optJSONObject("thumbnail")?.optJSONArray("thumbnails")
+            if (thumbs != null && thumbs.length() > 0) {
+                val last = thumbs.optJSONObject(thumbs.length() - 1)
+                result = last?.optString("url").orEmpty()
+            }
+        }
+        return result
+    }
+
+    private fun parseDuration(value: String): Int {
+        val match = Regex("(?:^|\\s)(\\d{1,2}:\\d{2})(?:\\s|$)").find(value) ?: return 0
+        return match.groupValues[1].split(":").mapNotNull { it.toIntOrNull() }
+            .fold(0) { total, part -> total * 60 + part }
+    }
+
+    private companion object {
+        const val KEY_FAVORITES = "favorite_tracks_json"
+        const val CLIENT_VERSION = "1.20261203.01.00"
+        const val USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36"
+    }
+}
