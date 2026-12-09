@@ -164,28 +164,10 @@ private object OpenSubtitlesFileHash {
         val url = URL(address)
         if (url.protocol != "https" && url.protocol != "http") return null
 
-        // Do not trust Accept-Ranges alone: some CDNs support byte ranges but omit
-        // the header. Probe a real range and read the total size from Content-Range.
-        val head = (url.openConnection() as HttpURLConnection).apply {
-            connectTimeout = 3500
-            readTimeout = 4500
-            requestMethod = "HEAD"
-            instanceFollowRedirects = true
-        }
-        var size = -1L
-        try {
-            if (head.responseCode in 200..299) {
-                size = head.getHeaderFieldLong("Content-Length", -1L)
-            }
-        } catch (_: Exception) {
-            // A failed HEAD is not fatal; the range probe below may still work.
-        } finally {
-            head.disconnect()
-        }
-
+        // Use the total size reported by the actual identity-encoded range response.
+        // HEAD Content-Length can describe a compressed representation and produce a bad hash.
         val probe = readRange(url, 0, 0) ?: return null
-        val probeSize = probe.second
-        if (size <= CHUNK * 2L) size = probeSize
+        val size = probe.second
         if (size <= CHUNK * 2L || probe.first.size != 1) return null
 
         val first = readRange(url, 0, CHUNK - 1L) ?: return null
