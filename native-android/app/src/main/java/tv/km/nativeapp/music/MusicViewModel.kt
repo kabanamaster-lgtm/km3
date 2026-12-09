@@ -277,6 +277,8 @@ class MusicViewModel(
 
     fun skipPrevious() = playbackController.skipPrevious()
 
+    fun seekTo(positionMs: Long) = playbackController.seekTo(positionMs)
+
     override fun onCleared() {
         playbackController.release()
         super.onCleared()
