@@ -57,7 +57,17 @@ class MusicPlaybackController(context: Context) {
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            publish(error.message ?: "Erro durante a reprodução.")
+            val active = controller
+            if (active != null && active.hasNextMediaItem()) {
+                // A failed extraction must not leave the music queue stuck.
+                // Move to the next already-resolved track and resume playback.
+                active.seekToNextMediaItem()
+                active.prepare()
+                active.play()
+                publish(null)
+            } else {
+                publish(error.message ?: "Erro durante a reprodução.")
+            }
         }
     }
 
