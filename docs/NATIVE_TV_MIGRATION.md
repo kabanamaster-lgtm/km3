@@ -111,3 +111,11 @@ The migration branch no longer contains the legacy Flutter APK build workflows o
 The Flutter application source, Android player/extractor/torrent bridges, and torrentstream implementation are deliberately retained for now. They are still the compatibility reference and contain behavior that must be migrated before removal. Removing them now would risk losing playback, catalog, and addon functionality. Workflow cleanup reduces repository/CI clutter; it does not by itself reduce installed application size.
 
 No APK was built as part of this cleanup.
+
+### Recent native UX and reliability refinements (9 December 2026)
+
+- The native navigation has one home destination: **Música**. The duplicate **Início** entry was removed; initial focus and Back-to-root now return to Música.
+- TV/Rádio restores D-pad focus to the active mode control when entering the screen and to the **Voltar** control in clean fullscreen mode. The fullscreen return control has the same visible focus treatment as the other TV actions.
+- Radio discovery uses the six-station KM whitelist as the source of truth instead of depending on inconsistent M3U group metadata. It still orders Comercial, Mega Hits, M80, Antena 1, Smooth FM and Observador, with Mega Hits first.
+- OpenSubtitles lookups are invalidated when the selected title, season or episode changes, preventing late responses for an old episode from replacing current results. The preferred available subtitle is selected in this order: PT-PT, PT-BR, then English; other languages remain manually selectable and are not auto-selected.
+- These are source-level changes. TV stream availability, subtitle downloads/rendering and D-pad behavior still require device testing; CI Kotlin compilation alone does not establish runtime correctness.
