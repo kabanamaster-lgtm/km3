@@ -17,6 +17,7 @@ data class MusicUiState(
     val artistResults: List<MusicArtist> = emptyList(),
     val albumResults: List<MusicAlbum> = emptyList(),
     val playlistResults: List<MusicPlaylist> = emptyList(),
+    val editorialPlaylists: List<MusicPlaylist> = emptyList(),
     val favorites: List<MusicTrack> = emptyList(),
     val detailTitle: String? = null,
     val detailSubtitle: String = "",
@@ -43,9 +44,16 @@ class MusicViewModel(
         viewModelScope.launch {
             mutableState.value = mutableState.value.copy(loading = true, error = null)
             try {
-                val chart = repository.portugalDiscovery()
-                val favorites = repository.favorites()
-                mutableState.value = mutableState.value.copy(chart = chart, favorites = favorites, loading = false, error = null)
+                val chartRequest = async { repository.portugalDiscovery() }
+                val favoritesRequest = async { repository.favorites() }
+                val editorialRequest = async { repository.editorialPlaylists() }
+                val chart = chartRequest.await()
+                val favorites = favoritesRequest.await()
+                val editorial = editorialRequest.await()
+                mutableState.value = mutableState.value.copy(
+                    chart = chart, favorites = favorites, editorialPlaylists = editorial,
+                    loading = false, error = null
+                )
             } catch (error: Exception) {
                 mutableState.value = mutableState.value.copy(loading = false, error = error.message ?: "Não foi possível carregar a música.")
             }
