@@ -50,7 +50,7 @@ class LrclibRepository {
                         }
                     } else if (duration > 0) score += 5
                     val version = "${row.optString("trackName")} ${row.optString("albumName")}".lowercase()
-                    if (Regex("""\\b(live|remix|karaoke|cover|demo|acoustic|sped up|slowed|reverb)\\b""").containsMatchIn(version)) {
+                    if (Regex("""\b(live|remix|karaoke|cover|demo|acoustic|sped up|slowed|reverb)\b""").containsMatchIn(version)) {
                         score -= 35
                     }
                     val titleMatches = title == wantedTitle ||
@@ -66,7 +66,7 @@ class LrclibRepository {
                 }
                 val selected = candidates.maxByOrNull { it.score }
                     ?: throw IllegalStateException("Não encontrei uma letra sincronizada compatível com esta versão.")
-                val stamp = Regex("""\\[(\\d{1,2}):(\\d{2})(?:\\.(\\d{1,3}))?]""")
+                val stamp = Regex("""\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?]""")
                 buildList {
                     selected.lrc.lineSequence().forEach { raw ->
                         val matches = stamp.findAll(raw).toList()
@@ -87,9 +87,9 @@ class LrclibRepository {
         }
 
     private fun normalize(value: String): String = value.lowercase()
-        .replace(Regex("""\\([^)]*\\)|\\[[^]]*]"""), " ")
-        .replace(Regex("""\\b(feat|featuring|ft)\\.?\\b.*$"""), "")
+        .replace(Regex("""\([^)]*\)|\[[^]]*]"""), " ")
+        .replace(Regex("""\b(feat|featuring|ft)\.?\b.*$"""), "")
         .replace(Regex("""[^a-z0-9]+"""), " ")
         .trim()
-        .replace(Regex("""\\s+"""), " ")
+        .replace(Regex("""\s+"""), " ")
 }
