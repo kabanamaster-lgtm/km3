@@ -1,0 +1,181 @@
+package tv.km.nativeapp.media
+
+import android.content.Context
+import android.net.Uri
+import androidx.media3.common.C
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.TransferListener
+import com.github.se_bastiaan.torrentstream.Torrent
+import com.github.se_bastiaan.torrentstream.TorrentOptions
+import com.github.se_bastiaan.torrentstream.TorrentStream
+import com.github.se_bastiaan.torrentstream.StreamStatus
+import com.github.se_bastiaan.torrentstream.listeners.TorrentListener
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+
+/**
+ * Owns the native libtorrent session for Stremio magnet and infoHash sources.
+ * The engine is started only after the user selects a torrent source.
+ */
+object TorrentPlaybackController {
+    @Volatile private var stream: TorrentStream? = null
+    @Volatile private var listener: TorrentListener? = null
+    @Volatile private var selectedSize: Long = 0L
+
+    @Synchronized
+    fun start(
+        context: Context,
+        torrentUri: String,
+        preferredFileName: String? = null,
+        preferredFileIndex: Int = -1,
+        onReady: (Torrent, Long) -> Unit,
+        onError: (String) -> Unit
+    ) {
+        require(torrentUri.startsWith("magnet:") || torrentUri.startsWith("https://") || torrentUri.startsWith("http://")) {
+            "A fonte não contém um magnet ou ficheiro torrent válido."
+        }
+        stop()
+        val directory = File(context.cacheDir, "km_native_torrent")
+        val options = TorrentOptions.Builder()
+            .saveLocation(directory)
+            .removeFilesAfterStop(true)
+            .autoDownload(false)
+            .prepareSize(6L * 1024L * 1024L)
+            .maxConnections(120)
+            .maxActiveDHT(64)
+            .build()
+        val engine = TorrentStream.init(options)
+        stream = engine
+        val currentListener = object : TorrentListener {
+            override fun onStreamPrepared(torrent: Torrent) {
+                try {
+                    val storage = torrent.torrentHandle.torrentFile().files()
+                    val names = torrent.fileNames
+                    val videoExtensions = setOf("mkv", "mp4", "m4v", "avi", "mov", "webm", "ts", "m2ts", "mpg", "mpeg", "wmv")
+                    val exact = if (preferredFileIndex >= 0 && preferredFileIndex < storage.numFiles()) preferredFileIndex else -1
+                    val named = if (exact < 0 && !preferredFileName.isNullOrBlank()) {
+                        names.indexOfFirst { it.equals(preferredFileName, true) || it.endsWith("/$preferredFileName", true) }
+                    } else -1
+                    val candidates = (0 until storage.numFiles()).filter { index ->
+                        names.getOrNull(index).orEmpty().substringAfterLast('.', "").lowercase() in videoExtensions
+                    }
+                    val chosen = when {
+                        exact >= 0 -> exact
+                        named >= 0 -> named
+                        candidates.isNotEmpty() -> candidates.maxByOrNull { storage.fileSize(it) } ?: candidates.first()
+                        storage.numFiles() > 0 -> (0 until storage.numFiles()).maxByOrNull { storage.fileSize(it) } ?: 0
+                        else -> throw IllegalStateException("O torrent não contém ficheiros.")
+                    }
+                    torrent.setSelectedFileIndex(chosen)
+                    selectedSize = storage.fileSize(chosen)
+                    torrent.startDownload()
+                } catch (error: Exception) {
+                    onError(error.message ?: "Não foi possível preparar o ficheiro torrent.")
+                }
+            }
+
+            override fun onStreamStarted(torrent: Torrent) = Unit
+
+            override fun onStreamReady(torrent: Torrent) {
+                onReady(torrent, selectedSize.takeIf { it > 0L } ?: torrent.videoFile.length())
+            }
+
+            override fun onStreamError(torrent: Torrent?, error: Exception) {
+                onError(error.message ?: "A fonte torrent falhou.")
+            }
+
+            override fun onStreamProgress(torrent: Torrent, status: StreamStatus) = Unit
+            override fun onStreamStopped() = Unit
+        }
+        listener = currentListener
+        engine.addListener(currentListener)
+        engine.startStream(torrentUri)
+    }
+
+    @Synchronized
+    fun stop() {
+        val engine = stream
+        val currentListener = listener
+        if (engine != null) {
+            if (currentListener != null) engine.removeListener(currentListener)
+            runCatching { engine.stopStream() }
+        }
+        listener = null
+        stream = null
+        selectedSize = 0L
+    }
+}
+
+/** Media3 data source that waits for libtorrent pieces as the player reads. */
+class TorrentMediaDataSource(
+    private val torrent: Torrent,
+    private val totalLength: Long
+) : DataSource {
+    private var input: InputStream? = null
+    private var currentUri: Uri? = null
+    private var bytesRemaining = C.LENGTH_UNSET.toLong()
+
+    override fun addTransferListener(transferListener: TransferListener) = Unit
+
+    override fun open(dataSpec: DataSpec): Long {
+        currentUri = dataSpec.uri
+        val actualLength = totalLength.takeIf { it > 0L }
+            ?: torrent.videoFile.length().takeIf { it > 0L }
+            ?: C.LENGTH_UNSET.toLong()
+        val available = if (actualLength != C.LENGTH_UNSET.toLong()) {
+            (actualLength - dataSpec.position).coerceAtLeast(0L)
+        } else C.LENGTH_UNSET.toLong()
+        bytesRemaining = when {
+            dataSpec.length != C.LENGTH_UNSET.toLong() && available != C.LENGTH_UNSET.toLong() ->
+                minOf(dataSpec.length, available)
+            dataSpec.length != C.LENGTH_UNSET.toLong() -> dataSpec.length
+            else -> available
+        }
+
+        val source = torrent.videoStream
+        if (available == C.LENGTH_UNSET.toLong() || available > 0L) {
+            torrent.setInterestedBytes(dataSpec.position)
+        }
+        var skipRemaining = dataSpec.position
+        while (skipRemaining > 0L) {
+            val skipped = source.skip(skipRemaining)
+            if (skipped > 0L) skipRemaining -= skipped
+            else {
+                if (source.read() < 0) break
+                skipRemaining--
+            }
+        }
+        input = source
+        return bytesRemaining
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        if (length == 0) return 0
+        if (bytesRemaining == 0L) return C.RESULT_END_OF_INPUT
+        val source = input ?: throw IOException("A ligação ao torrent não está aberta.")
+        val requested = if (bytesRemaining > 0L) minOf(length.toLong(), bytesRemaining).toInt() else length
+        val count = source.read(buffer, offset, requested)
+        if (count < 0) return C.RESULT_END_OF_INPUT
+        if (bytesRemaining != C.LENGTH_UNSET.toLong()) bytesRemaining -= count
+        return count
+    }
+
+    override fun getUri(): Uri? = currentUri
+    override fun getResponseHeaders(): Map<String, List<String>> = emptyMap()
+
+    override fun close() {
+        runCatching { input?.close() }
+        input = null
+        currentUri = null
+        bytesRemaining = C.LENGTH_UNSET.toLong()
+    }
+
+    class Factory(
+        private val torrent: Torrent,
+        private val totalLength: Long
+    ) : DataSource.Factory {
+        override fun createDataSource(): DataSource = TorrentMediaDataSource(torrent, totalLength)
+    }
+}
