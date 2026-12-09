@@ -23,7 +23,7 @@ android {
     sourceSets {
         getByName("main") {
             // Reuse KM's existing Apache-2.0 torrent-stream bridge in the native app.
-            java.srcDir("../tools/torrentstream/src/main/java")
+            java.srcDir("../../tools/torrentstream/src/main/java")
         }
     }
 
