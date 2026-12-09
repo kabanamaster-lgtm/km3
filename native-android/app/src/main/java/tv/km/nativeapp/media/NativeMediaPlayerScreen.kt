@@ -89,8 +89,6 @@ fun NativeMediaPlayerScreen(url: String, title: String, subtitleUrl: String? = n
                 }.build()
                 setMediaItem(mediaItem)
             }
-            prepare()
-            playWhenReady = true
             addListener(object : Player.Listener {
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     isBuffering = playbackState == Player.STATE_BUFFERING
@@ -102,6 +100,8 @@ fun NativeMediaPlayerScreen(url: String, title: String, subtitleUrl: String? = n
                     playbackError = error.message ?: "Não foi possível reproduzir esta fonte."
                 }
             })
+            playWhenReady = true
+            prepare()
         }
     }
     LaunchedEffect(player, isBuffering, playbackError) {
@@ -150,6 +150,15 @@ fun NativeMediaPlayerScreen(url: String, title: String, subtitleUrl: String? = n
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(playbackError, color = Color.White)
+                TextButton(onClick = {
+                    playbackError = ""
+                    isBuffering = true
+                    player.seekTo(0)
+                    player.playWhenReady = true
+                    player.prepare()
+                }) {
+                    Text("TENTAR NOVAMENTE", color = Color.White)
+                }
                 TextButton(onClick = onBack) {
                     Text("ESCOLHER OUTRA FONTE", color = Color(0xFFFF7185))
                 }
