@@ -245,7 +245,7 @@ class YouTubeMusicRepository(context: Context) : MusicCatalogRepository {
             "live concert", "movie clip", "film clip", "movie scene", "official trailer"
         )
         if (excludedMetadata.any(metadata::contains)) return true
-        val excludedTitle = Regex("""\\b(karaoke|podcast|live version|live at|live performance|concert|cover|remix|fan[\\s-]?edit|reaction|movie clip|film clip|trailer)\\b""")
+        val excludedTitle = Regex("""\b(karaoke|podcast|live version|live at|live performance|concert|cover|remix|fan[\s-]?edit|reaction|movie clip|film clip|trailer)\b""")
         if (excludedTitle.containsMatchIn(titleText)) return true
         // Very long search results are usually mixes, performances or non-song uploads.
         // Unknown durations are retained rather than guessed.
