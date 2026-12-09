@@ -205,13 +205,23 @@ private object OpenSubtitlesFileHash {
             requestMethod = "GET"
             instanceFollowRedirects = true
             setRequestProperty("Range", "bytes=$start-$end")
+            // A compressed response would make byte offsets/hash values invalid.
+            setRequestProperty("Accept-Encoding", "identity")
         }
         return try {
             if (connection.responseCode != HttpURLConnection.HTTP_PARTIAL) return null
             val contentRange = connection.getHeaderField("Content-Range").orEmpty()
-            val total = Regex("/(\\d+)$").find(contentRange)?.groupValues?.getOrNull(1)?.toLongOrNull()
-                ?: return null
+            val parsed = Regex("^bytes (\\d+)-(\\d+)/(\\d+)$")
+                .matchEntire(contentRange) ?: return null
+            val actualStart = parsed.groupValues[1].toLongOrNull() ?: return null
+            val actualEnd = parsed.groupValues[2].toLongOrNull() ?: return null
+            val total = parsed.groupValues[3].toLongOrNull() ?: return null
+            if (actualStart != start || actualEnd != end || total <= actualEnd) return null
+            val encoding = connection.getHeaderField("Content-Encoding")
+            if (!encoding.isNullOrBlank() && !encoding.equals("identity", true)) return null
+            val expectedLength = end - start + 1L
             val bytes = connection.inputStream.use { it.readBytes() }
+            if (bytes.size.toLong() != expectedLength) return null
             bytes to total
         } finally {
             connection.disconnect()
