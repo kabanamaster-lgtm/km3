@@ -134,6 +134,7 @@ fun MusicScreen(section: MusicSection, onTrackSelected: (MusicTrack) -> Unit) {
             }
         }
         state.error?.let { Text(it, color = Color(0xFFFF8A8A), fontSize = 12.sp) }
+        }
     }
 }
 
