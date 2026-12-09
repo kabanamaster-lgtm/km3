@@ -50,6 +50,7 @@ fun MusicScreen(section: MusicSection, onTrackSelected: (MusicTrack) -> Unit) {
     val model: MusicViewModel = viewModel(factory = remember(context) { MusicViewModel.Factory(context) })
     val state by model.state.collectAsStateWithLifecycle()
     var activeSection by remember(section) { mutableStateOf(section) }
+    var searchCategory by remember { mutableStateOf("Músicas") }
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -84,8 +85,17 @@ fun MusicScreen(section: MusicSection, onTrackSelected: (MusicTrack) -> Unit) {
                     )
                     Button(onClick = model::search) { Text("Pesquisar") }
                 }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Músicas", "Artistas", "Álbuns").forEach { category ->
+                        SectionButton(category, searchCategory == category) { searchCategory = category }
+                    }
+                }
                 Text("Resultados", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                MusicTrackList(state.searchResults, state.favorites, model, onTrackSelected, Modifier.weight(1f))
+                when (searchCategory) {
+                    "Músicas" -> MusicTrackList(state.searchResults, state.favorites, model, onTrackSelected, Modifier.weight(1f))
+                    "Artistas" -> ArtistResultList(state.artistResults, Modifier.weight(1f))
+                    else -> AlbumResultList(state.albumResults, Modifier.weight(1f))
+                }
             }
             MusicSection.LIBRARY -> {
                 Text("A tua biblioteca", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
@@ -172,6 +182,73 @@ private fun MusicTrackList(
                         .padding(horizontal = 13.dp, vertical = 9.dp)
                 ) {
                     Text(if (favorite) "♥" else "♡", color = if (favorite) MusicRed else Color.White, fontSize = 20.sp)
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun ArtistResultList(items: List<MusicArtist>, modifier: Modifier = Modifier) {
+    if (items.isEmpty()) {
+        Box(modifier.fillMaxWidth().height(100.dp), contentAlignment = Alignment.Center) {
+            Text("Sem artistas encontrados.", color = Color.LightGray)
+        }
+        return
+    }
+    LazyColumn(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(items, key = { "artist-${it.id}" }) { artist ->
+            var focused by remember { mutableStateOf(false) }
+            val shape = RoundedCornerShape(12.dp)
+            Row(
+                Modifier.fillMaxWidth().clip(shape)
+                    .background(if (focused) Color(0xFF292929) else MusicSurface)
+                    .then(if (focused) Modifier.border(2.dp, Color.White, shape) else Modifier)
+                    .onFocusChanged { focused = it.isFocused }
+                    .clickable { }.focusable()
+                    .padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AsyncImage(model = artist.pictureUrl, contentDescription = "Artista ${artist.name}",
+                    modifier = Modifier.size(58.dp).clip(RoundedCornerShape(30.dp)))
+                Spacer(Modifier.width(13.dp))
+                Column {
+                    Text(artist.name, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text("${artist.albumCount} álbuns", color = Color.LightGray, fontSize = 12.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AlbumResultList(items: List<MusicAlbum>, modifier: Modifier = Modifier) {
+    if (items.isEmpty()) {
+        Box(modifier.fillMaxWidth().height(100.dp), contentAlignment = Alignment.Center) {
+            Text("Sem álbuns encontrados.", color = Color.LightGray)
+        }
+        return
+    }
+    LazyColumn(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(items, key = { "album-${it.id}" }) { album ->
+            var focused by remember { mutableStateOf(false) }
+            val shape = RoundedCornerShape(12.dp)
+            Row(
+                Modifier.fillMaxWidth().clip(shape)
+                    .background(if (focused) Color(0xFF292929) else MusicSurface)
+                    .then(if (focused) Modifier.border(2.dp, Color.White, shape) else Modifier)
+                    .onFocusChanged { focused = it.isFocused }
+                    .clickable { }.focusable()
+                    .padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AsyncImage(model = album.coverUrl, contentDescription = "Álbum ${album.title}",
+                    modifier = Modifier.size(58.dp).clip(RoundedCornerShape(7.dp)))
+                Spacer(Modifier.width(13.dp))
+                Column {
+                    Text(album.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text("${album.artist} • ${album.trackCount} faixas", color = Color.LightGray, fontSize = 12.sp)
                 }
             }
         }
