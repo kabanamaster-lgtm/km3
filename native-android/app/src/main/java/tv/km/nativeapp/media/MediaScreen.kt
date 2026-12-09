@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.github.se_bastiaan.torrentstream.Torrent
 import kotlinx.coroutines.launch
 import tv.km.nativeapp.extensions.ExtensionRepository
 import tv.km.nativeapp.extensions.StremioAddonRepository
@@ -73,6 +74,9 @@ fun MediaScreen(kind: MediaKind) {
     var selectedEpisode by remember { mutableStateOf<MediaEpisode?>(null) }
     var sourceResults by remember { mutableStateOf<List<AddonStreamResult>>(emptyList()) }
     var playingCandidate by remember { mutableStateOf<StremioStreamCandidate?>(null) }
+    var torrentPlayback by remember { mutableStateOf<Pair<Torrent, Long>?>(null) }
+    var torrentLoading by remember { mutableStateOf(false) }
+    var torrentError by remember { mutableStateOf("") }
     var sourceLoading by remember { mutableStateOf(false) }
     var subtitleMatches by remember { mutableStateOf<List<OpenSubtitleMatch>>(emptyList()) }
     var selectedSubtitle by remember { mutableStateOf<OpenSubtitleMatch?>(null) }
@@ -185,19 +189,49 @@ fun MediaScreen(kind: MediaKind) {
             }
         } else if (playingCandidate != null) {
             val candidate = playingCandidate!!
-            NativeMediaPlayerScreen(
-                url = candidate.url.orEmpty(),
-                title = selected?.title ?: candidate.title,
-                subtitleUrl = selectedSubtitle?.url,
-                subtitleFormat = selectedSubtitle?.format,
-                subtitleLanguage = when (selectedSubtitle?.language) {
-                    tv.km.nativeapp.extensions.SubtitleLanguage.PORTUGUESE_PORTUGAL -> "pt-PT"
-                    tv.km.nativeapp.extensions.SubtitleLanguage.PORTUGUESE_BRAZIL -> "pt-BR"
-                    tv.km.nativeapp.extensions.SubtitleLanguage.ENGLISH -> "en"
-                    else -> "und"
-                },
-                onBack = { playingCandidate = null }
-            )
+            val activeTorrent = torrentPlayback
+            if (candidate.directlyPlayable && !candidate.url.isNullOrBlank()) {
+                NativeMediaPlayerScreen(
+                    url = candidate.url,
+                    title = selected?.title ?: candidate.title,
+                    subtitleUrl = selectedSubtitle?.url,
+                    subtitleFormat = selectedSubtitle?.format,
+                    subtitleLanguage = when (selectedSubtitle?.language) {
+                        tv.km.nativeapp.extensions.SubtitleLanguage.PORTUGUESE_PORTUGAL -> "pt-PT"
+                        tv.km.nativeapp.extensions.SubtitleLanguage.PORTUGUESE_BRAZIL -> "pt-BR"
+                        tv.km.nativeapp.extensions.SubtitleLanguage.ENGLISH -> "en"
+                        else -> "und"
+                    },
+                    onBack = { playingCandidate = null }
+                )
+            } else if (activeTorrent != null) {
+                NativeMediaPlayerScreen(
+                    url = "",
+                    title = selected?.title ?: candidate.title,
+                    subtitleUrl = selectedSubtitle?.url,
+                    subtitleFormat = selectedSubtitle?.format,
+                    subtitleLanguage = when (selectedSubtitle?.language) {
+                        tv.km.nativeapp.extensions.SubtitleLanguage.PORTUGUESE_PORTUGAL -> "pt-PT"
+                        tv.km.nativeapp.extensions.SubtitleLanguage.PORTUGUESE_BRAZIL -> "pt-BR"
+                        tv.km.nativeapp.extensions.SubtitleLanguage.ENGLISH -> "en"
+                        else -> "und"
+                    },
+                    torrent = activeTorrent.first,
+                    torrentFileSize = activeTorrent.second,
+                    onBack = { playingCandidate = null; torrentPlayback = null }
+                )
+            } else {
+                Column(Modifier.fillMaxSize().background(mediaBlack), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (torrentLoading) CircularProgressIndicator(color = mediaRed)
+                    Text(if (torrentLoading) "A preparar fonte torrent…" else torrentError.ifBlank { "A preparar reprodução…" }, color = Color.White, fontSize = 14.sp)
+                    MediaAction("CANCELAR") {
+                        TorrentPlaybackController.stop()
+                        torrentLoading = false
+                        torrentPlayback = null
+                        playingCandidate = null
+                    }
+                }
+            }
         } else if (selected != null) {
             val selectedMedia = selected!!
             val backdrop = selectedMedia.backdropUrl.ifBlank { selectedMedia.posterUrl }
@@ -251,10 +285,11 @@ fun MediaScreen(kind: MediaKind) {
                             subtitleWarning = ""
                             subtitleLoading = true
                             val subtitleId = if (isSeries) "$imdbId:${selectedSeason}:${selectedEpisode?.number}" else imdbId!!
-                            val directUrl = sourceResults.flatMap { it.candidates }.firstOrNull { it.directlyPlayable }?.url
+                            val subtitleSource = sourceResults.flatMap { it.candidates }.firstOrNull()
+                            val directUrl = subtitleSource?.takeIf { it.directlyPlayable }?.url
                             scope.launch {
                                 runCatching {
-                                    subtitlesRepository.search(if (isSeries) "series" else "movie", subtitleId, directUrl)
+                                    subtitlesRepository.search(if (isSeries) "series" else "movie", subtitleId, directUrl, subtitleSource?.fileName)
                                 }.onSuccess {
                                     subtitleMatches = it.subtitles
                                     subtitleWarning = it.warning.orEmpty()
@@ -290,13 +325,36 @@ fun MediaScreen(kind: MediaKind) {
                             Column(
                                 Modifier.fillMaxWidth()
                                     .background(mediaPanel, RoundedCornerShape(9.dp))
-                                    .clickable(enabled = candidate.directlyPlayable && candidate.url != null) { playingCandidate = candidate }
+                                    .clickable(enabled = (candidate.directlyPlayable && candidate.url != null) || !candidate.torrentUri.isNullOrBlank()) {
+                                        if (candidate.directlyPlayable && candidate.url != null) {
+                                            playingCandidate = candidate
+                                        } else {
+                                            playingCandidate = candidate
+                                            torrentPlayback = null
+                                            torrentError = ""
+                                            torrentLoading = true
+                                            TorrentPlaybackController.start(
+                                                context = context,
+                                                torrentUri = candidate.torrentUri.orEmpty(),
+                                                preferredFileName = candidate.fileName,
+                                                preferredFileIndex = candidate.fileIndex,
+                                                onReady = { torrent, size ->
+                                                    torrentPlayback = torrent to size
+                                                    torrentLoading = false
+                                                },
+                                                onError = { message ->
+                                                    torrentError = message
+                                                    torrentLoading = false
+                                                }
+                                            )
+                                        }
+                                    }
                                     .focusable()
                                     .padding(11.dp)
                             ) {
                                 Text(candidate.title, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                 Text(
-                                    "${candidate.quality} • " + if (candidate.directlyPlayable) "REPRODUZIR FONTE DIRETA" else "Fonte torrent — necessita de resolvedor",
+                                    "${candidate.quality} • " + if (candidate.directlyPlayable) "REPRODUZIR FONTE DIRETA" else if (!candidate.torrentUri.isNullOrBlank()) "TORRENT • PREPARAR E REPRODUZIR" else "Fonte torrent sem magnet resolúvel",
                                     color = if (candidate.directlyPlayable) Color(0xFF8FD4A1) else Color.Gray, fontSize = 10.sp
                                 )
                             }
