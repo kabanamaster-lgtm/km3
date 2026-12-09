@@ -47,19 +47,74 @@ class YouTubeMusicRepository(context: Context) : MusicCatalogRepository {
         parsePlaylists(search(query))
     }
 
+    override suspend fun cachedEditorialPlaylists(): List<MusicPlaylist> = withContext(Dispatchers.IO) {
+        readEditorialCache()
+    }
+
     override suspend fun editorialPlaylists(): List<MusicPlaylist> = withContext(Dispatchers.IO) {
+        val cached = readEditorialCache()
+        val refreshedAt = preferences.getLong(KEY_EDITORIAL_REFRESHED_AT, 0L)
+        if (cached.isNotEmpty() && System.currentTimeMillis() - refreshedAt < EDITORIAL_TTL_MS) {
+            return@withContext cached
+        }
+
         // Discover editorial shelves from live catalogue responses. We do not
         // manufacture playlist IDs or infer official status from a title.
         val queries = listOf("YouTube Music New Releases", "YouTube Music Pop Hits",
             "YouTube Music Rock Classics", "YouTube Music 80s Hits",
             "YouTube Music 90s Hits", "YouTube Music Dance Electronic",
             "YouTube Music Portugal")
-        queries.flatMap { query ->
+        val fresh = queries.flatMap { query ->
             runCatching { parsePlaylists(search(query)) }.getOrDefault(emptyList())
         }.filter {
             it.provenance == PlaylistProvenance.YOUTUBE_MUSIC_EDITORIAL ||
                 it.provenance == PlaylistProvenance.YOUTUBE_CHARTS
         }.distinctBy { it.id }.take(24)
+
+        // Never replace a useful stale cache with an empty result from a
+        // temporary upstream failure or changed response format.
+        if (fresh.isNotEmpty()) {
+            writeEditorialCache(fresh)
+            preferences.edit().putLong(KEY_EDITORIAL_REFRESHED_AT, System.currentTimeMillis()).apply()
+            fresh
+        } else cached
+    }
+
+    private fun readEditorialCache(): List<MusicPlaylist> {
+        val rows = runCatching {
+            JSONArray(preferences.getString(KEY_EDITORIAL_PLAYLISTS, "[]") ?: "[]")
+        }.getOrDefault(JSONArray())
+        return buildList {
+            for (index in 0 until rows.length()) {
+                val row = rows.optJSONObject(index) ?: continue
+                val provenance = runCatching {
+                    PlaylistProvenance.valueOf(row.optString("provenance"))
+                }.getOrDefault(PlaylistProvenance.UNVERIFIED)
+                add(MusicPlaylist(
+                    id = row.optString("id"),
+                    title = row.optString("title"),
+                    curator = row.optString("curator"),
+                    coverUrl = row.optString("cover"),
+                    trackCount = row.optInt("trackCount"),
+                    provenance = provenance
+                ))
+            }
+        }.filter { it.id.isNotBlank() && it.title.isNotBlank() }
+    }
+
+    private fun writeEditorialCache(playlists: List<MusicPlaylist>) {
+        val rows = JSONArray()
+        playlists.forEach { playlist ->
+            rows.put(JSONObject().apply {
+                put("id", playlist.id)
+                put("title", playlist.title)
+                put("curator", playlist.curator)
+                put("cover", playlist.coverUrl)
+                put("trackCount", playlist.trackCount)
+                put("provenance", playlist.provenance.name)
+            })
+        }
+        preferences.edit().putString(KEY_EDITORIAL_PLAYLISTS, rows.toString()).apply()
     }
 
     override suspend fun playlistTracks(playlistId: String): List<MusicTrack> = withContext(Dispatchers.IO) {
@@ -321,6 +376,9 @@ class YouTubeMusicRepository(context: Context) : MusicCatalogRepository {
 
     private companion object {
         const val KEY_FAVORITES = "favorite_tracks_json"
+        const val KEY_EDITORIAL_PLAYLISTS = "editorial_playlists_json"
+        const val KEY_EDITORIAL_REFRESHED_AT = "editorial_playlists_refreshed_at"
+        const val EDITORIAL_TTL_MS = 6 * 60 * 60 * 1000L
         const val CLIENT_VERSION = "1.20261203.01.00"
         const val USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36"
     }
