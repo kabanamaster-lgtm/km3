@@ -50,7 +50,7 @@ class TvRadioRepository(
             val line = raw.trim()
             if (line.startsWith("#EXTINF", ignoreCase = true)) {
                 fun attr(key: String): String {
-                    val marker = "$key=\\\""
+                    val marker = "$key=\""
                     val start = line.indexOf(marker, ignoreCase = true)
                     if (start < 0) return ""
                     val valueStart = start + marker.length
