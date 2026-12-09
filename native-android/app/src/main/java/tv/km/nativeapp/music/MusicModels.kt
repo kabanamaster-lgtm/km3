@@ -52,5 +52,6 @@ interface MusicCatalogRepository {
     suspend fun toggleFavorite(track: MusicTrack): List<MusicTrack>
     suspend fun searchPlaylists(query: String): List<MusicPlaylist> = emptyList()
     suspend fun playlistTracks(playlistId: String): List<MusicTrack> = emptyList()
+    suspend fun cachedEditorialPlaylists(): List<MusicPlaylist> = emptyList()
     suspend fun editorialPlaylists(): List<MusicPlaylist> = emptyList()
 }
