@@ -419,9 +419,12 @@ fun MediaScreen(kind: MediaKind) {
                     if (subtitleLoading) CircularProgressIndicator(color = mediaRed, modifier = Modifier.size(20.dp))
                     if (subtitleWarning.isNotBlank()) Text(subtitleWarning, color = Color.Gray, fontSize = 10.sp)
                     subtitleMatches.forEach { subtitle ->
+                        var subtitleFocused by remember(subtitle.id) { mutableStateOf(false) }
                         Row(
                             Modifier.fillMaxWidth()
+                                .onFocusChanged { subtitleFocused = it.isFocused }
                                 .background(if (selectedSubtitle?.id == subtitle.id) Color(0xFF351014) else mediaPanel, RoundedCornerShape(8.dp))
+                                .then(if (subtitleFocused) Modifier.border(2.dp, Color.White, RoundedCornerShape(8.dp)) else Modifier)
                                 .clickable { selectedSubtitle = subtitle }
                                 .focusable()
                                 .padding(10.dp),
@@ -519,10 +522,16 @@ fun MediaScreen(kind: MediaKind) {
                 if (selectedSeason != null) {
                     item { Text("TEMPORADA $selectedSeason", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold) }
                     items(episodes) { episode ->
+                        var episodeFocused by remember(episode.id) { mutableStateOf(false) }
                         Row(
                             Modifier.fillMaxWidth()
+                                .onFocusChanged { episodeFocused = it.isFocused }
                                 .background(if (selectedEpisode?.id == episode.id) Color(0xFF351014) else mediaPanel, RoundedCornerShape(10.dp))
-                                .border(if (selectedEpisode?.id == episode.id) 1.dp else 0.dp, mediaRed, RoundedCornerShape(10.dp))
+                                .border(
+                                    if (episodeFocused) 2.dp else if (selectedEpisode?.id == episode.id) 1.dp else 0.dp,
+                                    if (episodeFocused) Color.White else mediaRed,
+                                    RoundedCornerShape(10.dp)
+                                )
                                 .clickable {
                                     sourceRequestId = ""
                                     sourceLoading = false
