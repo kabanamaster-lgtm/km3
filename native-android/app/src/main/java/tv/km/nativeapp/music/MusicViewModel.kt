@@ -85,7 +85,7 @@ class MusicViewModel(
         viewModelScope.launch {
             mutableState.value = mutableState.value.copy(
                 detailTitle = artist.name, detailSubtitle = "Discografia • ${artist.albumCount} álbuns",
-                detailAlbums = emptyList(), detailTracks = emptyList(), detailLoading = true, error = null
+                detailAlbums = emptyList(), detailTracks = emptyList(), detailLyrics = emptyList(), detailLoading = true, error = null
             )
             try {
                 val albums = repository.artistAlbums(artist.id)
