@@ -82,9 +82,9 @@ fun KMNativeApp() {
                 }
 
                 when (destination) {
-                    Destination.HOME, Destination.MUSIC -> MusicScreen(MusicSection.HOME, ::selectTrack)
-                    Destination.SEARCH -> MusicScreen(MusicSection.SEARCH, ::selectTrack)
-                    Destination.LIBRARY -> MusicScreen(MusicSection.LIBRARY, ::selectTrack)
+                    Destination.HOME, Destination.MUSIC -> MusicScreen(MusicSection.HOME, { track -> nowSelected = track.title + " — " + track.artist })
+                    Destination.SEARCH -> MusicScreen(MusicSection.SEARCH, { track -> nowSelected = track.title + " — " + track.artist })
+                    Destination.LIBRARY -> MusicScreen(MusicSection.LIBRARY, { track -> nowSelected = track.title + " — " + track.artist })
                     Destination.MOVIES -> PlaceholderPage("Filmes", "Catálogo TMDb, detalhes, fontes e leitor nativo.")
                     Destination.SERIES -> PlaceholderPage("Séries", "Temporadas, episódios, progresso e reprodução.")
                     Destination.TV -> PlaceholderPage("TV e Rádio", "Canais e estações de rádio com navegação por comando.")
