@@ -372,8 +372,6 @@ private fun PlaylistResultList(items: List<MusicPlaylist>, onPlaylistClick: (Mus
                     Text(playlist.curator.ifBlank { "Curadoria não identificada" }, color = Color.LightGray, fontSize = 12.sp)
                 }
                 val provenanceLabel = when (playlist.provenance) {
-                    PlaylistProvenance.DEEZER_CHARTS -> "DEEZER TOP"
-                    PlaylistProvenance.DEEZER_SEARCH -> "DEEZER"
                     PlaylistProvenance.YOUTUBE_MUSIC_EDITORIAL -> "YT MUSIC"
                     PlaylistProvenance.YOUTUBE_CHARTS -> "CHARTS"
                     PlaylistProvenance.ARTIST_OFFICIAL -> "ARTISTA"
