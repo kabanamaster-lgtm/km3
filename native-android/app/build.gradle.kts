@@ -9,7 +9,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "tv.km.nativeapp"
+        applicationId = "com.example.km_app"
         minSdk = 23
         targetSdk = 28
         versionCode = 1
