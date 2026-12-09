@@ -1,0 +1,271 @@
+package tv.km.nativeapp.media
+
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import kotlinx.coroutines.launch
+
+private val mediaRed = Color(0xFFE50935)
+private val mediaBlack = Color(0xFF080808)
+private val mediaPanel = Color(0xFF151515)
+
+@Composable
+fun MediaScreen(kind: MediaKind) {
+    val context = LocalContext.current
+    val repository = remember(context) { TmdbRepository(context) }
+    val scope = rememberCoroutineScope()
+    val isSeries = kind == MediaKind.SERIES
+    val categories = if (isSeries) listOf("Em destaque", "Mais populares", "Mais bem classificados", "A ver agora", "Netflix", "Max", "Prime Video", "Disney+", "Apple TV+", "SkyShowtime", "Filmin")
+        else listOf("Em destaque", "A estrear", "A ver agora", "Mais populares", "Mais bem classificados", "Netflix", "Max", "Prime Video", "Disney+", "Apple TV+", "SkyShowtime", "Filmin")
+    var selectedCategory by remember { mutableStateOf(categories.first()) }
+    var rows by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
+    var selected by remember { mutableStateOf<MediaItem?>(null) }
+    var detail by remember { mutableStateOf<org.json.JSONObject?>(null) }
+    var seasons by remember { mutableStateOf<List<MediaSeason>>(emptyList()) }
+    var selectedSeason by remember { mutableStateOf<Int?>(null) }
+    var episodes by remember { mutableStateOf<List<MediaEpisode>>(emptyList()) }
+    var query by remember { mutableStateOf("") }
+    var searching by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    var token by remember { mutableStateOf(repository.credential()) }
+    var tokenEditor by remember { mutableStateOf(!repository.configured()) }
+
+    fun loadCategory(category: String) {
+        selectedCategory = category
+        selected = null
+        loading = true
+        error = ""
+        scope.launch {
+            runCatching { repository.catalogue(kind, category) }
+                .onSuccess { rows = it }
+                .onFailure { error = it.message ?: "Não foi possível carregar o catálogo." }
+            loading = false
+        }
+    }
+
+    fun openItem(item: MediaItem) {
+        selected = item
+        detail = null
+        selectedSeason = null
+        episodes = emptyList()
+        seasons = emptyList()
+        loading = true
+        scope.launch {
+            runCatching { repository.details(item) }
+                .onSuccess { detail = it }
+                .onFailure { error = it.message ?: "Falha ao carregar detalhes." }
+            if (item.kind == MediaKind.SERIES) {
+                runCatching { repository.seasons(item.id) }.onSuccess { seasons = it }
+            }
+            loading = false
+        }
+    }
+
+    fun back() {
+        when {
+            selectedSeason != null -> { selectedSeason = null; episodes = emptyList() }
+            selected != null -> { selected = null; detail = null }
+            searching -> { searching = false; query = ""; loadCategory(selectedCategory) }
+        }
+    }
+    BackHandler(enabled = selected != null || searching) { back() }
+
+    LaunchedEffect(kind, selectedCategory, repository.configured()) {
+        if (repository.configured() && selected == null && !searching) loadCategory(selectedCategory)
+    }
+
+    Column(Modifier.fillMaxSize().background(mediaBlack), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(if (isSeries) "SÉRIES" else "FILMES", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+            Box(Modifier.width(3.dp).height(18.dp).background(mediaRed, RoundedCornerShape(4.dp)))
+            BasicTextField(
+                value = query,
+                onValueChange = { query = it },
+                singleLine = true,
+                textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 14.sp),
+                modifier = Modifier.weight(1f).background(mediaPanel, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
+                decorationBox = { inner -> if (query.isEmpty()) Text("Pesquisar ${if (isSeries) "séries" else "filmes"}", color = Color.Gray, fontSize = 14.sp); inner() }
+            )
+            MediaAction("PESQUISAR", enabled = query.isNotBlank()) {
+                searching = true
+                selected = null
+                loading = true
+                scope.launch {
+                    runCatching { repository.search(kind, query) }
+                        .onSuccess { rows = it }
+                        .onFailure { error = it.message ?: "Erro na pesquisa." }
+                    loading = false
+                }
+            }
+        }
+
+        if (!repository.configured() || tokenEditor) {
+            Column(Modifier.fillMaxWidth().background(mediaPanel, RoundedCornerShape(14.dp)).padding(18.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Text("Ligar catálogo TMDb", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                Text("Introduz o Read Access Token (API) da tua conta TMDb. Fica guardado apenas neste dispositivo.", color = Color.LightGray, fontSize = 13.sp)
+                BasicTextField(value = token, onValueChange = { token = it }, singleLine = true,
+                    textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 13.sp),
+                    modifier = Modifier.fillMaxWidth().background(Color(0xFF090909), RoundedCornerShape(8.dp)).padding(12.dp),
+                    decorationBox = { inner -> if (token.isEmpty()) Text("Token TMDb", color = Color.Gray); inner() })
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    MediaAction("GUARDAR E LIGAR", enabled = token.isNotBlank()) {
+                        repository.saveCredential(token)
+                        tokenEditor = false
+                        loadCategory(selectedCategory)
+                    }
+                    if (repository.configured()) MediaAction("CANCELAR") { tokenEditor = false }
+                }
+            }
+        } else if (selected != null) {
+            val item = selected!!
+            val backdrop = item.backdropUrl.ifBlank { item.posterUrl }
+            LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                item {
+                    Box(Modifier.fillMaxWidth().height(220.dp).background(mediaPanel, RoundedCornerShape(16.dp))) {
+                        if (backdrop.isNotBlank()) AsyncImage(model = backdrop, contentDescription = item.title, modifier = Modifier.fillMaxSize())
+                        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Color(0xCC080808)).padding(18.dp)) {
+                            Text(item.title, color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                            Text("${item.year}  •  ★ ${"%.1f".format(item.rating)}", color = Color.LightGray, fontSize = 13.sp)
+                        }
+                    }
+                    Text(detail?.optString("overview").orEmpty().ifBlank { item.overview.ifBlank { "Sinopse indisponível." } }, color = Color(0xFFCCCCCC), fontSize = 14.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        MediaAction("VOLTAR") { back() }
+                        MediaAction("VER TRAILER") {
+                            scope.launch {
+                                val key = runCatching { repository.trailer(item) }.getOrNull()
+                                if (key != null) context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=$key")))
+                                else error = "Não foi encontrado um trailer oficial no YouTube."
+                            }
+                        }
+                    }
+                    if (item.kind == MediaKind.SERIES) {
+                        Text("TEMPORADAS", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(seasons) { season ->
+                                MediaAction("T${season.number}  •  ${season.episodes} EP") {
+                                    selectedSeason = season.number
+                                    loading = true
+                                    scope.launch {
+                                        runCatching { repository.episodes(item.id, season.number) }
+                                            .onSuccess { episodes = it }
+                                            .onFailure { error = it.message ?: "Falha ao carregar episódios." }
+                                        loading = false
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if (selectedSeason != null) {
+                    item { Text("TEMPORADA $selectedSeason", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold) }
+                    items(episodes) { episode ->
+                        Row(Modifier.fillMaxWidth().background(mediaPanel, RoundedCornerShape(10.dp)).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            episode.stillPath?.let { AsyncImage(model = "https://image.tmdb.org/t/p/w300$it", contentDescription = null, modifier = Modifier.size(112.dp, 64.dp)) }
+                            Column(Modifier.weight(1f)) {
+                                Text("${episode.number}. ${episode.name}", color = Color.White, fontWeight = FontWeight.SemiBold)
+                                Text(episode.overview.ifBlank { "Sem descrição." }, color = Color.Gray, fontSize = 12.sp, maxLines = 2)
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            if (!searching) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(categories) { category ->
+                    MediaAction(category.uppercase(), active = selectedCategory == category) { loadCategory(category) }
+                }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("RESULTADOS DA PESQUISA", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.weight(1f))
+                    MediaAction("VOLTAR ÀS CATEGORIAS") { searching = false; query = ""; loadCategory(selectedCategory) }
+                }
+            }
+            if (loading) CircularProgressIndicator(color = mediaRed, modifier = Modifier.size(28.dp))
+            if (error.isNotBlank()) Text(error, color = Color(0xFFFF7B86), fontSize = 13.sp)
+            if (rows.isEmpty() && !loading && error.isBlank()) Text("Ainda não há títulos para apresentar.", color = Color.Gray)
+            LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(rows, key = { "${it.kind}:${it.id}" }) { media ->
+                    MediaPoster(media) { openItem(media) }
+                }
+            }
+        }
+        if (repository.configured() && selected == null) {
+            Spacer(Modifier.weight(1f))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                MediaAction("CONFIGURAR TMDb") { tokenEditor = true; token = repository.credential() }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MediaPoster(item: MediaItem, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    Column(
+        Modifier.width(142.dp).onFocusChanged { focused = it.isFocused }
+            .then(if (focused) Modifier.border(2.dp, Color.White, RoundedCornerShape(12.dp)) else Modifier)
+            .clickable(onClick = onClick).focusable(),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        AsyncImage(model = item.posterUrl, contentDescription = item.title,
+            modifier = Modifier.fillMaxWidth().height(205.dp).background(mediaPanel, RoundedCornerShape(10.dp)))
+        Text(item.title, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
+        Text(item.year, color = Color.Gray, fontSize = 10.sp)
+    }
+}
+
+@Composable
+private fun MediaAction(label: String, enabled: Boolean = true, active: Boolean = false, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    Box(
+        Modifier.onFocusChanged { focused = it.isFocused }
+            .background(if (active) Color(0xFF421019) else mediaPanel, RoundedCornerShape(9.dp))
+            .then(if (focused) Modifier.border(2.dp, Color.White, RoundedCornerShape(9.dp)) else Modifier)
+            .clickable(enabled = enabled, onClick = onClick).focusable()
+            .padding(horizontal = 13.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, color = if (enabled) Color.White else Color.Gray, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+    }
+}
