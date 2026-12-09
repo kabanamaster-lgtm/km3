@@ -46,14 +46,18 @@ class MusicViewModel(
             try {
                 val chartRequest = async { repository.portugalDiscovery() }
                 val favoritesRequest = async { repository.favorites() }
-                val editorialRequest = async { repository.editorialPlaylists() }
                 val chart = chartRequest.await()
                 val favorites = favoritesRequest.await()
-                val editorial = editorialRequest.await()
+                // First paint must not wait for several editorial catalogue
+                // searches. Render discovery and the local library immediately,
+                // then fill the editorial shelf in the background.
                 mutableState.value = mutableState.value.copy(
-                    chart = chart, favorites = favorites, editorialPlaylists = editorial,
-                    loading = false, error = null
+                    chart = chart, favorites = favorites, loading = false, error = null
                 )
+                launch {
+                    val editorial = runCatching { repository.editorialPlaylists() }.getOrDefault(emptyList())
+                    mutableState.value = mutableState.value.copy(editorialPlaylists = editorial)
+                }
             } catch (error: Exception) {
                 mutableState.value = mutableState.value.copy(loading = false, error = error.message ?: "Não foi possível carregar a música.")
             }
