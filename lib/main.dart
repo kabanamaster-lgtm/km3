@@ -722,6 +722,9 @@ class _HomeScreenState extends State<HomeScreen>
   double _dragMs = 0;
   int _tab = 0;
   final List<int> _tabHistory = [];
+  // Build heavyweight TV/catalogue pages only when first opened. Once built,
+  // keep them in the IndexedStack so focus and scroll position are preserved.
+  final Set<int> _initializedPages = <int>{0};
 
   Timer? _nativeStateTimer;
   Timer? _playbackStartRetryTimer;
@@ -2432,6 +2435,10 @@ class _HomeScreenState extends State<HomeScreen>
   Future<void> _syncPlaybackForTab(int idx, int previousTab) async {
     if (idx == 3) {
       await _pauseMusicForTv();
+      // The TV page is created lazily on first entry; wait for its first frame
+      // before asking it to select the default channel.
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
       // The TV tab always opens on CNN Portugal. Radio mode is entered only
       // through the separate radio action, never inherited from the last view.
       await _tvScreenKey.currentState?.showTv();
@@ -2456,6 +2463,15 @@ class _HomeScreenState extends State<HomeScreen>
     if (idx < 0 || idx > 7) return;
     final openRadios = idx == 4;
     if (openRadios) idx = 3;
+    if (idx == 3) {
+      _initializedPages.add(1);
+    } else if (idx == 5) {
+      _initializedPages.add(2);
+    } else if (idx == 6) {
+      _initializedPages.add(3);
+    } else {
+      _initializedPages.add(0);
+    }
     final previousTab = _tab;
     if (idx != previousTab) {
       _tabHistory.removeWhere((tab) => tab == idx);
@@ -7653,7 +7669,8 @@ class _HomeScreenState extends State<HomeScreen>
                                     ),
                             ),
                           ),
-                              KMTvScreen(
+                              if (_initializedPages.contains(1))
+                                KMTvScreen(
                                 key: _tvScreenKey,
                                 embedded: true,
                                 onStateChanged: () {
@@ -7685,7 +7702,8 @@ class _HomeScreenState extends State<HomeScreen>
                                  wideLayout: wideLayout,
                               ),
 
-                              KmMediaHubScreen(
+                              if (_initializedPages.contains(2))
+                                KmMediaHubScreen(
                                 key: const PageStorageKey('km-films-hub'),
                                 kind: KmMediaKind.movie,
                                 wideLayout: wideLayout,
@@ -7694,7 +7712,8 @@ class _HomeScreenState extends State<HomeScreen>
                                 onNavigate: _navigateFromMediaDetail,
                                 onSettings: _showSettingsDialog,
                               ),
-                              KmMediaHubScreen(
+                              if (_initializedPages.contains(3))
+                                KmMediaHubScreen(
                                 key: const PageStorageKey('km-series-hub'),
                                 kind: KmMediaKind.series,
                                 wideLayout: wideLayout,
