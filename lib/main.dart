@@ -8567,19 +8567,61 @@ Future<void> activateForTab() async {
   }
   Future<void> _changeChannel(int delta) async { if (_channels.isNotEmpty) await _playChannel((_selected + delta + _channels.length) % _channels.length); }
 
+  KeyEventResult _handleRemoteMediaKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final controller = _player;
+    if (controller == null || !controller.value.isInitialized) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.mediaPlayPause) {
+      unawaited(controller.value.isPlaying ? controller.pause() : controller.play());
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.mediaPlay) {
+      if (!controller.value.isPlaying) unawaited(controller.play());
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.mediaPause ||
+        key == LogicalKeyboardKey.mediaStop) {
+      if (controller.value.isPlaying) unawaited(controller.pause());
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.mediaFastForward ||
+        key == LogicalKeyboardKey.mediaRewind) {
+      final duration = controller.value.duration;
+      if (duration > Duration.zero) {
+        final delta = key == LogicalKeyboardKey.mediaFastForward
+            ? const Duration(seconds: 30)
+            : const Duration(seconds: -10);
+        final target = controller.value.position + delta;
+        final clamped = target < Duration.zero
+            ? Duration.zero
+            : target > duration ? duration : target;
+        unawaited(controller.seekTo(clamped));
+      }
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
   @override
   Widget build(BuildContext context) {
     final tv = widget.isTvDevice;
     final wide = tv || widget.wideLayout;
     return WillPopScope(
       onWillPop: _fullScreen ? _onBack : (widget.embedded ? () async => true : _onBack),
-      child: Scaffold(
+      child: Focus(
+        canRequestFocus: false,
+        onKeyEvent: _handleRemoteMediaKey,
+        child: Scaffold(
         backgroundColor: Colors.transparent,
         body: FocusTraversalGroup(
           policy: ReadingOrderTraversalPolicy(),
           child: SafeArea(
             child: (_fullScreen && !widget.embedded) ? _playerView(tv) : _channelMenu(wide),
           ),
+        ),
         ),
       ),
     );
