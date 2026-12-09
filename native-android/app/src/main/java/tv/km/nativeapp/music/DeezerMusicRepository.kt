@@ -12,7 +12,7 @@ import kotlinx.coroutines.withContext
 class DeezerMusicRepository(context: Context) : MusicCatalogRepository {
     private val preferences = context.getSharedPreferences("km_music_v1", Context.MODE_PRIVATE)
 
-    override suspend fun portugalChart(): List<MusicTrack> = withContext(Dispatchers.IO) {
+    override suspend fun portugalDiscovery(): List<MusicTrack> = withContext(Dispatchers.IO) {
         parseTracks(getJson("https://api.deezer.com/chart/84/tracks?limit=40").optJSONArray("data"))
     }
 
