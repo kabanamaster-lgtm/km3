@@ -25,3 +25,18 @@ enum class CollectionKind { ALBUM, ARTIST, PLAYLIST }
 enum class MusicSection { HOME, SEARCH, LIBRARY }
 
 data class SyncedLyricLine(val timeMs: Long, val text: String)
+
+/**
+ * Catalog boundary shared by the native UI and any music provider.
+ * Provider-specific network models must not leak into the Compose layer.
+ */
+interface MusicCatalogRepository {
+    suspend fun portugalChart(): List<MusicTrack>
+    suspend fun searchTracks(query: String): List<MusicTrack>
+    suspend fun searchArtists(query: String): List<MusicArtist>
+    suspend fun searchAlbums(query: String): List<MusicAlbum>
+    suspend fun artistAlbums(artistId: String): List<MusicAlbum>
+    suspend fun albumTracks(albumId: String): List<MusicTrack>
+    suspend fun favorites(): List<MusicTrack>
+    suspend fun toggleFavorite(track: MusicTrack): List<MusicTrack>
+}
