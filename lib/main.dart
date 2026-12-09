@@ -8268,7 +8268,7 @@ Future<void> activateForTab() async {
           'Accept': '*/*',
           'User-Agent': 'KM-TV/1.0',
         });
-      final response = await _client.send(request).timeout(const Duration(seconds: 7));
+      final response = await _client.send(request).timeout(const Duration(seconds: 4));
       if (response.statusCode < 200 || response.statusCode >= 300) {
         await response.stream.listen((_) {}).cancel();
         return false;
@@ -8284,7 +8284,7 @@ Future<void> activateForTab() async {
         return false;
       }
       final bytes = <int>[];
-      await for (final chunk in response.stream) {
+      await for (final chunk in response.stream.timeout(const Duration(seconds: 4))) {
         bytes.addAll(chunk);
         if (bytes.length >= 512) break;
       }
@@ -8304,6 +8304,90 @@ Future<void> activateForTab() async {
       return isHls || isVideo;
     } catch (_) {
       return false;
+    }
+  }
+
+  void _canonicalizeRadioChannels(List<_KMTvChannel> channels) {
+    final seenStations = <int>{};
+    channels.removeWhere((channel) {
+      final rank = _radioPopularityRank(channel);
+      return rank >= 6 || !seenStations.add(rank);
+    });
+    const stationNames = <int, String>{
+      0: 'Comercial',
+      1: 'Mega Hits',
+      2: 'M80',
+      3: 'Antena 1',
+      4: 'Smooth FM',
+      5: 'Observador',
+    };
+    for (var i = 0; i < channels.length; i++) {
+      final channel = channels[i];
+      final canonicalName = stationNames[_radioPopularityRank(channel)];
+      if (canonicalName == null) continue;
+      channels[i] = _KMTvChannel(
+        name: canonicalName,
+        url: channel.url,
+        id: channel.id,
+        logo: channel.logo,
+        group: channel.group,
+      );
+    }
+  }
+
+  Future<void> _validateRemainingChannels(
+    List<_KMTvChannel> candidates, {
+    required int displayLimit,
+    required bool radioMode,
+  }) async {
+    final seenUrls = _channels.map((channel) => channel.url).toSet();
+    final seenStations = _channels
+        .map(_radioPopularityRank)
+        .where((rank) => rank < 6)
+        .toSet();
+    const stationNames = <int, String>{
+      0: 'Comercial',
+      1: 'Mega Hits',
+      2: 'M80',
+      3: 'Antena 1',
+      4: 'Smooth FM',
+      5: 'Observador',
+    };
+    for (var start = 0; start < candidates.length; start += 10) {
+      if (!mounted || _isRadio != radioMode ||
+          _channels.length >= displayLimit) return;
+      final batch = candidates.skip(start).take(10).toList();
+      final checks = await Future.wait(batch.map(_isPlayableStream));
+      if (!mounted || _isRadio != radioMode) return;
+      final additions = <_KMTvChannel>[];
+      for (var i = 0; i < batch.length; i++) {
+        final channel = batch[i];
+        if (!checks[i] || !seenUrls.add(channel.url)) continue;
+        if (radioMode) {
+          final rank = _radioPopularityRank(channel);
+          if (rank >= 6 || !seenStations.add(rank)) continue;
+          final canonicalName = stationNames[rank];
+          if (canonicalName == null) continue;
+          additions.add(_KMTvChannel(
+            name: canonicalName,
+            url: channel.url,
+            id: channel.id,
+            logo: channel.logo,
+            group: channel.group,
+          ));
+        } else {
+          additions.add(channel);
+        }
+      }
+      if (additions.isNotEmpty) {
+        setState(() {
+          _channels.addAll(additions);
+          if (_channels.length > displayLimit) {
+            _channels.removeRange(displayLimit, _channels.length);
+          }
+        });
+        widget.onStateChanged?.call();
+      }
     }
   }
 
@@ -8363,58 +8447,48 @@ Future<void> activateForTab() async {
         });
       }
 
-      // Não mostrar entradas que sejam páginas web, streams mortos ou respostas
-      // HTML de portais. Testar um pequeno intervalo do stream antes de o listar.
+      // Validar primeiro apenas o bloco prioritário. A lista aparece logo
+      // que os canais essenciais estejam verificados; o restante é testado
+      // em segundo plano para não bloquear a navegação da TV.
+      final radioMode = _isRadio;
       final candidates = channels.take(80).toList();
+      final displayLimit = radioMode ? 6 : 35;
       final playableChannels = <_KMTvChannel>[];
-      final displayLimit = _isRadio ? 6 : 35;
-      for (var start = 0; start < candidates.length && playableChannels.length < displayLimit; start += 10) {
-        final batch = candidates.skip(start).take(10).toList();
+      var validatedCount = 0;
+      while (validatedCount < candidates.length && playableChannels.isEmpty) {
+        final batchSize = radioMode ? 6 : 12;
+        final batch = candidates.skip(validatedCount).take(batchSize).toList();
+        if (batch.isEmpty) break;
         final checks = await Future.wait(batch.map(_isPlayableStream));
         for (var i = 0; i < batch.length; i++) {
           if (checks[i]) playableChannels.add(batch[i]);
         }
+        validatedCount += batch.length;
       }
-      if (_isRadio) {
-        final seenStations = <int>{};
-        playableChannels.removeWhere((channel) =>
-            !seenStations.add(_radioPopularityRank(channel)));
-        const stationNames = <int, String>{
-          0: 'Comercial',
-          1: 'Mega Hits',
-          2: 'M80',
-          3: 'Antena 1',
-          4: 'Smooth FM',
-          5: 'Observador',
-        };
-        // Present a clean, fixed six-station catalogue regardless of the
-        // spelling or branding used by the source playlist.
-        for (var i = 0; i < playableChannels.length; i++) {
-          final channel = playableChannels[i];
-          final canonicalName = stationNames[_radioPopularityRank(channel)];
-          if (canonicalName != null) {
-            playableChannels[i] = _KMTvChannel(
-              name: canonicalName,
-              url: channel.url,
-              id: channel.id,
-              logo: channel.logo,
-              group: channel.group,
-            );
-          }
-        }
+      if (radioMode) _canonicalizeRadioChannels(playableChannels);
+      if (playableChannels.length > displayLimit) {
+        playableChannels.removeRange(displayLimit, playableChannels.length);
       }
-      channels..clear()..addAll(playableChannels);
-      if (channels.length > displayLimit) channels.removeRange(displayLimit, channels.length);
-      if (!mounted) return;
+      if (!mounted || _isRadio != radioMode) return;
       setState(() {
-        _channels..clear()..addAll(channels);
+        _channels..clear()..addAll(playableChannels);
         _tvChannelsCache = tvSearchCatalog;
         _radioChannelsCache = radioSearchCatalog;
         _loading = false;
       });
+      if (validatedCount < candidates.length &&
+          playableChannels.length < displayLimit) {
+        unawaited(_validateRemainingChannels(
+          candidates.skip(validatedCount).toList(),
+          displayLimit: displayLimit,
+          radioMode: radioMode,
+        ));
+      }
       widget.onStateChanged?.call();
-      if (channels.isEmpty) {
-        setState(() => _message = _isRadio ? 'A lista foi recebida, mas não contém rádios reconhecíveis.' : 'A lista foi recebida, mas não contém canais reconhecíveis.');
+      if (_channels.isEmpty) {
+        setState(() => _message = radioMode
+            ? 'A lista foi recebida, mas não contém rádios reconhecíveis.'
+            : 'A lista foi recebida, mas não contém canais reconhecíveis.');
         return;
       }
 
