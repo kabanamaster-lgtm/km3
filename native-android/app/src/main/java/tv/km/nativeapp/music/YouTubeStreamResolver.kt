@@ -1,5 +1,6 @@
 package tv.km.nativeapp.music
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -33,6 +34,9 @@ class YouTubeStreamResolver {
                 val url = resolveWithClient(track.id, client)
                 if (url != null) return@withContext url
                 failures += "${client.name}: sem URL de áudio direto."
+            } catch (cancelled: CancellationException) {
+                // Do not continue trying other clients after the caller cancels playback.
+                throw cancelled
             } catch (error: Exception) {
                 failures += "${client.name}: ${error.message ?: "falha na resolução"}"
             }
