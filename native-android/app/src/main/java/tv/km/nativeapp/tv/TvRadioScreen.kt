@@ -74,12 +74,12 @@ fun TvRadioScreen() {
         if (fullscreen) {
             wasFullscreen = true
             fullscreenBackFocusRequester.requestFocus()
-        } else if (mode == TvRadioMode.RADIO) {
-            radioFocusRequester.requestFocus()
         } else if (wasFullscreen) {
-            // Return the remote focus to the video surface after leaving fullscreen.
+            // Restore focus to the video surface after leaving fullscreen in either TV or Radio mode.
             videoFocusRequester.requestFocus()
             wasFullscreen = false
+        } else if (mode == TvRadioMode.RADIO) {
+            radioFocusRequester.requestFocus()
         } else {
             modeFocusRequester.requestFocus()
         }
