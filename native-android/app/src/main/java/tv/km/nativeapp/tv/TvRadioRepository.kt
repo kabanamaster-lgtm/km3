@@ -81,9 +81,15 @@ class TvRadioRepository(
 
     private fun isPortugueseTv(channel: LiveChannel): Boolean {
         val n = normal(channel.name)
-        return n.startsWith("tvi") || n.startsWith("vmaistvi") || n.startsWith("vtvi") ||
-            n == "cnn" || n == "cnnportugal" || n.startsWith("cnnportugalhd") ||
-            n == "cnninternational" || n.startsWith("cnnint")
+        // Keep the main Portuguese national/news/cultural channels instead of
+        // accidentally reducing the TV tab to TVI + CNN when the M3U is broad.
+        val portuguesePrefixes = listOf(
+            "rtp1", "rtp2", "rtp3", "rtpmemoria", "rtpafrica", "rtpinternacional",
+            "sic", "now", "cmtv", "portocanal", "canal11", "benficatv", "sportingtv",
+            "tvi", "vmaistvi", "vtvi", "cnnportugal"
+        )
+        return portuguesePrefixes.any(n::startsWith) ||
+            n == "cnn" || n == "cnninternational" || n.startsWith("cnnint")
     }
 
     private fun radioRank(channel: LiveChannel): Int {
@@ -110,9 +116,11 @@ class TvRadioRepository(
     private fun tvPriority(channel: LiveChannel): Int {
         val n = normal(channel.name)
         return when {
-            n == "cnnportugal" || n.startsWith("cnnportugalhd") -> 0
-            n == "tvi" || n == "tvihd" -> 1
+            n.startsWith("cnnportugal") -> 0
+            n.startsWith("rtp1") -> 1
             n.startsWith("tvi") || n.startsWith("vmaistvi") || n.startsWith("vtvi") -> 2
+            n.startsWith("sic") -> 3
+            n.startsWith("rtp2") || n.startsWith("rtp3") -> 4
             n == "cnninternational" || n.startsWith("cnnint") || n == "cnn" -> 9
             else -> 5
         }
