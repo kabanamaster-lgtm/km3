@@ -116,7 +116,7 @@ fun ExtensionScreen() {
         }
         item {
             Text(
-                "Nota: pré-instalado significa que a integração está incluída na aplicação. A ligação efetiva a fontes de vídeo, torrents e legendas será validada quando os respetivos adaptadores estiverem integrados no player.",
+                "Nota: as integrações e os adaptadores estão incluídos no código. Isso não garante que cada servidor externo esteja disponível ou que todas as fontes funcionem; depende da resposta do addon, das permissões P2P e da compatibilidade da stream. A pesquisa de legendas está integrada, mas continua pendente a validação em Android TV e tablet reais.",
                 color = Color.Gray, fontSize = 11.sp, modifier = Modifier.padding(vertical = 8.dp)
             )
         }
