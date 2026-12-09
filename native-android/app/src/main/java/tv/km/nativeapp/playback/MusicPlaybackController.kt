@@ -8,7 +8,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.util.concurrent.Executor
-import java.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.ListenableFuture
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -86,7 +86,7 @@ class MusicPlaybackController(context: Context) {
 
     fun release() {
         controller = null
-        controllerFuture?.let(MediaController::releaseFuture)
+        controllerFuture?.let { future -> MediaController.releaseFuture(future) }
         controllerFuture = null
     }
 }
