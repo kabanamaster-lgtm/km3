@@ -16,6 +16,7 @@ data class MusicUiState(
     val searchResults: List<MusicTrack> = emptyList(),
     val artistResults: List<MusicArtist> = emptyList(),
     val albumResults: List<MusicAlbum> = emptyList(),
+    val playlistResults: List<MusicPlaylist> = emptyList(),
     val favorites: List<MusicTrack> = emptyList(),
     val detailTitle: String? = null,
     val detailSubtitle: String = "",
@@ -65,10 +66,12 @@ class MusicViewModel(
                 val tracks = async { repository.searchTracks(query) }
                 val artists = async { repository.searchArtists(query) }
                 val albums = async { repository.searchAlbums(query) }
+                val playlists = async { repository.searchPlaylists(query) }
                 mutableState.value = mutableState.value.copy(
                     searchResults = tracks.await(),
                     artistResults = artists.await(),
                     albumResults = albums.await(),
+                    playlistResults = playlists.await(),
                     loading = false,
                     error = null
                 )
@@ -93,6 +96,29 @@ class MusicViewModel(
             } catch (error: Exception) {
                 mutableState.value = mutableState.value.copy(detailLoading = false,
                     error = error.message ?: "Não foi possível carregar a discografia.")
+            }
+        }
+    }
+
+    fun openPlaylist(playlist: MusicPlaylist) {
+        viewModelScope.launch {
+            mutableState.value = mutableState.value.copy(
+                detailTitle = playlist.title,
+                detailSubtitle = when (playlist.provenance) {
+                    PlaylistProvenance.YOUTUBE_MUSIC_EDITORIAL -> "Playlist editorial • YouTube Music"
+                    PlaylistProvenance.YOUTUBE_CHARTS -> "Chart oficial • YouTube Charts"
+                    PlaylistProvenance.ARTIST_OFFICIAL -> "Playlist de artista/canal oficial"
+                    PlaylistProvenance.UNVERIFIED -> "Playlist • Curadoria não verificada"
+                },
+                detailAlbums = emptyList(), detailTracks = emptyList(), detailLyrics = emptyList(),
+                detailLoading = true, error = null
+            )
+            try {
+                val tracks = repository.playlistTracks(playlist.id)
+                mutableState.value = mutableState.value.copy(detailTracks = tracks, detailLoading = false)
+            } catch (error: Exception) {
+                mutableState.value = mutableState.value.copy(detailLoading = false,
+                    error = error.message ?: "Não foi possível carregar a playlist.")
             }
         }
     }
