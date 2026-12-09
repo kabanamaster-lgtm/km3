@@ -9,6 +9,7 @@ on:
       - km-performance-tv-20261208
       - km-feature-improvements-20261208
       - km-player-startup-fix-20261208
+      - km-android-tv-official-20261209
   workflow_dispatch:
 
 permissions:
