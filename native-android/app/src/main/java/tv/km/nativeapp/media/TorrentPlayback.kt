@@ -46,8 +46,7 @@ object TorrentPlaybackController {
             .maxConnections(120)
             .maxActiveDHT(64)
             .build()
-        val engine = TorrentStream.init(options)
-        stream = engine
+        val engine = stream ?: TorrentStream.init(options).also { stream = it }
         val currentListener = object : TorrentListener {
             override fun onStreamPrepared(torrent: Torrent) {
                 try {
@@ -103,7 +102,7 @@ object TorrentPlaybackController {
             runCatching { engine.stopStream() }
         }
         listener = null
-        stream = null
+        // Keep the libtorrent session alive for reuse; stopStream removes the active torrent.
         selectedSize = 0L
     }
 }
