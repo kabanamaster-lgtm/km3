@@ -46,6 +46,7 @@ class MusicViewModel(
     private val mutableState = MutableStateFlow(MusicUiState(loading = true))
     val state: StateFlow<MusicUiState> = mutableState.asStateFlow()
     private var searchJob: Job? = null
+    private var queuePreparationJob: Job? = null
 
     init { refresh() }
 
@@ -190,35 +191,42 @@ class MusicViewModel(
     }
 
     fun playTrack(track: MusicTrack, sourceQueue: List<MusicTrack> = listOf(track)) {
+        queuePreparationJob?.cancel()
         viewModelScope.launch {
             mutableState.value = mutableState.value.copy(
                 playbackLoading = true, playbackMessage = "A preparar reprodução…", error = null
             )
             try {
-                // Resolve the selected song first, then prepare a short upcoming queue
-                // concurrently. A slow or unavailable following item never blocks the
-                // first audible track from starting.
+                // Start the selected song as soon as its stream is ready. Upcoming
+                // tracks are resolved afterwards and appended without delaying audio.
                 val firstItem = ResolvedMusicQueueItem(
                     streamResolver.resolve(track), track.title, track.artist, track.coverUrl
                 )
-                val followingTracks = sourceQueue.dropWhile { it.favoriteKey != track.favoriteKey }
+                check(playbackController.connect()) { "Não foi possível iniciar o serviço de reprodução." }
+                check(playbackController.playQueue(listOf(firstItem))) {
+                    "O leitor não aceitou esta faixa."
+                }
+                mutableState.value = mutableState.value.copy(
+                    playbackLoading = false, nowPlaying = track,
+                    playbackMessage = "A reproduzir • ${track.title}"
+                )
+
+                val followingTracks = sourceQueue
+                    .dropWhile { it.favoriteKey != track.favoriteKey }
                     .drop(1).take(5)
-                val followingItems = coroutineScope {
-                    followingTracks.map { candidate -> async {
+                queuePreparationJob = viewModelScope.launch {
+                    val followingItems = followingTracks.mapNotNull { candidate ->
                         runCatching {
                             ResolvedMusicQueueItem(
                                 streamResolver.resolve(candidate), candidate.title,
                                 candidate.artist, candidate.coverUrl
                             )
                         }.getOrNull()
-                    } }.awaitAll().filterNotNull()
+                    }
+                    if (followingItems.isNotEmpty()) {
+                        playbackController.addQueueItems(followingItems)
+                    }
                 }
-                check(playbackController.connect()) { "Não foi possível iniciar o serviço de reprodução." }
-                val started = playbackController.playQueue(listOf(firstItem) + followingItems)
-                check(started) { "O leitor não aceitou esta faixa." }
-                mutableState.value = mutableState.value.copy(
-                    playbackLoading = false, nowPlaying = track, playbackMessage = "A reproduzir • ${track.title}"
-                )
             } catch (error: kotlinx.coroutines.CancellationException) {
                 throw error
             } catch (error: Exception) {
