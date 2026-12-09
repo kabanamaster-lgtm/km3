@@ -148,7 +148,7 @@ class MusicViewModel(
         private val appContext = context.applicationContext
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            if (modelClass.isAssignableFrom(MusicViewModel::class.java)) return MusicViewModel(DeezerMusicRepository(appContext), LrclibRepository()) as T
+            if (modelClass.isAssignableFrom(MusicViewModel::class.java)) return MusicViewModel(YouTubeMusicRepository(appContext), LrclibRepository()) as T
             throw IllegalArgumentException("ViewModel desconhecido: " + modelClass.name)
         }
     }
