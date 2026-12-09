@@ -1964,11 +1964,15 @@ class _Episode extends StatelessWidget {
         },
         child: Builder(builder: (context) {
           final focused = Focus.of(context).hasFocus;
-          return InkWell(
-            onTap: onPlay,
-            borderRadius: BorderRadius.circular(14),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 130),
+          return AnimatedScale(
+            scale: focused ? (tv ? 1.035 : 1.0) : 1.0,
+            duration: const Duration(milliseconds: 145),
+            curve: Curves.easeOutCubic,
+            child: InkWell(
+              onTap: onPlay,
+              borderRadius: BorderRadius.circular(14),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 145),
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
                 color: focused ? _accent.withOpacity(.16) : _surface,
@@ -2030,6 +2034,7 @@ class _Episode extends StatelessWidget {
                     style: TextStyle(color: Colors.white60, fontSize: tv ? 12 : 10, height: 1.3),
                   ),
                 ],
+                ),
               ),
             ),
           );
