@@ -329,83 +329,33 @@ Widget _logoBadge({double size = 42}) {
 
 class _AmoledBlueBg extends StatelessWidget {
   final List<Color> colors;
-  final Animation<double> anim;
   final Widget child;
-  const _AmoledBlueBg(
-      {required this.colors, required this.anim, required this.child});
+
+  const _AmoledBlueBg({required this.colors, required this.child});
 
   @override
   Widget build(BuildContext context) {
     final c1 = colors.isNotEmpty ? colors[0] : kBluePrimary;
     final c2 = colors.length > 1 ? colors[1] : kBlueDeep;
     final c3 = colors.length > 2 ? colors[2] : const Color(0xFF041326);
-    return AnimatedBuilder(
-      animation: anim,
-      builder: (_, __) {
-        final a = anim.value * 2 * math.pi;
-        return Container(
-          color: kAmoledBlack,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              Positioned.fill(
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 950),
-                  curve: Curves.easeInOutCubic,
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [
-                        c1.withOpacity(0.34),
-                        c2.withOpacity(0.24),
-                        c3.withOpacity(0.82),
-                        kAmoledBlack,
-                      ],
-                      stops: const [0.0, 0.30, 0.68, 1.0],
-                    ),
-                  ),
-                ),
-              ),
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: Align(
-                    alignment: Alignment(
-                        0.45 * math.cos(a), -0.55 + 0.25 * math.sin(a)),
-                    child: Container(
-                      width: 500,
-                      height: 500,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: RadialGradient(
-                            colors: [c1.withOpacity(0.24), Colors.transparent]),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: Align(
-                    alignment: Alignment(
-                        -0.45 * math.sin(a * 0.8), 0.25 * math.cos(a * 0.8)),
-                    child: Container(
-                      width: 520,
-                      height: 520,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: RadialGradient(
-                            colors: [c2.withOpacity(0.26), Colors.transparent]),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              child,
-            ],
-          ),
-        );
-      },
+    // Keep the full-screen TV backdrop static. Rebuilding the entire home
+    // subtree on every animation frame caused avoidable GPU/CPU load.
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: kAmoledBlack,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            c1.withOpacity(0.28),
+            c2.withOpacity(0.20),
+            c3.withOpacity(0.78),
+            kAmoledBlack,
+          ],
+          stops: const [0.0, 0.30, 0.68, 1.0],
+        ),
+      ),
+      child: child,
     );
   }
 }
@@ -7425,7 +7375,6 @@ class _HomeScreenState extends State<HomeScreen>
             ),
       body: _AmoledBlueBg(
         colors: pal,
-        anim: _anim,
         child: SafeArea(
           child: FocusTraversalGroup(
             // A TV remote should follow the visible layout, not an incomplete
