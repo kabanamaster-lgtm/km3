@@ -24,6 +24,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
@@ -48,6 +50,7 @@ import androidx.media3.ui.PlayerView
 @Composable
 fun NativeMediaPlayerScreen(url: String, title: String, subtitleUrl: String? = null, subtitleFormat: String? = null, subtitleLanguage: String? = null, torrent: Torrent? = null, torrentFileSize: Long = 0L, onBack: () -> Unit) {
     val context = LocalContext.current
+    val recoveryFocusRequester = remember { FocusRequester() }
     var playbackError by remember(url, torrent) { mutableStateOf("") }
     var isBuffering by remember(url, torrent) { mutableStateOf(false) }
     val bufferingTimeoutMessage = "A fonte continua a carregar há mais de 20 segundos. Podes escolher outra fonte."
@@ -109,6 +112,9 @@ fun NativeMediaPlayerScreen(url: String, title: String, subtitleUrl: String? = n
             prepare()
         }
     }
+    LaunchedEffect(playbackError) {
+        if (playbackError.isNotBlank()) recoveryFocusRequester.requestFocus()
+    }
     LaunchedEffect(player, isBuffering, playbackError) {
         if (isBuffering && playbackError.isBlank()) {
             delay(20_000)
@@ -155,7 +161,7 @@ fun NativeMediaPlayerScreen(url: String, title: String, subtitleUrl: String? = n
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(playbackError, color = Color.White)
-                PlayerRecoveryAction("TENTAR NOVAMENTE", onClick = {
+                PlayerRecoveryAction("TENTAR NOVAMENTE", focusRequester = recoveryFocusRequester, onClick = {
                     playbackError = ""
                     isBuffering = true
                     player.seekTo(0)
@@ -171,11 +177,12 @@ fun NativeMediaPlayerScreen(url: String, title: String, subtitleUrl: String? = n
 
 
 @Composable
-private fun PlayerRecoveryAction(label: String, onClick: () -> Unit, accent: Boolean = false) {
+private fun PlayerRecoveryAction(label: String, onClick: () -> Unit, accent: Boolean = false, focusRequester: FocusRequester? = null) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(8.dp)
     Box(
         Modifier
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .background(Color(0xFF252525), shape)
             .then(if (focused) Modifier.border(2.dp, Color.White, shape) else Modifier)
             .onFocusChanged { focused = it.isFocused }
