@@ -365,15 +365,20 @@ fun MediaScreen(kind: MediaKind) {
                             Column(
                                 Modifier.fillMaxWidth()
                                     .background(mediaPanel, RoundedCornerShape(9.dp))
-                                    .clickable(enabled = (candidate.directlyPlayable && candidate.url != null) || !candidate.torrentUri.isNullOrBlank()) {
-                                        if (candidate.directlyPlayable && candidate.url != null) {
-                                            playingCandidate = candidate
-                                        } else {
-                                            val p2pEnabled = context.getSharedPreferences("km_torrent_settings", android.content.Context.MODE_PRIVATE)
-                                                .getBoolean("p2p_enabled", false)
-                                            if (p2pEnabled) startTorrent(candidate) else {
-                                                pendingTorrentCandidate = candidate
-                                                showTorrentConsent = true
+                                    .clickable(enabled = (candidate.directlyPlayable && candidate.url != null) ||
+                                        !candidate.torrentUri.isNullOrBlank() || !candidate.externalUrl.isNullOrBlank()) {
+                                        when {
+                                            !candidate.externalUrl.isNullOrBlank() -> context.startActivity(
+                                                Intent(Intent.ACTION_VIEW, Uri.parse(candidate.externalUrl))
+                                            )
+                                            candidate.directlyPlayable && candidate.url != null -> playingCandidate = candidate
+                                            else -> {
+                                                val p2pEnabled = context.getSharedPreferences("km_torrent_settings", android.content.Context.MODE_PRIVATE)
+                                                    .getBoolean("p2p_enabled", false)
+                                                if (p2pEnabled) startTorrent(candidate) else {
+                                                    pendingTorrentCandidate = candidate
+                                                    showTorrentConsent = true
+                                                }
                                             }
                                         }
                                     }
@@ -382,8 +387,15 @@ fun MediaScreen(kind: MediaKind) {
                             ) {
                                 Text(candidate.title, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                 Text(
-                                    "${candidate.quality} • " + if (candidate.directlyPlayable) "REPRODUZIR FONTE DIRETA" else if (!candidate.torrentUri.isNullOrBlank()) "TORRENT • PREPARAR E REPRODUZIR" else "Fonte torrent sem magnet resolúvel",
-                                    color = if (candidate.directlyPlayable) Color(0xFF8FD4A1) else Color.Gray, fontSize = 10.sp
+                                    when {
+                                        !candidate.externalUrl.isNullOrBlank() -> "ABRIR SERVIÇO EXTERNO"
+                                        candidate.directlyPlayable -> "REPRODUZIR FONTE DIRETA"
+                                        !candidate.torrentUri.isNullOrBlank() -> "TORRENT • PREPARAR E REPRODUZIR"
+                                        else -> "Fonte torrent sem magnet resolúvel"
+                                    } + " • ${candidate.quality}" +
+                                        if (candidate.seeders > 0) " • ${candidate.seeders} seeders" else "",
+                                    color = if (candidate.directlyPlayable || !candidate.externalUrl.isNullOrBlank()) Color(0xFF8FD4A1) else Color.Gray,
+                                    fontSize = 10.sp
                                 )
                             }
                         }
