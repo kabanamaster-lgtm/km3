@@ -10,6 +10,7 @@ import java.net.URLEncoder
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Locale
+import java.text.Normalizer
 
 enum class SubtitleLanguage(val rank: Int, val label: String) {
     PORTUGUESE_PORTUGAL(0, "Português (Portugal)"),
@@ -92,11 +93,29 @@ class OpenSubtitlesRepository {
     }
 
     private fun classify(raw: String): SubtitleLanguage {
-        val value = raw.lowercase(Locale.ROOT).replace('_', '-').replace(' ', '-')
+        // Providers may return ISO codes, locale tags or human-readable labels.
+        // Normalize accents/case without guessing the region for generic "Portuguese".
+        val value = Normalizer.normalize(raw.lowercase(Locale.ROOT), Normalizer.Form.NFD)
+            .replace(Regex("\\p{Mn}+"), "")
+            .replace('_', '-')
+            .trim()
         return when {
-            value in setOf("pt-pt", "ptpt", "por-pt", "portuguese-portugal", "portugal") -> SubtitleLanguage.PORTUGUESE_PORTUGAL
-            value in setOf("pt-br", "ptbr", "pob", "por-br", "brazilian", "brazilian-portuguese") -> SubtitleLanguage.PORTUGUESE_BRAZIL
-            value in setOf("en", "eng", "en-us", "en-gb", "english") -> SubtitleLanguage.ENGLISH
+            value in setOf(
+                "pt-pt", "ptpt", "por-pt", "portuguese-portugal",
+                "portugues-portugal", "portuguese (portugal)", "portugues (portugal)",
+                "european-portuguese", "portugal"
+            ) || value.contains("portuguese (portugal)") ||
+                value.contains("portugues (portugal)") || value.contains("european portuguese") ->
+                SubtitleLanguage.PORTUGUESE_PORTUGAL
+            value in setOf(
+                "pt-br", "ptbr", "pob", "por-br", "brazilian",
+                "brazilian-portuguese", "portuguese-brazil", "portugues-brasil",
+                "portuguese (brazil)", "portugues (brasil)"
+            ) || value.contains("portuguese (brazil)") ||
+                value.contains("portugues (brasil)") || value.contains("brazilian portuguese") ->
+                SubtitleLanguage.PORTUGUESE_BRAZIL
+            value in setOf("en", "eng", "en-us", "en-gb", "english") ||
+                value.startsWith("english ") -> SubtitleLanguage.ENGLISH
             else -> SubtitleLanguage.OTHER
         }
     }
