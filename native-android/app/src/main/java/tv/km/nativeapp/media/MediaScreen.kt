@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.github.se_bastiaan.torrentstream.Torrent
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import tv.km.nativeapp.extensions.ExtensionRepository
 import tv.km.nativeapp.extensions.StremioAddonRepository
 import tv.km.nativeapp.extensions.AddonStreamResult
@@ -142,20 +143,36 @@ fun MediaScreen(kind: MediaKind) {
         torrentPlayback = null
         torrentError = ""
         torrentLoading = true
-        TorrentPlaybackController.start(
-            context = context,
-            torrentUri = candidate.torrentUri.orEmpty(),
-            preferredFileName = candidate.fileName,
-            preferredFileIndex = candidate.fileIndex,
-            onReady = { torrent, size ->
-                torrentPlayback = torrent to size
+        try {
+            TorrentPlaybackController.start(
+                context = context,
+                torrentUri = candidate.torrentUri.orEmpty(),
+                preferredFileName = candidate.fileName,
+                preferredFileIndex = candidate.fileIndex,
+                onReady = { torrent, size ->
+                    torrentPlayback = torrent to size
+                    torrentLoading = false
+                },
+                onError = { message ->
+                    torrentError = message
+                    torrentLoading = false
+                }
+            )
+        } catch (failure: Exception) {
+            torrentError = failure.message ?: "Não foi possível iniciar esta fonte torrent."
+            torrentLoading = false
+        }
+    }
+
+    LaunchedEffect(torrentLoading, playingCandidate) {
+        if (torrentLoading && playingCandidate != null) {
+            delay(20_000)
+            if (torrentLoading && playingCandidate != null) {
+                TorrentPlaybackController.stop()
                 torrentLoading = false
-            },
-            onError = { message ->
-                torrentError = message
-                torrentLoading = false
+                torrentError = "A fonte torrent não ficou pronta em 20 segundos. Escolhe outra fonte ou tenta novamente."
             }
-        )
+        }
     }
 
     fun loadCategory(category: String) {
@@ -406,10 +423,11 @@ fun MediaScreen(kind: MediaKind) {
                 Column(Modifier.fillMaxSize().background(mediaBlack), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                     if (torrentLoading) CircularProgressIndicator(color = mediaRed)
                     Text(if (torrentLoading) "A preparar fonte torrent…" else torrentError.ifBlank { "A preparar reprodução…" }, color = Color.White, fontSize = 14.sp)
-                    MediaAction("CANCELAR") {
+                    MediaAction("ESCOLHER OUTRA FONTE") {
                         TorrentPlaybackController.stop()
                         torrentLoading = false
                         torrentPlayback = null
+                        torrentError = ""
                         playingCandidate = null
                     }
                 }
