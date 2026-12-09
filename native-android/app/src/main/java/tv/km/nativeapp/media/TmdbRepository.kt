@@ -54,7 +54,9 @@ class TmdbRepository(context: Context) {
     private suspend fun get(path: String, params: Map<String, String> = emptyMap()): JSONObject =
         withContext(Dispatchers.IO) {
             require(configured()) { "Configura o token de acesso TMDb nas opções abaixo." }
-            val query = (params + ("language" to "pt-PT")).entries.joinToString("&") {
+            // Explicit endpoint parameters (for example trailer language) take precedence.
+            val queryParams = mapOf("language" to "pt-PT") + params
+            val query = queryParams.entries.joinToString("&") {
                 "${enc(it.key)}=${enc(it.value)}"
             }
             val connection = (URL("$base$path?$query").openConnection() as HttpURLConnection).apply {
@@ -67,7 +69,7 @@ class TmdbRepository(context: Context) {
             try {
                 val status = connection.responseCode
                 val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-                val body = stream.bufferedReader().use { it.readText() }
+                val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
                 if (status !in 200..299) error("TMDb respondeu HTTP $status.")
                 JSONObject(body)
             } finally { connection.disconnect() }
@@ -109,8 +111,7 @@ class TmdbRepository(context: Context) {
                 providerIds[category]?.let { params["with_watch_providers"] = it }
             }
         }
-        val key = "catalogue:${kind.name}:$category"
-        val data = cached(key, 8 * 60 * 60 * 1000L) { get(path, params) }
+        val data = cached("catalogue:${kind.name}:$category", 8 * 60 * 60 * 1000L) { get(path, params) }
         return data.optJSONArray("results").toItems(kind)
     }
 
@@ -150,7 +151,9 @@ class TmdbRepository(context: Context) {
 
     suspend fun trailer(item: MediaItem): String? {
         val type = if (item.kind == MediaKind.MOVIE) "movie" else "tv"
-        val data = cached("videos:${item.kind}:${item.id}", 7 * 24 * 60 * 60 * 1000L) { get("/$type/${item.id}/videos", mapOf("language" to "en-US")) }
+        val data = cached("videos:${item.kind}:${item.id}", 7 * 24 * 60 * 60 * 1000L) {
+            get("/$type/${item.id}/videos", mapOf("language" to "en-US"))
+        }
         val rows = data.optJSONArray("results") ?: JSONArray()
         val candidates = (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }
         return candidates.firstOrNull { it.optString("site") == "YouTube" && it.optString("type") == "Trailer" && it.optBoolean("official") }?.optString("key")
