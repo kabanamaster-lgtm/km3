@@ -7856,7 +7856,7 @@ class _KMTvScreenState extends State<KMTvScreen> {
         overlays: const [],
       );
     } else {
-      await _syncSystemUiForTv();
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     }
   }
 
