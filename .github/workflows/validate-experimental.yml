@@ -127,4 +127,4 @@ jobs:
           gradle-version: "8.9"
       - name: Compile native Compose Kotlin and Java sources without APK packaging
         working-directory: native-android
-        run: gradle --no-daemon :app:compileDebugKotlin :app:compileDebugJavaWithJavac
+        run: gradle --no-daemon :app:testDebugUnitTest :app:compileDebugKotlin :app:compileDebugJavaWithJavac :app:compileReleaseKotlin :app:compileReleaseJavaWithJavac
