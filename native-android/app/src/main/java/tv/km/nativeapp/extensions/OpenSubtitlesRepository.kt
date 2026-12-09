@@ -80,16 +80,11 @@ class OpenSubtitlesRepository {
         // valid IMDb/episode matches. Retry without the hash before declaring no results.
         var hashFallback = false
         val rows = if (hash != null) {
-            runCatching { requestRows(includeHash = true) }
-                .getOrElse {
-                    hashFallback = true
-                    requestRows(includeHash = false)
-                }.let { first ->
-                    if (first.length() == 0) {
-                        hashFallback = true
-                        requestRows(includeHash = false)
-                    } else first
-                }
+            val hashedRows = runCatching { requestRows(includeHash = true) }.getOrNull()
+            if (hashedRows == null || hashedRows.length() == 0) {
+                hashFallback = true
+                requestRows(includeHash = false)
+            } else hashedRows
         } else requestRows(includeHash = false)
         val matches = (0 until rows.length()).mapNotNull { index ->
             val row = rows.optJSONObject(index) ?: return@mapNotNull null
@@ -112,9 +107,7 @@ class OpenSubtitlesRepository {
             hash == null -> "Pesquisa feita por ID e nome; hash do ficheiro indisponível."
             else -> null
         }
-        SubtitleLookupResult(matches, warning)        } finally {
-            connection.disconnect()
-        }
+        SubtitleLookupResult(matches, warning)
     }
 
     private fun classify(raw: String): SubtitleLanguage {
