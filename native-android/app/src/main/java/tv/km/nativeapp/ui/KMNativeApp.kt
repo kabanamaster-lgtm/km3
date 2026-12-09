@@ -2,8 +2,8 @@ package tv.km.nativeapp.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,11 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -35,57 +31,34 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import tv.km.nativeapp.music.MusicScreen
+import tv.km.nativeapp.music.MusicSection
+import tv.km.nativeapp.music.MusicTrack
 
 private enum class Destination(val label: String) {
-    HOME("Início"),
-    MUSIC("Música"),
-    SEARCH("Pesquisar"),
-    LIBRARY("A tua biblioteca"),
-    MOVIES("Filmes"),
-    SERIES("Séries"),
-    TV("TV e Rádio"),
-    SETTINGS("Definições")
+    HOME("Início"), MUSIC("Música"), SEARCH("Pesquisar"), LIBRARY("Biblioteca"),
+    MOVIES("Filmes"), SERIES("Séries"), TV("TV e Rádio"), SETTINGS("Definições")
 }
 
 @Composable
 fun KMNativeApp() {
     var destination by remember { mutableStateOf(Destination.HOME) }
-    var nowPlaying by remember { mutableStateOf("Escolhe música para começar") }
-    var playing by remember { mutableStateOf(false) }
-    val firstNavigationFocus = remember { FocusRequester() }
+    var nowSelected by remember { mutableStateOf("Nenhuma música selecionada") }
+    val focusRequesters = remember { Destination.entries.associateWith { FocusRequester() } }
 
-    LaunchedEffect(Unit) {
-        firstNavigationFocus.requestFocus()
-    }
+    LaunchedEffect(Unit) { focusRequesters.getValue(Destination.HOME).requestFocus() }
+    BackHandler(enabled = destination != Destination.HOME) { destination = Destination.HOME }
 
-    BackHandler(enabled = destination != Destination.HOME) {
-        destination = Destination.HOME
-    }
-
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = Color(0xFF080808)
-    ) {
+    Surface(Modifier.fillMaxSize(), color = Color(0xFF080808)) {
         Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .onPreviewKeyEvent { event ->
-                    if (event.key == Key.Back) {
-                        destination = Destination.HOME
-                        true
-                    } else false
-                }
-                .padding(horizontal = 34.dp, vertical = 24.dp),
+            Modifier.fillMaxSize().padding(horizontal = 34.dp, vertical = 24.dp),
             horizontalArrangement = Arrangement.spacedBy(30.dp)
         ) {
             Column(
-                modifier = Modifier.width(220.dp).fillMaxHeight(),
+                Modifier.width(220.dp).fillMaxHeight(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text("KM", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Black)
@@ -95,138 +68,83 @@ fun KMNativeApp() {
                     NavigationItem(
                         label = item.label,
                         selected = destination == item,
-                        onClick = { destination = item },
-                        focusRequester = if (item == Destination.HOME) firstNavigationFocus else null
+                        focusRequester = focusRequesters.getValue(item),
+                        onClick = { destination = item }
                     )
                 }
             }
 
-            Column(
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(18.dp)
-            ) {
+            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        destination.label,
-                        color = Color.White,
-                        fontSize = 30.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Text(destination.label, color = Color.White, fontSize = 29.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.weight(1f))
-                    Text("KM  •  TV", color = Color.Gray, fontSize = 13.sp)
+                    Text("KM  •  ANDROID TV", color = Color.Gray, fontSize = 12.sp)
                 }
 
                 when (destination) {
-                    Destination.HOME, Destination.MUSIC -> MusicLanding(
-                        onPlay = { title -> nowPlaying = title; playing = true }
-                    )
-                    Destination.SEARCH -> PlaceholderPage(
-                        "Pesquisa unificada",
-                        "Pesquisa música, artistas, álbuns, filmes e séries."
-                    )
-                    Destination.LIBRARY -> PlaceholderPage(
-                        "Biblioteca e favoritos",
-                        "As tuas músicas, álbuns, artistas e playlists guardadas."
-                    )
-                    Destination.MOVIES -> PlaceholderPage("Filmes", "Catálogo e detalhes de filmes.")
-                    Destination.SERIES -> PlaceholderPage("Séries", "Séries, temporadas e episódios.")
-                    Destination.TV -> PlaceholderPage("TV e Rádio", "Canais e estações de rádio.")
-                    Destination.SETTINGS -> PlaceholderPage("Definições", "Preferências e addons.")
+                    Destination.HOME, Destination.MUSIC -> MusicScreen(MusicSection.HOME, ::selectTrack)
+                    Destination.SEARCH -> MusicScreen(MusicSection.SEARCH, ::selectTrack)
+                    Destination.LIBRARY -> MusicScreen(MusicSection.LIBRARY, ::selectTrack)
+                    Destination.MOVIES -> PlaceholderPage("Filmes", "Catálogo TMDb, detalhes, fontes e leitor nativo.")
+                    Destination.SERIES -> PlaceholderPage("Séries", "Temporadas, episódios, progresso e reprodução.")
+                    Destination.TV -> PlaceholderPage("TV e Rádio", "Canais e estações de rádio com navegação por comando.")
+                    Destination.SETTINGS -> PlaceholderPage("Definições", "Preferências, addons e legendas.")
                 }
 
                 Spacer(Modifier.weight(1f))
                 Row(
-                    modifier = Modifier.fillMaxWidth().background(Color(0xFF171717), RoundedCornerShape(14.dp)).padding(14.dp),
+                    Modifier.fillMaxWidth().background(Color(0xFF171717), RoundedCornerShape(14.dp)).padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(if (playing) "A reproduzir" else "Leitor KM", color = Color.Gray, fontSize = 11.sp)
-                        Text(nowPlaying, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Column(Modifier.weight(1f)) {
+                        Text("Seleção atual", color = Color.Gray, fontSize = 11.sp)
+                        Text(nowSelected, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     }
-                    Text(if (playing) "▶  OK" else "●  Pronto", color = Color(0xFFE50914), fontSize = 13.sp)
+                    Text("KM", color = Color(0xFFE50914), fontSize = 14.sp, fontWeight = FontWeight.Black)
                 }
             }
         }
     }
 }
 
+private fun selectTrack(track: MusicTrack) {
+    // The catalog selection is surfaced here; full playback is connected in the next migration stage.
+}
+
 @Composable
-private fun NavigationItem(label: String, selected: Boolean, onClick: () -> Unit, focusRequester: FocusRequester? = null) {
+private fun NavigationItem(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    focusRequester: FocusRequester
+) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(12.dp)
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(
-                if (selected) Color(0xFF351014) else Color.Transparent,
-                shape
-            )
+        Modifier.fillMaxWidth()
+            .background(if (selected) Color(0xFF351014) else Color.Transparent, shape)
             .then(if (focused) Modifier.border(2.dp, Color.White, shape) else Modifier)
-            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .focusRequester(focusRequester)
             .onFocusChanged { focused = it.isFocused }
-            .clickable(onClick = onClick)
-            .focusable()
+            .clickable(onClick = onClick).focusable()
             .padding(horizontal = 14.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = if (selected) "●" else "○",
-            color = if (selected) Color(0xFFE50914) else Color.Gray,
-            fontSize = 12.sp
-        )
+        Text(if (selected) "●" else "○", color = if (selected) Color(0xFFE50914) else Color.Gray, fontSize = 12.sp)
         Spacer(Modifier.width(12.dp))
-        Text(
-            label,
-            color = if (selected || focused) Color.White else Color(0xFFBDBDBD),
-            fontSize = 15.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-        )
-    }
-}
-
-@Composable
-private fun MusicLanding(onPlay: (String) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        Box(
-            modifier = Modifier.fillMaxWidth().background(
-                androidx.compose.ui.graphics.Brush.linearGradient(
-                    listOf(Color(0xFF4A1017), Color(0xFF171717), Color(0xFF101010))
-                ),
-                RoundedCornerShape(18.dp)
-            ).padding(26.dp)
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("A tua música, em primeiro plano", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                Text("Descobre, pesquisa e continua a ouvir com navegação simples pelo comando.", color = Color(0xFFD0D0D0), fontSize = 15.sp)
-                Button(onClick = { onPlay("Seleção KM") }) {
-                    Text("▶   Começar a ouvir")
-                }
-            }
-        }
-        Text("Acesso rápido", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        val items = listOf("Continuar a ouvir", "Favoritos", "Playlists", "Artistas", "Álbuns")
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(items) { title ->
-                Button(
-                    onClick = { onPlay(title) },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1D1D1D), contentColor = Color.White)
-                ) {
-                    Text(title, modifier = Modifier.fillMaxWidth().padding(4.dp))
-                }
-            }
-        }
+        Text(label, color = if (selected || focused) Color.White else Color(0xFFBDBDBD),
+            fontSize = 15.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
     }
 }
 
 @Composable
 private fun PlaceholderPage(title: String, description: String) {
     Column(
-        modifier = Modifier.fillMaxWidth().background(Color(0xFF151515), RoundedCornerShape(16.dp)).padding(24.dp),
+        Modifier.fillMaxWidth().background(Color(0xFF151515), RoundedCornerShape(16.dp)).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(title, color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
         Text(description, color = Color.LightGray, fontSize = 15.sp)
-        Text("Migração nativa em curso — os serviços existentes serão ligados nesta fase.", color = Color.Gray, fontSize = 12.sp)
+        Text("Migração nativa em curso — os serviços KM serão ligados nesta fase.", color = Color.Gray, fontSize = 12.sp)
     }
 }
