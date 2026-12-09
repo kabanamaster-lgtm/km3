@@ -91,6 +91,11 @@ fun MusicScreen(section: MusicSection, onTrackSelected: (MusicTrack) -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(9.dp)
             ) {
+                AsyncImage(
+                    model = state.playback.artworkUrl.ifBlank { state.nowPlaying?.coverUrl.orEmpty() },
+                    contentDescription = "Capa da faixa atual",
+                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(7.dp))
+                )
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(state.playback.title.ifBlank { state.nowPlaying?.title ?: "KM Music" }, color = Color.White,
                         fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
