@@ -1,5 +1,5 @@
 name: km_app
-description: "App KM para telemovel e TV"
+description: "KM - aplicação oficial para Android TV, navegação por comando"
 publish_to: 'none'
 version: 1.0.2+3
 
