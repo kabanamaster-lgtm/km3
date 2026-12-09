@@ -84,12 +84,12 @@ fun ExtensionScreen() {
                         onCheckedChange = { enabled ->
                             torrentPreferences.edit().putBoolean("p2p_enabled", enabled).apply()
                             p2pEnabled = enabled
-                            if (!enabled) TorrentPlaybackController.stop()
+                            if (!enabled) TorrentPlaybackController.stopAndPauseSession()
                         }
                     )
                 }
                 Text(
-                    "Ao desligar, a sessão torrent ativa é parada imediatamente. Voltar a ligar permite novas sessões, sem reativar automaticamente a anterior.",
+                    "Ao desligar, a reprodução ativa é parada e a sessão de rede BitTorrent é colocada em pausa, incluindo a atividade DHT. Voltar a ligar só retoma a rede quando selecionares uma nova fonte.",
                     color = Color.Gray, fontSize = 10.sp
                 )
             }
