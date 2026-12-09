@@ -7849,6 +7849,17 @@ class KMTvScreen extends StatefulWidget {
   State<KMTvScreen> createState() => _KMTvScreenState();
 }
 class _KMTvScreenState extends State<KMTvScreen> {
+  Future<void> _syncSystemUiForTv() async {
+    if (widget.isTvDevice) {
+      await SystemChrome.setEnabledSystemUIMode(
+        SystemUiMode.immersiveSticky,
+        overlays: const [],
+      );
+    } else {
+      await _syncSystemUiForTv();
+    }
+  }
+
   Future<void> _stopForMoviePlayback() async {
     final previous = _player;
     if (previous == null) return;
@@ -8093,7 +8104,7 @@ Future<void> activateForTab() async {
       if (controller.value.isInitialized) {
         if (!controller.value.isPlaying) await controller.play();
         if (mounted) setState(() { _fullScreen = false; _controls = false; });
-        await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+        await _syncSystemUiForTv();
         widget.onStateChanged?.call();
         return;
       }
@@ -8436,7 +8447,7 @@ Future<void> activateForTab() async {
     )).then((_) {
       _playerRouteOpen = false;
       if (mounted && _fullScreen) setState(() { _fullScreen = false; _starting = false; _controls = true; });
-      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+      unawaited(_syncSystemUiForTv());
       // A Android TV mantém a orientação nativa; não pedir rotação ao sair.
       if (!widget.isTvDevice) {
         SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp, DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
@@ -8458,7 +8469,7 @@ Future<void> activateForTab() async {
     // telemóvel como na Android TV. Nunca altera a orientação do dispositivo.
     setState(() { _selected = index; _fullScreen = false; _starting = true; _controls = false; _message = null; });
     widget.onStateChanged?.call();
-    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    await _syncSystemUiForTv();
     _player = null; await previous?.dispose();
     final controller = VideoPlayerController.networkUrl(Uri.parse(_channels[index].url), videoPlayerOptions: VideoPlayerOptions(allowBackgroundPlayback: false));
     _player = controller;
@@ -8520,7 +8531,7 @@ Future<void> activateForTab() async {
       Navigator.of(context, rootNavigator: true).pop();
     }
     try {
-      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+      await _syncSystemUiForTv();
     } catch (_) {}
     // A orientação da Android TV não deve ser alterada ao fechar o fullscreen.
     if (!widget.isTvDevice) {
