@@ -53,6 +53,9 @@ object TorrentPlaybackController {
             .maxActiveDHT(64)
             .build()
         val engine = stream ?: TorrentStream.init(options).also { stream = it }
+        // A previous opt-out pauses the whole libtorrent session, including its DHT activity.
+        // Resume only after the user has explicitly enabled P2P again and selects a source.
+        engine.resumeSession()
         val currentListener = object : TorrentListener {
             override fun onStreamPrepared(torrent: Torrent) {
                 if (generation != activeGeneration) return
@@ -112,8 +115,18 @@ object TorrentPlaybackController {
             runCatching { engine.stopStream() }
         }
         listener = null
-        // Keep the libtorrent session alive for reuse; stopStream removes the active torrent.
+        // Keep the session available for reuse while P2P remains enabled.
         selectedSize = 0L
+    }
+
+    /**
+     * Full opt-out: stop the active torrent and pause the libtorrent session so
+     * DHT/peer activity does not continue after the user disables P2P in Settings.
+     */
+    @Synchronized
+    fun stopAndPauseSession() {
+        stop()
+        stream?.let { engine -> runCatching { engine.pauseSession() } }
     }
 }
 
