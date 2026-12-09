@@ -125,6 +125,6 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-      - name: Compile native Compose Kotlin sources only
+      - name: Compile native Compose Kotlin and Java sources without APK packaging
         working-directory: native-android
-        run: gradle --no-daemon :app:compileDebugKotlin
+        run: gradle --no-daemon :app:compileDebugKotlin :app:compileDebugJavaWithJavac
