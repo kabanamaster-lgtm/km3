@@ -6,6 +6,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Text
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -44,7 +46,11 @@ fun NativeMediaPlayerScreen(url: String, title: String, onBack: () -> Unit) {
     DisposableEffect(player) {
         onDispose { player.release() }
     }
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    Dialog(
+        onDismissRequest = onBack,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) {
+      Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { viewContext ->
@@ -65,5 +71,6 @@ fun NativeMediaPlayerScreen(url: String, title: String, onBack: () -> Unit) {
         if (playbackError.isNotBlank()) {
             Text(playbackError, color = Color.White, modifier = Modifier.align(Alignment.BottomCenter))
         }
+      }
     }
 }
