@@ -48,9 +48,13 @@ class StremioAddonRepository(
     ): List<AddonStreamResult> {
         require(kind == "movie" || kind == "series") { "Tipo de conteúdo Stremio inválido." }
         require(contentId.isNotBlank()) { "É necessário indicar o ID do conteúdo." }
-        val addons = extensions.entries().filter {
-            it.type == ExtensionType.STREMIO_ADDON && it.enabledByDefault && !it.endpoint.isNullOrBlank()
-        }
+        val addons = extensions.entries()
+            .filter {
+                it.type == ExtensionType.STREMIO_ADDON && it.enabledByDefault && !it.endpoint.isNullOrBlank()
+            }
+            // Keep the configured preference explicit: HDHub, then Torrentio,
+            // then any other enabled Stremio addons.
+            .sortedBy { addonPriority(it.id) }
         return supervisorScope {
             addons.map { addon ->
                 async {
@@ -66,6 +70,12 @@ class StremioAddonRepository(
                 }
             }.awaitAll()
         }
+    }
+
+    private fun addonPriority(id: String): Int = when (id) {
+        "hdhub" -> 0
+        "torrentio" -> 1
+        else -> 2
     }
 
     private suspend fun loadAddonStreams(entry: ExtensionEntry, kind: String, contentId: String): AddonStreamResult =
