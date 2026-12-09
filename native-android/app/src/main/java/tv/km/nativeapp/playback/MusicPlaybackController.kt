@@ -73,6 +73,20 @@ class MusicPlaybackController(context: Context) {
         return true
     }
 
+    fun addQueueItems(items: List<ResolvedMusicQueueItem>): Boolean {
+        val active = controller ?: return false
+        if (items.isEmpty()) return true
+        val mediaItems = items.map { item ->
+            runCatching {
+                KMPlaybackService.mediaItem(
+                    item.streamUrl, item.title, item.artist, item.artworkUrl
+                )
+            }.getOrNull() ?: return false
+        }
+        active.addMediaItems(mediaItems)
+        return true
+    }
+
     fun play() { controller?.play() }
     fun pause() { controller?.pause() }
     fun togglePlayPause() {
