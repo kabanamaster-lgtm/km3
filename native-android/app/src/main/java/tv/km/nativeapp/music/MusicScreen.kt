@@ -82,6 +82,9 @@ fun MusicScreen(section: MusicSection, onTrackSelected: (MusicTrack) -> Unit) {
             }
             state.error?.let { Text(it, color = Color(0xFFFF8A8A), fontSize = 12.sp) }
         } else {
+        state.playbackMessage?.let { message ->
+            Text(message, color = if (state.playbackLoading) Color(0xFFFFC078) else Color(0xFFFF9AA0), fontSize = 12.sp)
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             SectionButton("Início", activeSection == MusicSection.HOME) { activeSection = MusicSection.HOME }
             SectionButton("Pesquisar", activeSection == MusicSection.SEARCH) { activeSection = MusicSection.SEARCH }
@@ -206,7 +209,7 @@ private fun MusicTrackList(
                     .background(if (focused) Color(0xFF292929) else MusicSurface)
                     .then(if (focused) Modifier.border(2.dp, Color.White, shape) else Modifier)
                     .onFocusChanged { focused = it.isFocused }
-                    .clickable { onTrackSelected(track) }.focusable()
+                    .clickable { model.playTrack(track); onTrackSelected(track) }.focusable()
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
