@@ -171,6 +171,47 @@ fun MediaScreen(kind: MediaKind) {
         }
     }
 
+    fun lookupSubtitles(candidate: StremioStreamCandidate?) {
+        val selectedMedia = selected ?: return
+        val imdbId = detail?.optJSONObject("external_ids")?.optString("imdb_id")
+            ?.takeIf { !it.isNullOrBlank() && it != "null" } ?: run {
+                error = "Não foi possível obter o ID IMDb para pesquisar legendas."
+                return
+            }
+        if (isSeries && selectedEpisode == null) {
+            error = "Seleciona primeiro o episódio para procurar legendas."
+            return
+        }
+        val requestId = subtitleRequestId + 1
+        subtitleRequestId = requestId
+        val requestedEpisodeId = selectedEpisode?.id
+        val subtitleId = if (isSeries) "$imdbId:$selectedSeason:${selectedEpisode?.number}" else imdbId
+        val directUrl = candidate?.takeIf { it.directlyPlayable }?.url
+        val filename = candidate?.fileName
+        subtitleMatches = emptyList()
+        selectedSubtitle = null
+        subtitleWarning = ""
+        subtitleLoading = true
+        scope.launch {
+            val result = runCatching {
+                subtitlesRepository.search(if (isSeries) "series" else "movie", subtitleId, directUrl, filename)
+            }
+            val stillCurrent = subtitleRequestId == requestId &&
+                selected?.id == selectedMedia.id && selectedEpisode?.id == requestedEpisodeId
+            if (stillCurrent) {
+                result.onSuccess {
+                    subtitleMatches = it.subtitles
+                    subtitleWarning = it.warning.orEmpty()
+                    selectedSubtitle = it.subtitles.firstOrNull {
+                        it.language != tv.km.nativeapp.extensions.SubtitleLanguage.OTHER
+                    }
+                    if (it.subtitles.isEmpty()) error = "O OpenSubtitles não devolveu legendas para este título/episódio."
+                }.onFailure { error = it.message ?: "Falha na pesquisa OpenSubtitles." }
+                subtitleLoading = false
+            }
+        }
+    }
+
     fun back() {
         when {
             playingCandidate != null -> {
@@ -340,36 +381,8 @@ fun MediaScreen(kind: MediaKind) {
                             "PROCURAR LEGENDAS",
                             enabled = imdbId != null && (!isSeries || selectedEpisode != null)
                         ) {
-                            subtitleMatches = emptyList()
-                            selectedSubtitle = null
-                            subtitleWarning = ""
-                            subtitleLoading = true
-                            val requestId = subtitleRequestId + 1
-                            subtitleRequestId = requestId
-                            val requestedMediaId = selectedMedia.id
-                            val requestedEpisodeId = selectedEpisode?.id
-                            val subtitleId = if (isSeries) "$imdbId:${selectedSeason}:${selectedEpisode?.number}" else imdbId!!
-                            val subtitleSource = sourceResults.flatMap { it.candidates }.firstOrNull()
-                            val directUrl = subtitleSource?.takeIf { it.directlyPlayable }?.url
-                            scope.launch {
-                                val result = runCatching {
-                                    subtitlesRepository.search(if (isSeries) "series" else "movie", subtitleId, directUrl, subtitleSource?.fileName)
-                                }
-                                val stillCurrent = subtitleRequestId == requestId &&
-                                    selected?.id == requestedMediaId && selectedEpisode?.id == requestedEpisodeId
-                                if (stillCurrent) {
-                                    result.onSuccess {
-                                        subtitleMatches = it.subtitles
-                                        subtitleWarning = it.warning.orEmpty()
-                                        // Prefer PT-PT, then PT-BR, then English. Other languages remain manual-only.
-                                        selectedSubtitle = it.subtitles.firstOrNull {
-                                            it.language != tv.km.nativeapp.extensions.SubtitleLanguage.OTHER
-                                        }
-                                        if (it.subtitles.isEmpty()) error = "O OpenSubtitles não devolveu legendas para este título/episódio."
-                                    }.onFailure { error = it.message ?: "Falha na pesquisa OpenSubtitles." }
-                                    subtitleLoading = false
-                                }
-                            }
+                            lookupSubtitles(sourceResults.flatMap { it.candidates }.firstOrNull())
+
                         }
                     }
                     if (subtitleLoading) CircularProgressIndicator(color = mediaRed, modifier = Modifier.size(20.dp))
@@ -430,6 +443,12 @@ fun MediaScreen(kind: MediaKind) {
                                     color = if (candidate.directlyPlayable || !candidate.externalUrl.isNullOrBlank()) Color(0xFF8FD4A1) else Color.Gray,
                                     fontSize = 10.sp
                                 )
+                                TextButton(
+                                    onClick = { lookupSubtitles(candidate) },
+                                    enabled = !subtitleLoading
+                                ) {
+                                    Text("PROCURAR LEGENDAS DESTA FONTE", color = mediaRed, fontSize = 10.sp)
+                                }
                             }
                         }
                     }
