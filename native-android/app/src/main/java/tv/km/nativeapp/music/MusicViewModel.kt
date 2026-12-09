@@ -220,16 +220,26 @@ class MusicViewModel(
                     emptyList()
                 }
                 queuePreparationJob = viewModelScope.launch {
-                    val followingItems = followingTracks.mapNotNull { candidate ->
-                        runCatching {
-                            ResolvedMusicQueueItem(
-                                streamResolver.resolve(candidate), candidate.title,
-                                candidate.artist, candidate.coverUrl
-                            )
-                        }.getOrNull()
-                    }
-                    if (followingItems.isNotEmpty()) {
-                        playbackController.addQueueItems(followingItems)
+                    // Resolve a small batch concurrently: faster than serial
+                    // extraction, while avoiding a burst of requests that can
+                    // trigger upstream throttling. Append each completed batch
+                    // so playback never waits for the entire look-ahead window.
+                    followingTracks.chunked(3).forEach { batch ->
+                        val followingItems = coroutineScope {
+                            batch.map { candidate ->
+                                async {
+                                    runCatching {
+                                        ResolvedMusicQueueItem(
+                                            streamResolver.resolve(candidate), candidate.title,
+                                            candidate.artist, candidate.coverUrl
+                                        )
+                                    }.getOrNull()
+                                }
+                            }.awaitAll().filterNotNull()
+                        }
+                        if (followingItems.isNotEmpty()) {
+                            playbackController.addQueueItems(followingItems)
+                        }
                     }
                 }
             } catch (error: kotlinx.coroutines.CancellationException) {
