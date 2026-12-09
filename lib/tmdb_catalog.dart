@@ -1622,13 +1622,15 @@ class KmMediaPoster extends StatelessWidget {
     final focused = Focus.of(context).hasFocus;
     final imageUrl = landscape && item.backdrop.isNotEmpty
         ? (tv && item.backdropPath != null
-            ? 'https://image.tmdb.org/t/p/w1280${item.backdropPath}'
+            ? 'https://image.tmdb.org/t/p/w780${item.backdropPath}'
             : item.backdrop)
         : (item.posterPath != null
-            ? 'https://image.tmdb.org/t/p/w1280${item.posterPath}'
+            ? 'https://image.tmdb.org/t/p/w500${item.posterPath}'
             : item.poster);
     final pixelRatio = MediaQuery.devicePixelRatioOf(context);
-    final targetWidth = landscape ? (tv ? 280.0 : 205.0) : (tv ? 165.0 : 128.0);
+    final targetWidth = expand
+        ? (tv ? 230.0 : 190.0)
+        : (landscape ? (tv ? 280.0 : 205.0) : (tv ? 165.0 : 128.0));
     return GestureDetector(onTap: onTap, child: AnimatedContainer(
       duration: const Duration(milliseconds: 180), curve: Curves.easeOutCubic,
       transform: Matrix4.identity()..scale(focused ? 1.065 : 1.0), transformAlignment: Alignment.center,
