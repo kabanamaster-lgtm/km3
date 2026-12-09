@@ -110,6 +110,10 @@ fun MusicScreen(section: MusicSection, onTrackSelected: (MusicTrack) -> Unit) {
                     Text("A música merece o centro do palco.", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
                     Text("Descobre, pesquisa e guarda os teus artistas e álbuns favoritos numa experiência criada para o grande ecrã.", color = Color.LightGray, fontSize = 14.sp)
                 }
+                if (state.editorialPlaylists.isNotEmpty()) {
+                    Text("Playlists oficiais e editoriais", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    PlaylistResultList(state.editorialPlaylists, model::openPlaylist, Modifier.height(132.dp))
+                }
                 Text("Descobrir em Portugal", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 MusicTrackList(state.chart, state.favorites, model, onTrackSelected, Modifier.weight(1f))
             }
