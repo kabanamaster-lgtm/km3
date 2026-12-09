@@ -185,7 +185,19 @@ fun MediaScreen(kind: MediaKind) {
             }
         } else if (playingCandidate != null) {
             val candidate = playingCandidate!!
-            NativeMediaPlayerScreen(candidate.url.orEmpty(), selected?.title ?: candidate.title) { playingCandidate = null }
+            NativeMediaPlayerScreen(
+                url = candidate.url.orEmpty(),
+                title = selected?.title ?: candidate.title,
+                subtitleUrl = selectedSubtitle?.url,
+                subtitleFormat = selectedSubtitle?.format,
+                subtitleLanguage = when (selectedSubtitle?.language) {
+                    tv.km.nativeapp.extensions.SubtitleLanguage.PORTUGUESE_PORTUGAL -> "pt-PT"
+                    tv.km.nativeapp.extensions.SubtitleLanguage.PORTUGUESE_BRAZIL -> "pt-BR"
+                    tv.km.nativeapp.extensions.SubtitleLanguage.ENGLISH -> "en"
+                    else -> "und"
+                },
+                onBack = { playingCandidate = null }
+            )
         } else if (selected != null) {
             val selectedMedia = selected!!
             val backdrop = selectedMedia.backdropUrl.ifBlank { selectedMedia.posterUrl }
