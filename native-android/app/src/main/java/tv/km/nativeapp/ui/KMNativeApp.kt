@@ -50,7 +50,6 @@ import tv.km.nativeapp.tv.TvRadioScreen
 import tv.km.nativeapp.extensions.ExtensionScreen
 
 private enum class Destination(val label: String, val group: String) {
-    HOME("Início", "DESCOBRIR"),
     MUSIC("Música", "DESCOBRIR"),
     SEARCH("Pesquisar", "DESCOBRIR"),
     LIBRARY("Biblioteca", "A TUA COLEÇÃO"),
@@ -62,7 +61,7 @@ private enum class Destination(val label: String, val group: String) {
 
 @Composable
 fun KMNativeApp() {
-    var destination by remember { mutableStateOf(Destination.HOME) }
+    var destination by remember { mutableStateOf(Destination.MUSIC) }
     var nowSelected by remember { mutableStateOf("Nenhuma música selecionada") }
     val configuration = LocalConfiguration.current
     val isLargeLandscape = configuration.screenWidthDp >= 900
@@ -70,8 +69,8 @@ fun KMNativeApp() {
     val pagePadding = if (isLargeLandscape) 30.dp else 18.dp
     val focusRequesters = remember { Destination.entries.associateWith { FocusRequester() } }
 
-    LaunchedEffect(Unit) { focusRequesters.getValue(Destination.HOME).requestFocus() }
-    BackHandler(enabled = destination != Destination.HOME) { destination = Destination.HOME }
+    LaunchedEffect(Unit) { focusRequesters.getValue(Destination.MUSIC).requestFocus() }
+    BackHandler(enabled = destination != Destination.MUSIC) { destination = Destination.MUSIC }
 
     Surface(Modifier.fillMaxSize(), color = Color(0xFF080808)) {
         Row(
@@ -137,7 +136,7 @@ fun KMNativeApp() {
                 }
 
                 when (destination) {
-                    Destination.HOME, Destination.MUSIC ->
+                    Destination.MUSIC ->
                         MusicScreen(MusicSection.HOME) { track -> nowSelected = "${track.title} — ${track.artist}" }
                     Destination.SEARCH ->
                         MusicScreen(MusicSection.SEARCH) { track -> nowSelected = "${track.title} — ${track.artist}" }
