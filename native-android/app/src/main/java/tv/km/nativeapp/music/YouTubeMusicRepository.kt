@@ -47,6 +47,21 @@ class YouTubeMusicRepository(context: Context) : MusicCatalogRepository {
         parsePlaylists(search(query))
     }
 
+    override suspend fun editorialPlaylists(): List<MusicPlaylist> = withContext(Dispatchers.IO) {
+        // Discover editorial shelves from live catalogue responses. We do not
+        // manufacture playlist IDs or infer official status from a title.
+        val queries = listOf("YouTube Music New Releases", "YouTube Music Pop Hits",
+            "YouTube Music Rock Classics", "YouTube Music 80s Hits",
+            "YouTube Music 90s Hits", "YouTube Music Dance Electronic",
+            "YouTube Music Portugal")
+        queries.flatMap { query ->
+            runCatching { parsePlaylists(search(query)) }.getOrDefault(emptyList())
+        }.filter {
+            it.provenance == PlaylistProvenance.YOUTUBE_MUSIC_EDITORIAL ||
+                it.provenance == PlaylistProvenance.YOUTUBE_CHARTS
+        }.distinctBy { it.id }.take(24)
+    }
+
     override suspend fun playlistTracks(playlistId: String): List<MusicTrack> = withContext(Dispatchers.IO) {
         parseBrowse(browse(playlistId)).tracks
     }
