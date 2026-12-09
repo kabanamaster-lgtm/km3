@@ -88,68 +88,6 @@ class DeezerMusicRepository(context: Context) : MusicCatalogRepository {
         }
     }
 
-    override suspend fun searchPlaylists(query: String): List<MusicPlaylist> = withContext(Dispatchers.IO) {
-        if (query.isBlank()) return@withContext emptyList()
-        parsePlaylists(searchJson("playlist", query).optJSONArray("data"), PlaylistProvenance.DEEZER_SEARCH)
-    }
-
-    override suspend fun playlistTracks(playlistId: String): List<MusicTrack> = withContext(Dispatchers.IO) {
-        require(playlistId.matches(Regex("\\d+"))) { "Identificador de playlist Deezer inválido." }
-        parseTracks(getJson("https://api.deezer.com/playlist/$playlistId/tracks?limit=100").optJSONArray("data"))
-    }
-
-    override suspend fun cachedEditorialPlaylists(): List<MusicPlaylist> = withContext(Dispatchers.IO) {
-        readEditorialPlaylistCache()
-    }
-
-    override suspend fun editorialPlaylists(): List<MusicPlaylist> = withContext(Dispatchers.IO) {
-        val cached = readEditorialPlaylistCache()
-        val refreshedAt = preferences.getLong(KEY_EDITORIAL_REFRESHED_AT, 0L)
-        if (cached.isNotEmpty() && System.currentTimeMillis() - refreshedAt < EDITORIAL_TTL_MS) return@withContext cached
-        val fresh = runCatching {
-            parsePlaylists(getJson("https://api.deezer.com/chart/84/playlists?limit=24").optJSONArray("data"), PlaylistProvenance.DEEZER_CHARTS)
-        }.getOrDefault(emptyList())
-        if (fresh.isNotEmpty()) {
-            writeEditorialPlaylistCache(fresh)
-            preferences.edit().putLong(KEY_EDITORIAL_REFRESHED_AT, System.currentTimeMillis()).apply()
-            fresh
-        } else cached
-    }
-
-    private fun parsePlaylists(rows: JSONArray?, provenance: PlaylistProvenance): List<MusicPlaylist> {
-        if (rows == null) return emptyList()
-        return buildList {
-            for (index in 0 until rows.length()) {
-                val row = rows.optJSONObject(index) ?: continue
-                val id = row.optLong("id", 0L).toString()
-                val title = row.optString("title").trim()
-                if (id == "0" || title.isBlank()) continue
-                val curator = row.optJSONObject("user")?.optString("name").orEmpty().ifBlank { "Deezer" }
-                val cover = row.optString("picture_xl").ifBlank { row.optString("picture_big") }
-                add(MusicPlaylist(id, title, curator, cover, row.optInt("nb_tracks"), provenance))
-            }
-        }.distinctBy { it.id }
-    }
-
-    private fun readEditorialPlaylistCache(): List<MusicPlaylist> {
-        val rows = runCatching { JSONArray(preferences.getString(KEY_EDITORIAL_PLAYLISTS, "[]") ?: "[]") }.getOrDefault(JSONArray())
-        return buildList {
-            for (index in 0 until rows.length()) {
-                val row = rows.optJSONObject(index) ?: continue
-                add(MusicPlaylist(row.optString("id"), row.optString("title"), row.optString("curator"),
-                    row.optString("cover"), row.optInt("trackCount"), PlaylistProvenance.DEEZER_CHARTS))
-            }
-        }.filter { it.id.isNotBlank() && it.title.isNotBlank() }
-    }
-
-    private fun writeEditorialPlaylistCache(playlists: List<MusicPlaylist>) {
-        val rows = JSONArray()
-        playlists.forEach { playlist -> rows.put(JSONObject().apply {
-            put("id", playlist.id); put("title", playlist.title); put("curator", playlist.curator)
-            put("cover", playlist.coverUrl); put("trackCount", playlist.trackCount)
-        }) }
-        preferences.edit().putString(KEY_EDITORIAL_PLAYLISTS, rows.toString()).apply()
-    }
     override suspend fun favorites(): List<MusicTrack> = withContext(Dispatchers.IO) {
         parseTracks(JSONArray(preferences.getString(KEY_FAVORITES, "[]") ?: "[]"))
     }
@@ -208,10 +146,5 @@ class DeezerMusicRepository(context: Context) : MusicCatalogRepository {
         }
     }
 
-    private companion object {
-        const val KEY_FAVORITES = "favorite_tracks_json"
-        const val KEY_EDITORIAL_PLAYLISTS = "deezer_editorial_playlists_json"
-        const val KEY_EDITORIAL_REFRESHED_AT = "deezer_editorial_refreshed_at"
-        const val EDITORIAL_TTL_MS = 6 * 60 * 60 * 1000L
-    }
+    private companion object { const val KEY_FAVORITES = "favorite_tracks_json" }
 }
