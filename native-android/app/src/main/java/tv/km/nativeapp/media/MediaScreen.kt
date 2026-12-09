@@ -94,6 +94,14 @@ fun MediaScreen(kind: MediaKind) {
     var tokenEditor by remember { mutableStateOf(!repository.configured()) }
 
     fun startTorrent(candidate: StremioStreamCandidate) {
+        val p2pAllowed = context.getSharedPreferences("km_torrent_settings", android.content.Context.MODE_PRIVATE)
+            .getBoolean("p2p_enabled", false)
+        if (!p2pAllowed) {
+            torrentError = "A reprodução P2P está desligada. Ativa-a nas Definições para iniciar esta fonte."
+            torrentLoading = false
+            playingCandidate = candidate
+            return
+        }
         playingCandidate = candidate
         torrentPlayback = null
         torrentError = ""
