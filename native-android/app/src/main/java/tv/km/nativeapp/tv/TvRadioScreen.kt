@@ -1,0 +1,222 @@
+package tv.km.nativeapp.tv
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import coil.compose.AsyncImage
+
+private val TvRed = Color(0xFFE50914)
+private val TvPanel = Color(0xFF171717)
+
+@Composable
+fun TvRadioScreen() {
+    val context = LocalContext.current
+    val repository = remember { TvRadioRepository() }
+    val player = remember(context) { ExoPlayer.Builder(context.applicationContext).build() }
+    var mode by remember { mutableStateOf(TvRadioMode.TV) }
+    var channels by remember { mutableStateOf<List<LiveChannel>>(emptyList()) }
+    var selected by remember { mutableStateOf(-1) }
+    var loading by remember { mutableStateOf(true) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var isPlaying by remember { mutableStateOf(false) }
+    var fullscreen by remember { mutableStateOf(false) }
+
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
+            override fun onPlayerError(error: PlaybackException) {
+                message = error.message ?: "Não foi possível reproduzir esta transmissão."
+            }
+        }
+        player.addListener(listener)
+        onDispose {
+            player.removeListener(listener)
+            player.release()
+        }
+    }
+
+    fun playChannel(index: Int) {
+        val channel = channels.getOrNull(index) ?: return
+        selected = index
+        message = null
+        player.setMediaItem(MediaItem.fromUri(channel.streamUrl))
+        player.prepare()
+        player.play()
+    }
+
+    LaunchedEffect(mode) {
+        loading = true
+        message = null
+        channels = emptyList()
+        selected = -1
+        player.stop()
+        try {
+            val loaded = repository.load(mode)
+            channels = loaded
+            if (loaded.isEmpty()) {
+                message = if (mode == TvRadioMode.RADIO) "Não foram encontradas as seis rádios previstas." else "Não foram encontrados canais portugueses."
+            } else {
+                val preferred = if (mode == TvRadioMode.RADIO) {
+                    loaded.indexOfFirst { it.name.contains("Mega Hits", true) }.takeIf { it >= 0 } ?: 0
+                } else {
+                    loaded.indexOfFirst { it.name.contains("CNN Portugal", true) }.takeIf { it >= 0 } ?: 0
+                }
+                playChannel(preferred)
+            }
+        } catch (error: Exception) {
+            message = error.message ?: "Não foi possível carregar a lista de canais."
+        } finally {
+            loading = false
+        }
+    }
+
+    BackHandler(enabled = fullscreen) { fullscreen = false }
+
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            Text("EM DIRETO", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Black)
+            ModeButton("TV", mode == TvRadioMode.TV) { mode = TvRadioMode.TV }
+            ModeButton("Rádio", mode == TvRadioMode.RADIO) { mode = TvRadioMode.RADIO }
+            Spacer(Modifier.weight(1f))
+            Text(if (mode == TvRadioMode.RADIO) "KM RADIO" else "KM TV", color = Color(0xFFFF9AA0), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        }
+
+        if (fullscreen) {
+            Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.Black)) {
+                AndroidView(
+                    factory = { PlayerView(it).apply { this.player = player; useController = false } },
+                    update = { it.player = player },
+                    modifier = Modifier.fillMaxSize()
+                )
+                Text("Voltar", Modifier.align(Alignment.TopStart).padding(14.dp)
+                    .clip(RoundedCornerShape(8.dp)).background(Color(0xAA111111))
+                    .clickable { fullscreen = false }.padding(horizontal = 14.dp, vertical = 9.dp)
+                    .focusable(), color = Color.White)
+            }
+        } else {
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(Modifier.weight(1.65f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.Black)) {
+                        AndroidView(
+                            factory = { PlayerView(it).apply { this.player = player; useController = false } },
+                            update = { it.player = player },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        if (loading) CircularProgressIndicator(Modifier.align(Alignment.Center), color = TvRed)
+                        if (message != null) {
+                            Text(message.orEmpty(), Modifier.align(Alignment.Center).padding(22.dp),
+                                color = Color.White, fontSize = 13.sp)
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Text(channels.getOrNull(selected)?.name ?: "KM", color = Color.White,
+                            fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1)
+                        ModeButton(if (isPlaying) "Pausar" else "Reproduzir", false) {
+                            if (isPlaying) player.pause() else player.play()
+                        }
+                        ModeButton("Ecrã completo", false) { fullscreen = true }
+                    }
+                }
+                Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(14.dp))
+                    .background(TvPanel).padding(10.dp)) {
+                    Text(if (mode == TvRadioMode.RADIO) "RÁDIOS" else "CANAIS", color = Color.White,
+                        fontSize = 15.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(8.dp))
+                    if (loading && channels.isEmpty()) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = TvRed)
+                        }
+                    } else {
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            itemsIndexed(channels, key = { _, item -> item.id }) { index, channel ->
+                                ChannelRow(channel, selected == index) { playChannel(index) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModeButton(label: String, selected: Boolean, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(10.dp)
+    Box(
+        Modifier.clip(shape)
+            .background(if (selected) Color(0xFF3A1117) else TvPanel)
+            .then(if (focused) Modifier.border(2.dp, Color.White, shape) else Modifier)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onClick).focusable()
+            .padding(horizontal = 14.dp, vertical = 9.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun ChannelRow(channel: LiveChannel, selected: Boolean, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        Modifier.fillMaxWidth().clip(shape)
+            .background(if (selected) Color(0xFF351014) else Color(0xFF202020))
+            .then(if (focused) Modifier.border(2.dp, Color.White, shape) else Modifier)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onClick).focusable()
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        AsyncImage(model = channel.logoUrl, contentDescription = null,
+            modifier = Modifier.size(42.dp).clip(RoundedCornerShape(7.dp)))
+        Column(Modifier.weight(1f)) {
+            Text(channel.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text(if (selected) "A reproduzir" else channel.group.ifBlank { "Em direto" },
+                color = if (selected) Color(0xFFFF9AA0) else Color.LightGray, fontSize = 10.sp, maxLines = 1)
+        }
+    }
+}
