@@ -23,8 +23,10 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -77,6 +79,8 @@ fun MediaScreen(kind: MediaKind) {
     var torrentPlayback by remember { mutableStateOf<Pair<Torrent, Long>?>(null) }
     var torrentLoading by remember { mutableStateOf(false) }
     var torrentError by remember { mutableStateOf("") }
+    var pendingTorrentCandidate by remember { mutableStateOf<StremioStreamCandidate?>(null) }
+    var showTorrentConsent by remember { mutableStateOf(false) }
     var sourceLoading by remember { mutableStateOf(false) }
     var subtitleMatches by remember { mutableStateOf<List<OpenSubtitleMatch>>(emptyList()) }
     var selectedSubtitle by remember { mutableStateOf<OpenSubtitleMatch?>(null) }
@@ -88,6 +92,27 @@ fun MediaScreen(kind: MediaKind) {
     var error by remember { mutableStateOf("") }
     var token by remember { mutableStateOf(repository.credential()) }
     var tokenEditor by remember { mutableStateOf(!repository.configured()) }
+
+    fun startTorrent(candidate: StremioStreamCandidate) {
+        playingCandidate = candidate
+        torrentPlayback = null
+        torrentError = ""
+        torrentLoading = true
+        TorrentPlaybackController.start(
+            context = context,
+            torrentUri = candidate.torrentUri.orEmpty(),
+            preferredFileName = candidate.fileName,
+            preferredFileIndex = candidate.fileIndex,
+            onReady = { torrent, size ->
+                torrentPlayback = torrent to size
+                torrentLoading = false
+            },
+            onError = { message ->
+                torrentError = message
+                torrentLoading = false
+            }
+        )
+    }
 
     fun loadCategory(category: String) {
         error = ""
@@ -329,24 +354,12 @@ fun MediaScreen(kind: MediaKind) {
                                         if (candidate.directlyPlayable && candidate.url != null) {
                                             playingCandidate = candidate
                                         } else {
-                                            playingCandidate = candidate
-                                            torrentPlayback = null
-                                            torrentError = ""
-                                            torrentLoading = true
-                                            TorrentPlaybackController.start(
-                                                context = context,
-                                                torrentUri = candidate.torrentUri.orEmpty(),
-                                                preferredFileName = candidate.fileName,
-                                                preferredFileIndex = candidate.fileIndex,
-                                                onReady = { torrent, size ->
-                                                    torrentPlayback = torrent to size
-                                                    torrentLoading = false
-                                                },
-                                                onError = { message ->
-                                                    torrentError = message
-                                                    torrentLoading = false
-                                                }
-                                            )
+                                            val p2pEnabled = context.getSharedPreferences("km_torrent_settings", android.content.Context.MODE_PRIVATE)
+                                                .getBoolean("p2p_enabled", false)
+                                            if (p2pEnabled) startTorrent(candidate) else {
+                                                pendingTorrentCandidate = candidate
+                                                showTorrentConsent = true
+                                            }
                                         }
                                     }
                                     .focusable()
@@ -457,5 +470,32 @@ private fun MediaAction(label: String, enabled: Boolean = true, active: Boolean 
         contentAlignment = Alignment.Center
     ) {
         Text(label, color = if (enabled) Color.White else Color.Gray, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+    }
+    if (showTorrentConsent) {
+        AlertDialog(
+            onDismissRequest = { showTorrentConsent = false; pendingTorrentCandidate = null },
+            title = { Text("Ativar reprodução P2P?") },
+            text = {
+                Text("Esta fonte usa BitTorrent. A KM irá ligar-se a outros pares para receber partes do ficheiro e poderá também enviar partes enquanto a ligação estiver ativa. O tráfego depende da tua rede. Só será ativado depois da tua autorização.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    context.getSharedPreferences("km_torrent_settings", android.content.Context.MODE_PRIVATE)
+                        .edit().putBoolean("p2p_enabled", true).apply()
+                    showTorrentConsent = false
+                    pendingTorrentCandidate?.let { startTorrent(it) }
+                    pendingTorrentCandidate = null
+                }) { Text("ACEITAR E CONTINUAR") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showTorrentConsent = false
+                    pendingTorrentCandidate = null
+                }) { Text("AGORA NÃO") }
+            },
+            containerColor = mediaPanel,
+            titleContentColor = Color.White,
+            textContentColor = Color.LightGray
+        )
     }
 }
