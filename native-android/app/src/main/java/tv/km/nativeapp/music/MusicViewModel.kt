@@ -1,0 +1,71 @@
+package tv.km.nativeapp.music
+
+import android.content.Context
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+data class MusicUiState(
+    val chart: List<MusicTrack> = emptyList(),
+    val searchResults: List<MusicTrack> = emptyList(),
+    val favorites: List<MusicTrack> = emptyList(),
+    val query: String = "",
+    val loading: Boolean = false,
+    val error: String? = null
+)
+
+class MusicViewModel(private val repository: DeezerMusicRepository) : ViewModel() {
+    private val mutableState = MutableStateFlow(MusicUiState(loading = true))
+    val state: StateFlow<MusicUiState> = mutableState.asStateFlow()
+
+    init { refresh() }
+
+    fun refresh() {
+        viewModelScope.launch {
+            mutableState.value = mutableState.value.copy(loading = true, error = null)
+            try {
+                val chart = repository.portugalChart()
+                val favorites = repository.favorites()
+                mutableState.value = mutableState.value.copy(chart = chart, favorites = favorites, loading = false, error = null)
+            } catch (error: Exception) {
+                mutableState.value = mutableState.value.copy(loading = false, error = error.message ?: "Não foi possível carregar a música.")
+            }
+        }
+    }
+
+    fun updateQuery(value: String) { mutableState.value = mutableState.value.copy(query = value) }
+
+    fun search() {
+        val query = mutableState.value.query.trim()
+        if (query.isEmpty()) return
+        viewModelScope.launch {
+            mutableState.value = mutableState.value.copy(loading = true, error = null)
+            try {
+                val results = repository.searchTracks(query)
+                mutableState.value = mutableState.value.copy(searchResults = results, loading = false)
+            } catch (error: Exception) {
+                mutableState.value = mutableState.value.copy(loading = false, error = error.message ?: "Falha na pesquisa Deezer.")
+            }
+        }
+    }
+
+    fun toggleFavorite(track: MusicTrack) {
+        viewModelScope.launch {
+            val favorites = repository.toggleFavorite(track)
+            mutableState.value = mutableState.value.copy(favorites = favorites)
+        }
+    }
+
+    class Factory(context: Context) : ViewModelProvider.Factory {
+        private val appContext = context.applicationContext
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            if (modelClass.isAssignableFrom(MusicViewModel::class.java)) return MusicViewModel(DeezerMusicRepository(appContext)) as T
+            throw IllegalArgumentException("ViewModel desconhecido: " + modelClass.name)
+        }
+    }
+}
