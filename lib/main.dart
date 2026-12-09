@@ -5446,7 +5446,7 @@ class _HomeScreenState extends State<HomeScreen>
                         gradient: const LinearGradient(
                             colors: [kBluePrimary, kBlueDeep]),
                         borderRadius: BorderRadius.circular(20)),
-                    child: const Text('Tocar tudo',
+                    child: Text('Tocar tudo',
                         style: TextStyle(
                             color: Colors.white,
                             fontSize: tv ? 13 : 11.5,
