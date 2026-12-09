@@ -49,45 +49,70 @@ class OpenSubtitlesRepository {
         // reject byte ranges. ID + filename lookup must still proceed in that case.
         val hash = mediaUrl?.let { runCatching { OpenSubtitlesFileHash.fromUrl(it) }.getOrNull() }
         val safeName = filename?.takeIf { it.isNotBlank() } ?: mediaUrl?.let(::filenameFromUrl)
-        val query = mutableListOf<String>()
-        hash?.let {
-            query += "videoHash=${enc(it.hash)}"
-            query += "videoSize=${it.size}"
+        fun requestRows(includeHash: Boolean): JSONArray {
+            val query = mutableListOf<String>()
+            if (includeHash) hash?.let {
+                query += "videoHash=${enc(it.hash)}"
+                query += "videoSize=${it.size}"
+            }
+            safeName?.let { query += "filename=${enc(it)}" }
+            val address = "$endpoint/subtitles/$kind/${encPath(contentId)}.json" +
+                if (query.isEmpty()) "" else query.joinToString("&", prefix = "?")
+            val connection = (URL(address).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 7000
+                readTimeout = 11000
+                requestMethod = "GET"
+                setRequestProperty("Accept", "application/json")
+                setRequestProperty("User-Agent", "KM-Android/1.0")
+            }
+            try {
+                val status = connection.responseCode
+                val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+                val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                if (status !in 200..299) error("OpenSubtitles respondeu HTTP $status.")
+                return JSONObject(body).optJSONArray("subtitles") ?: JSONArray()
+            } finally {
+                connection.disconnect()
+            }
         }
-        safeName?.let { query += "filename=${enc(it)}" }
-        val url = "$endpoint/subtitles/$kind/${encPath(contentId)}.json" +
-            if (query.isEmpty()) "" else query.joinToString("&", prefix = "?")
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 7000
-            readTimeout = 11000
-            requestMethod = "GET"
-            setRequestProperty("Accept", "application/json")
-            setRequestProperty("User-Agent", "KM-Android/1.0")
+
+        // Hash is the most precise lookup, but a stale/wrong file hash can hide
+        // valid IMDb/episode matches. Retry without the hash before declaring no results.
+        var hashFallback = false
+        val rows = if (hash != null) {
+            runCatching { requestRows(includeHash = true) }
+                .getOrElse {
+                    hashFallback = true
+                    requestRows(includeHash = false)
+                }.let { first ->
+                    if (first.length() == 0) {
+                        hashFallback = true
+                        requestRows(includeHash = false)
+                    } else first
+                }
+        } else requestRows(includeHash = false)
+        val matches = (0 until rows.length()).mapNotNull { index ->
+            val row = rows.optJSONObject(index) ?: return@mapNotNull null
+            val subtitleUrl = row.optString("url").takeIf { it.startsWith("https://") || it.startsWith("http://") }
+                ?: return@mapNotNull null
+            val rawLanguage = sequenceOf("lang", "language", "languageCode", "locale", "label")
+                .map { row.optString(it) }.firstOrNull { it.isNotBlank() && it != "null" }.orEmpty()
+            val language = classify(rawLanguage)
+            OpenSubtitleMatch(
+                id = row.optString("id").ifBlank { subtitleUrl },
+                url = subtitleUrl,
+                language = language,
+                format = row.optString("format").ifBlank { subtitleUrl.substringAfterLast('.', "srt").substringBefore('?') },
+                displayName = row.optString("name").ifBlank { row.optString("label") }.ifBlank { language.label }
+            )
+        }.distinctBy { it.url }
+            .sortedWith(compareBy<OpenSubtitleMatch> { it.language.rank }.thenBy { it.displayName.lowercase(Locale.ROOT) })
+        val warning = when {
+            hashFallback -> "A pesquisa por hash não encontrou legendas; foram procuradas alternativas por ID e nome."
+            hash == null -> "Pesquisa feita por ID e nome; hash do ficheiro indisponível."
+            else -> null
         }
-        try {
-            val status = connection.responseCode
-            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-            val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-            if (status !in 200..299) error("OpenSubtitles respondeu HTTP $status.")
-            val rows = JSONObject(body).optJSONArray("subtitles") ?: JSONArray()
-            val matches = (0 until rows.length()).mapNotNull { index ->
-                val row = rows.optJSONObject(index) ?: return@mapNotNull null
-                val subtitleUrl = row.optString("url").takeIf { it.startsWith("https://") || it.startsWith("http://") }
-                    ?: return@mapNotNull null
-                val rawLanguage = sequenceOf("lang", "language", "languageCode", "locale", "label")
-                    .map { row.optString(it) }.firstOrNull { it.isNotBlank() && it != "null" }.orEmpty()
-                val language = classify(rawLanguage)
-                OpenSubtitleMatch(
-                    id = row.optString("id").ifBlank { subtitleUrl },
-                    url = subtitleUrl,
-                    language = language,
-                    format = row.optString("format").ifBlank { subtitleUrl.substringAfterLast('.', "srt").substringBefore('?') },
-                    displayName = row.optString("name").ifBlank { row.optString("label") }.ifBlank { language.label }
-                )
-            }.distinctBy { it.url }
-                .sortedWith(compareBy<OpenSubtitleMatch> { it.language.rank }.thenBy { it.displayName.lowercase(Locale.ROOT) })
-            SubtitleLookupResult(matches, if (hash == null) "Pesquisa feita por ID e nome; hash do ficheiro indisponível." else null)
-        } finally {
+        SubtitleLookupResult(matches, warning)        } finally {
             connection.disconnect()
         }
     }
