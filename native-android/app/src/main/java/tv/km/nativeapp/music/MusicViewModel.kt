@@ -148,6 +148,8 @@ class MusicViewModel(
             try {
                 val albums = repository.artistAlbums(artist.id)
                 mutableState.value = mutableState.value.copy(detailAlbums = albums, detailLoading = false)
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
             } catch (error: Exception) {
                 mutableState.value = mutableState.value.copy(detailLoading = false,
                     error = error.message ?: "Não foi possível carregar a discografia.")
@@ -172,6 +174,8 @@ class MusicViewModel(
             try {
                 val tracks = repository.playlistTracks(playlist.id)
                 mutableState.value = mutableState.value.copy(detailTracks = tracks, detailLoading = false)
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
             } catch (error: Exception) {
                 mutableState.value = mutableState.value.copy(detailLoading = false,
                     error = error.message ?: "Não foi possível carregar a playlist.")
@@ -189,6 +193,8 @@ class MusicViewModel(
             try {
                 val tracks = repository.albumTracks(album.id)
                 mutableState.value = mutableState.value.copy(detailTracks = tracks, detailLoading = false)
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
             } catch (error: Exception) {
                 mutableState.value = mutableState.value.copy(detailLoading = false,
                     error = error.message ?: "Não foi possível carregar as faixas do álbum.")
@@ -207,6 +213,8 @@ class MusicViewModel(
             try {
                 val lines = lyricsRepository.findSyncedLyrics(track)
                 mutableState.value = mutableState.value.copy(detailLyrics = lines, detailLoading = false)
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
             } catch (error: Exception) {
                 mutableState.value = mutableState.value.copy(detailLoading = false,
                     error = error.message ?: "Não foi possível carregar as letras.")
