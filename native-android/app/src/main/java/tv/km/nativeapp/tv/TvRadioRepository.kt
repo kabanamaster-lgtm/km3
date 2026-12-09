@@ -28,14 +28,13 @@ class TvRadioRepository(
         try {
             require(connection.responseCode in 200..299) { "A lista de canais respondeu com HTTP ${connection.responseCode}." }
             val channels = parseM3u(connection.inputStream.bufferedReader(Charsets.UTF_8).readLines())
-            val filtered = when (mode) {
+            when (mode) {
                 TvRadioMode.TV -> channels.filter(::isPortugueseTv)
                     .sortedWith(compareBy<LiveChannel>({ tvPriority(it) }, { it.name.lowercase(Locale.ROOT) }))
                 TvRadioMode.RADIO -> channels.filter(::isAllowedRadio)
                     .distinctBy { radioRank(it) }
                     .sortedBy(::radioRank)
             }
-            filtered
         } finally {
             connection.disconnect()
         }
@@ -51,7 +50,8 @@ class TvRadioRepository(
             val line = raw.trim()
             if (line.startsWith("#EXTINF", ignoreCase = true)) {
                 fun attr(key: String): String =
-                    Regex("$key=\\\"([^\\"]*)\\\"", RegexOption.IGNORE_CASE).find(line)?.groupValues?.getOrNull(1).orEmpty()
+                    Regex("""$key="([^"]*)""", RegexOption.IGNORE_CASE)
+                        .find(line)?.groupValues?.getOrNull(1).orEmpty()
                 id = attr("tvg-id")
                 logo = attr("tvg-logo")
                 group = attr("group-title")
