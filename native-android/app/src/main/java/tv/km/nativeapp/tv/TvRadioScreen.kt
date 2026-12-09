@@ -64,10 +64,12 @@ fun TvRadioScreen() {
     var isPlaying by remember { mutableStateOf(false) }
     var fullscreen by remember { mutableStateOf(false) }
     val modeFocusRequester = remember { FocusRequester() }
+    val radioFocusRequester = remember { FocusRequester() }
     val fullscreenBackFocusRequester = remember { FocusRequester() }
 
     LaunchedEffect(mode, fullscreen) {
         if (fullscreen) fullscreenBackFocusRequester.requestFocus()
+        else if (mode == TvRadioMode.RADIO) radioFocusRequester.requestFocus()
         else modeFocusRequester.requestFocus()
     }
 
@@ -126,7 +128,7 @@ fun TvRadioScreen() {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             Text("EM DIRETO", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Black)
             ModeButton("TV", mode == TvRadioMode.TV, modeFocusRequester) { mode = TvRadioMode.TV }
-            ModeButton("Rádio", mode == TvRadioMode.RADIO) { mode = TvRadioMode.RADIO }
+            ModeButton("Rádio", mode == TvRadioMode.RADIO, radioFocusRequester) { mode = TvRadioMode.RADIO }
             Spacer(Modifier.weight(1f))
             Text(if (mode == TvRadioMode.RADIO) "KM RADIO" else "KM TV", color = Color(0xFFFF9AA0), fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
