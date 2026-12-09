@@ -17,6 +17,28 @@ Replace the Flutter presentation layer progressively with a native Android appli
 - TV and Radio: fast channel lists, persistent playback state and remote-friendly fullscreen.
 - Preserve KM integrations and product rules: TMDB metadata, Stremio addons, Torrentio disabled by default, MediaFusion removed, built-in OpenSubtitles only, YouTube Music catalog/search and official/editorial playlist discovery, LRCLIB lyrics where suitable, and native Media3 playback.
 
+## Preinstalled extensions, torrent sources and addon management
+
+The extension experience must be part of the native KM app, not an empty directory that requires users to discover and install every integration manually.
+
+- Ship the supported KM plugin integrations and Stremio addon definitions/catalog entries with the app, ready to configure. Each entry must have an individual enable/disable control in Settings.
+- Keep two clearly separated groups: **KM/Nuvio-style plugin integrations** (native provider adapters and services) and **Stremio addons** (manifest-based catalog/stream providers). Do not present them as one interchangeable protocol.
+- Every extension entry must expose its name, purpose, provider/type, enabled state, configuration status and a useful error/health state. Settings must allow enabling/disabling without uninstalling the app or losing unrelated preferences.
+- Extensions must be disabled by default where required by the product rules. In particular, Torrentio remains disabled until the user enables it; MediaFusion must not be included. OpenSubtitles remains a built-in subtitle provider and must not be removable or replaceable by third-party subtitle sources.
+- Preinstalled does not mean silently active: do not contact providers or resolve streams for a disabled extension. Enabling one must be an explicit user action, with configuration/consent shown where needed.
+- Implement a common provider interface for catalog discovery, stream candidates, health checks, timeouts, cancellation and source ranking. Keep protocol-specific adapters for Stremio manifests and any compatible Nuvio-style plugin API; do not assume a Nuvio plugin can be loaded directly as a Stremio addon.
+- For torrent playback, evaluate available enabled providers in parallel with strict concurrency/time limits, rank usable candidates using measured response/availability/quality metadata, and start the best valid source without waiting for every slow provider. Preserve a manual source picker and a clear retry/fallback path. Never claim a source is playable until its stream has been resolved and validated.
+- Inspect Nuvio's public architecture and behavior as a reference for responsiveness, provider orchestration, caching, player hand-off and remote navigation. Reimplement the useful behavior independently for KM; do not copy incompatible or GPL-licensed code/dependencies without an explicit licensing decision.
+- Add contract tests for malformed manifests, disabled providers, provider timeouts, duplicate results, invalid stream URLs, empty results and fallback behavior. Verify that turning one extension off does not disable other providers.
+
+## Feature migration order
+
+1. Complete music catalog, official playlist discovery, real stream resolution and Media3 playback.
+2. Migrate TV and Radio end-to-end, including channel/radio data, remote controls and playback continuity.
+3. Migrate Movies and Series end-to-end: TMDB catalog/details, seasons/episodes, trailers, source selection, Media3 playback and built-in OpenSubtitles.
+4. Implement the preinstalled extension manager and provider orchestration described above, then connect it to Movies/Series source resolution.
+5. Migrate remaining settings and utilities, remove legacy code only after parity and tests, then run TV-remote and landscape-tablet touch validation.
+
 ## Interaction and accessibility requirements
 
 - TV focus order must be intentional across navigation, category rails, cards, dialogs, player controls and settings. No dead ends or controls that can only be reached by touch.
