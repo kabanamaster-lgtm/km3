@@ -280,16 +280,24 @@ private fun MusicTrackList(
                     Text(track.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                     Text(track.artist, color = Color.LightGray, fontSize = 12.sp, maxLines = 1)
                 }
+                var lyricsFocused by remember(track.favoriteKey) { mutableStateOf(false) }
                 Box(
                     Modifier.clip(RoundedCornerShape(20.dp))
+                        .background(if (lyricsFocused) Color(0xFF3A3A3A) else Color.Transparent)
+                        .then(if (lyricsFocused) Modifier.border(2.dp, Color.White, RoundedCornerShape(20.dp)) else Modifier)
+                        .onFocusChanged { lyricsFocused = it.isFocused }
                         .clickable { model.openLyrics(track) }
                         .focusable()
                         .padding(horizontal = 10.dp, vertical = 9.dp)
                 ) {
-                    Text("Letras", color = Color.LightGray, fontSize = 11.sp)
+                    Text("Letras", color = if (lyricsFocused) Color.White else Color.LightGray, fontSize = 11.sp)
                 }
+                var favoriteFocused by remember(track.favoriteKey) { mutableStateOf(false) }
                 Box(
                     Modifier.clip(RoundedCornerShape(20.dp))
+                        .background(if (favoriteFocused) Color(0xFF3A3A3A) else Color.Transparent)
+                        .then(if (favoriteFocused) Modifier.border(2.dp, Color.White, RoundedCornerShape(20.dp)) else Modifier)
+                        .onFocusChanged { favoriteFocused = it.isFocused }
                         .clickable { model.toggleFavorite(track) }
                         .focusable()
                         .padding(horizontal = 13.dp, vertical = 9.dp)
