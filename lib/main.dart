@@ -5398,7 +5398,7 @@ class _HomeScreenState extends State<HomeScreen>
                                 circle ? TextAlign.center : TextAlign.start,
                             style: TextStyle(
                                 color: palette[0].withOpacity(0.9),
-                                fontSize: 10.5,
+                                fontSize: tv ? 12.5 : 10.5,
                                 fontWeight: FontWeight.w600)),
                     ],
                   ),
@@ -5449,7 +5449,7 @@ class _HomeScreenState extends State<HomeScreen>
                     child: const Text('Tocar tudo',
                         style: TextStyle(
                             color: Colors.white,
-                            fontSize: 11.5,
+                            fontSize: tv ? 13 : 11.5,
                             fontWeight: FontWeight.w700)),
                   ),
                 ),
@@ -5524,13 +5524,13 @@ class _HomeScreenState extends State<HomeScreen>
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                               color: play ? kBlueSoft : Colors.white,
-                              fontSize: 12.5,
+                              fontSize: tv ? 14 : 12.5,
                               fontWeight: FontWeight.w700)),
                       Text(t.artist,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                              color: Colors.white54, fontSize: 11)),
+                              color: Colors.white54, fontSize: tv ? 12.5 : 11)),
                     ],
                   ),
                 );
@@ -5948,12 +5948,12 @@ class _HomeScreenState extends State<HomeScreen>
               children: [
                 const Expanded(
                   child: Text('EM DESTAQUE',
-                    style: TextStyle(color: Colors.white70, fontSize: 11,
+                    style: TextStyle(color: Colors.white70, fontSize: tv ? 13 : 11,
                       letterSpacing: 1.8, fontWeight: FontWeight.w900)),
                 ),
                 Text(playlist.title,
                   maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Colors.white54, fontSize: 11,
+                  style: TextStyle(color: Colors.white54, fontSize: tv ? 13 : 11,
                     fontWeight: FontWeight.w600)),
               ],
             ),
@@ -6036,7 +6036,7 @@ class _HomeScreenState extends State<HomeScreen>
                                             overflow: TextOverflow.ellipsis,
                                             style: const TextStyle(
                                               color: Colors.white70,
-                                              fontSize: 9,
+                                              fontSize: tv ? 12 : 9,
                                               letterSpacing: 1.1,
                                               fontWeight: FontWeight.w800)),
                                           const SizedBox(height: 7),
@@ -6045,14 +6045,14 @@ class _HomeScreenState extends State<HomeScreen>
                                             overflow: TextOverflow.ellipsis,
                                             style: const TextStyle(
                                               color: Colors.white,
-                                              fontSize: 17,
+                                              fontSize: tv ? 22 : 17,
                                               height: 1.05,
                                               fontWeight: FontWeight.w900)),
                                           const SizedBox(height: 5),
                                           Text('Mento · seleção Deezer',
                                             style: TextStyle(
                                               color: Colors.white.withOpacity(0.72),
-                                              fontSize: 9)),
+                                              fontSize: tv ? 12 : 9)),
                                         ],
                                       ),
                                     ),
