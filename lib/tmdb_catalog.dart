@@ -1279,12 +1279,12 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
         child: Center(child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: tv ? 1500 : 960),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('Sinopse', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900)),
+        Text('Sinopse', style: TextStyle(color: Colors.white, fontSize: tv ? 22 : 19, fontWeight: FontWeight.w900)),
         const SizedBox(height: 8),
-        Text(overview.isEmpty ? 'Sinopse indisponível em português.' : overview, style: const TextStyle(color: Colors.white70, height: 1.55, fontSize: 13)),
+        Text(overview.isEmpty ? 'Sinopse indisponível em português.' : overview, style: TextStyle(color: Colors.white70, height: 1.5, fontSize: tv ? 17 : 13)),
         if (_seasons.isNotEmpty) ...[
           const SizedBox(height: 26),
-          const Text('Temporadas', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900)),
+          Text('Temporadas', style: TextStyle(color: Colors.white, fontSize: tv ? 22 : 19, fontWeight: FontWeight.w900)),
           const SizedBox(height: 10),
           SizedBox(
             height: tv ? 58 : 52,
@@ -1305,7 +1305,7 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
             ),
           ),
           const SizedBox(height: 16),
-          const Text('Episódios', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900)),
+          Text('Episódios', style: TextStyle(color: Colors.white, fontSize: tv ? 22 : 19, fontWeight: FontWeight.w900)),
           const SizedBox(height: 10),
           SizedBox(
             height: tv ? 270 : 236,
@@ -1331,7 +1331,7 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
         ],
         if (relatedItems.isNotEmpty) ...[
           const SizedBox(height: 28),
-          const Text('Relacionados', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900)),
+          Text('Relacionados', style: TextStyle(color: Colors.white, fontSize: tv ? 22 : 19, fontWeight: FontWeight.w900)),
           const SizedBox(height: 10),
           SizedBox(height: tv ? 255 : 220, child: ListView.separated(
             scrollDirection: Axis.horizontal,
@@ -1352,7 +1352,7 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
         ],
         if (crew.isNotEmpty) ...[
           const SizedBox(height: 22),
-          const Text('Equipa', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900)),
+          Text('Equipa', style: TextStyle(color: Colors.white, fontSize: tv ? 22 : 19, fontWeight: FontWeight.w900)),
           const SizedBox(height: 8),
           Wrap(spacing: 8, runSpacing: 8, children: crew.map((person) {
             final name = (person['name'] ?? '').toString();
@@ -1379,7 +1379,7 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
         ],
         if (cast.isNotEmpty) ...[
           const SizedBox(height: 24),
-          const Text('Atores', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900)),
+          Text('Atores', style: TextStyle(color: Colors.white, fontSize: tv ? 22 : 19, fontWeight: FontWeight.w900)),
           const SizedBox(height: 10),
           SizedBox(height: 148, child: ListView.separated(
             scrollDirection: Axis.horizontal,
