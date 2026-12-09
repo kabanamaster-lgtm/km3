@@ -1,0 +1,166 @@
+package tv.km.nativeapp.extensions
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.Locale
+
+enum class SubtitleLanguage(val rank: Int, val label: String) {
+    PORTUGUESE_PORTUGAL(0, "Português (Portugal)"),
+    PORTUGUESE_BRAZIL(1, "Português (Brasil)"),
+    ENGLISH(2, "English"),
+    OTHER(3, "Outro idioma")
+}
+
+data class OpenSubtitleMatch(
+    val id: String,
+    val url: String,
+    val language: SubtitleLanguage,
+    val format: String,
+    val displayName: String
+)
+
+data class SubtitleLookupResult(
+    val subtitles: List<OpenSubtitleMatch>,
+    val warning: String? = null
+)
+
+/** Independent client for the Stremio OpenSubtitles v3 resource protocol. */
+class OpenSubtitlesRepository {
+    private val endpoint = "https://opensubtitles-v3.strem.io"
+
+    suspend fun search(
+        kind: String,
+        contentId: String,
+        mediaUrl: String? = null,
+        filename: String? = null
+    ): SubtitleLookupResult = withContext(Dispatchers.IO) {
+        require(kind == "movie" || kind == "series") { "Tipo de legenda inválido." }
+        require(contentId.isNotBlank()) { "Falta o identificador IMDb do conteúdo." }
+
+        // Hashing is deliberately lazy and optional: torrent/debrid/proxy streams often
+        // reject byte ranges. ID + filename lookup must still proceed in that case.
+        val hash = mediaUrl?.let { runCatching { OpenSubtitlesFileHash.fromUrl(it) }.getOrNull() }
+        val safeName = filename?.takeIf { it.isNotBlank() } ?: mediaUrl?.let(::filenameFromUrl)
+        val query = mutableListOf<String>()
+        hash?.let {
+            query += "videoHash=${enc(it.hash)}"
+            query += "videoSize=${it.size}"
+        }
+        safeName?.let { query += "filename=${enc(it)}" }
+        val url = "$endpoint/subtitles/$kind/${encPath(contentId)}.json" +
+            if (query.isEmpty()) "" else query.joinToString("&", prefix = "?")
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 7000
+            readTimeout = 11000
+            requestMethod = "GET"
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("User-Agent", "KM-Android/1.0")
+        }
+        try {
+            val status = connection.responseCode
+            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+            val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (status !in 200..299) error("OpenSubtitles respondeu HTTP $status.")
+            val rows = JSONObject(body).optJSONArray("subtitles") ?: JSONArray()
+            val matches = (0 until rows.length()).mapNotNull { index ->
+                val row = rows.optJSONObject(index) ?: return@mapNotNull null
+                val subtitleUrl = row.optString("url").takeIf { it.startsWith("https://") || it.startsWith("http://") }
+                    ?: return@mapNotNull null
+                val rawLanguage = sequenceOf("lang", "language", "languageCode", "locale", "label")
+                    .map { row.optString(it) }.firstOrNull { it.isNotBlank() && it != "null" }.orEmpty()
+                val language = classify(rawLanguage)
+                OpenSubtitleMatch(
+                    id = row.optString("id").ifBlank { subtitleUrl },
+                    url = subtitleUrl,
+                    language = language,
+                    format = row.optString("format").ifBlank { subtitleUrl.substringAfterLast('.', "srt").substringBefore('?') },
+                    displayName = row.optString("name").ifBlank { row.optString("label") }.ifBlank { language.label }
+                )
+            }.distinctBy { it.url }
+                .sortedWith(compareBy<OpenSubtitleMatch> { it.language.rank }.thenBy { it.displayName.lowercase(Locale.ROOT) })
+            SubtitleLookupResult(matches, if (hash == null) "Pesquisa feita por ID e nome; hash do ficheiro indisponível." else null)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun classify(raw: String): SubtitleLanguage {
+        val value = raw.lowercase(Locale.ROOT).replace('_', '-').replace(' ', '-')
+        return when {
+            value in setOf("pt-pt", "ptpt", "por-pt", "portuguese-portugal", "portugal") -> SubtitleLanguage.PORTUGUESE_PORTUGAL
+            value in setOf("pt-br", "ptbr", "pob", "por-br", "brazilian", "brazilian-portuguese") -> SubtitleLanguage.PORTUGUESE_BRAZIL
+            value in setOf("en", "eng", "en-us", "en-gb", "english") -> SubtitleLanguage.ENGLISH
+            else -> SubtitleLanguage.OTHER
+        }
+    }
+
+    private fun filenameFromUrl(value: String): String? = runCatching {
+        val raw = URL(value).path.substringAfterLast('/').takeIf { it.isNotBlank() } ?: return null
+        java.net.URLDecoder.decode(raw, "UTF-8").takeIf {
+            it.length in 3..180 && it.any(Char::isLetterOrDigit) && !it.contains('/') && !it.contains('\\')
+        }
+    }.getOrNull()
+
+    private fun enc(value: String) = URLEncoder.encode(value, "UTF-8")
+    private fun encPath(value: String) = URLEncoder.encode(value, "UTF-8").replace("+", "%20")
+}
+
+private data class SubtitleHash(val hash: String, val size: Long)
+
+private object OpenSubtitlesFileHash {
+    private const val CHUNK = 64 * 1024
+
+    fun fromUrl(address: String): SubtitleHash? {
+        val url = URL(address)
+        if (url.protocol != "https" && url.protocol != "http") return null
+        val head = (url.openConnection() as HttpURLConnection).apply {
+            connectTimeout = 3500
+            readTimeout = 4500
+            requestMethod = "HEAD"
+        }
+        val size: Long
+        try {
+            if (head.responseCode !in 200..299) return null
+            size = head.getHeaderFieldLong("Content-Length", -1L)
+            if (size <= CHUNK * 2L || !head.getHeaderField("Accept-Ranges").orEmpty().contains("bytes", true)) return null
+        } finally {
+            head.disconnect()
+        }
+        val first = readRange(url, 0, CHUNK - 1L) ?: return null
+        val last = readRange(url, size - CHUNK, size - 1) ?: return null
+        if (first.size != CHUNK || last.size != CHUNK) return null
+        var hash = size
+        hash = addWords(hash, first)
+        hash = addWords(hash, last)
+        return SubtitleHash(java.lang.String.format(Locale.ROOT, "%016x", hash), size)
+    }
+
+    private fun readRange(url: URL, start: Long, end: Long): ByteArray? {
+        val connection = (url.openConnection() as HttpURLConnection).apply {
+            connectTimeout = 3500
+            readTimeout = 4500
+            requestMethod = "GET"
+            setRequestProperty("Range", "bytes=$start-$end")
+        }
+        return try {
+            if (connection.responseCode != HttpURLConnection.HTTP_PARTIAL) null
+            else connection.inputStream.use { it.readBytes() }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun addWords(initial: Long, bytes: ByteArray): Long {
+        val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        var value = initial
+        while (buffer.remaining() >= 8) value += buffer.long
+        return value
+    }
+}
