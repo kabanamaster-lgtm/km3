@@ -240,13 +240,11 @@ class YouTubeMusicRepository(context: Context) : MusicCatalogRepository {
         val metadata = subtitle.lowercase(Locale.ROOT)
         val titleText = title.lowercase(Locale.ROOT)
         val excludedMetadata = listOf(
-            "karaoke", "podcast", "full movie", "full episode", "fan made", "fan-made",
-            "fan edit", "fan-edit", "tribute band", "reaction video", "live performance",
-            "live concert", "movie clip", "film clip", "movie scene", "official trailer"
+            "karaoke", "podcast", "full movie", "full episode",
+            "fan made", "fan-made", "tribute band", "reaction video"
         )
         if (excludedMetadata.any(metadata::contains)) return true
-        val excludedTitle = Regex("""\b(karaoke|podcast|live version|live at|live performance|concert|cover|remix|fan[\s-]?edit|reaction|movie clip|film clip|trailer)\b""")
-        if (excludedTitle.containsMatchIn(titleText)) return true
+        if (titleText.startsWith("karaoke ") || titleText.startsWith("podcast ")) return true
         // Very long search results are usually mixes, performances or non-song uploads.
         // Unknown durations are retained rather than guessed.
         return durationSeconds > 10 * 60
