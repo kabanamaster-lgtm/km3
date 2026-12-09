@@ -93,7 +93,7 @@ fun MediaScreen(kind: MediaKind) {
             runCatching { repository.details(item) }
                 .onSuccess { detail = it }
                 .onFailure { error = it.message ?: "Falha ao carregar detalhes." }
-            if (selectedMedia.kind == MediaKind.SERIES) {
+            if (item.kind == MediaKind.SERIES) {
                 runCatching { repository.seasons(item.id) }.onSuccess { seasons = it }
             }
             loading = false
