@@ -158,6 +158,13 @@ fun MediaScreen(kind: MediaKind) {
 
     fun back() {
         when {
+            playingCandidate != null -> {
+                TorrentPlaybackController.stop()
+                playingCandidate = null
+                torrentPlayback = null
+                torrentLoading = false
+                torrentError = ""
+            }
             selectedSeason != null -> { selectedSeason = null; episodes = emptyList() }
             selected != null -> { selected = null; detail = null }
             searching -> { searching = false; query = ""; loadCategory(selectedCategory) }
