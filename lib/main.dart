@@ -7921,6 +7921,8 @@ class _KMTvScreenState extends State<KMTvScreen> {
       if (!mounted) return;
       setState(() {
         _showRadios = radios;
+        _channels.clear();
+        _selected = -1;
         _message = null;
       });
       widget.onStateChanged?.call();
@@ -8811,8 +8813,17 @@ Future<void> activateForTab() async {
               ],
             ),
           ),
+        if (_loading && _channels.isNotEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 30),
+            child: LinearProgressIndicator(
+              minHeight: 2,
+              color: kBluePrimary,
+              backgroundColor: Colors.white10,
+            ),
+          ),
         Expanded(
-          child: _loading
+          child: _loading && _channels.isEmpty
             ? const Center(child: CircularProgressIndicator(color: kBluePrimary))
             : _channels.isEmpty
               ? Center(child: Padding(
