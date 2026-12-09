@@ -47,12 +47,12 @@ class KMPlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
-        mediaSession?.run {
-            player.release()
-            release()
-        }
+        val session = mediaSession
+        val activePlayer = player
         mediaSession = null
         player = null
+        session?.release()
+        activePlayer?.release()
         super.onDestroy()
     }
 
