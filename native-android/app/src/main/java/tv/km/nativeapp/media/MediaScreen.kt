@@ -93,7 +93,7 @@ fun MediaScreen(kind: MediaKind) {
             runCatching { repository.details(item) }
                 .onSuccess { detail = it }
                 .onFailure { error = it.message ?: "Falha ao carregar detalhes." }
-            if (item.kind == MediaKind.SERIES) {
+            if (selectedMedia.kind == MediaKind.SERIES) {
                 runCatching { repository.seasons(item.id) }.onSuccess { seasons = it }
             }
             loading = false
@@ -156,18 +156,18 @@ fun MediaScreen(kind: MediaKind) {
                 }
             }
         } else if (selected != null) {
-            val item = selected!!
-            val backdrop = item.backdropUrl.ifBlank { item.posterUrl }
+            val selectedMedia = selected!!
+            val backdrop = selectedMedia.backdropUrl.ifBlank { selectedMedia.posterUrl }
             LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item {
                     Box(Modifier.fillMaxWidth().height(220.dp).background(mediaPanel, RoundedCornerShape(16.dp))) {
-                        if (backdrop.isNotBlank()) AsyncImage(model = backdrop, contentDescription = item.title, modifier = Modifier.fillMaxSize())
+                        if (backdrop.isNotBlank()) AsyncImage(model = backdrop, contentDescription = selectedMedia.title, modifier = Modifier.fillMaxSize())
                         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Color(0xCC080808)).padding(18.dp)) {
-                            Text(item.title, color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                            Text(selectedMedia.title, color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
                             Text("${item.year}  •  ★ ${"%.1f".format(item.rating)}", color = Color.LightGray, fontSize = 13.sp)
                         }
                     }
-                    Text(detail?.optString("overview").orEmpty().ifBlank { item.overview.ifBlank { "Sinopse indisponível." } }, color = Color(0xFFCCCCCC), fontSize = 14.sp)
+                    Text(detail?.optString("overview").orEmpty().ifBlank { selectedMedia.overview.ifBlank { "Sinopse indisponível." } }, color = Color(0xFFCCCCCC), fontSize = 14.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         MediaAction("VOLTAR") { back() }
                         MediaAction("VER TRAILER") {
@@ -186,7 +186,7 @@ fun MediaScreen(kind: MediaKind) {
                                     selectedSeason = season.number
                                     loading = true
                                     scope.launch {
-                                        runCatching { repository.episodes(item.id, season.number) }
+                                        runCatching { repository.episodes(selectedMedia.id, season.number) }
                                             .onSuccess { episodes = it }
                                             .onFailure { error = it.message ?: "Falha ao carregar episódios." }
                                         loading = false
