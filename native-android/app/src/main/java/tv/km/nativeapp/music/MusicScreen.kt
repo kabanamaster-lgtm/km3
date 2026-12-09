@@ -25,6 +25,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -109,13 +110,20 @@ fun MusicScreen(section: MusicSection, onTrackSelected: (MusicTrack) -> Unit) {
                         var seekProgress by remember(state.playback.queueIndex, state.playback.durationMs) {
                             mutableStateOf((state.playback.positionMs.toFloat() / state.playback.durationMs.toFloat()).coerceIn(0f, 1f))
                         }
+                        var isSeeking by remember { mutableStateOf(false) }
+                        LaunchedEffect(state.playback.positionMs, state.playback.durationMs) {
+                            if (!isSeeking && state.playback.durationMs > 0L) {
+                                seekProgress = (state.playback.positionMs.toFloat() / state.playback.durationMs.toFloat()).coerceIn(0f, 1f)
+                            }
+                        }
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                             Text(formatMusicTime(state.playback.positionMs), color = Color.LightGray, fontSize = 10.sp)
                             Slider(
                                 value = seekProgress,
-                                onValueChange = { seekProgress = it },
+                                onValueChange = { seekProgress = it; isSeeking = true },
                                 onValueChangeFinished = {
                                     model.seekTo((seekProgress * state.playback.durationMs).toLong())
+                                    isSeeking = false
                                 },
                                 valueRange = 0f..1f,
                                 modifier = Modifier.weight(1f).height(22.dp)
