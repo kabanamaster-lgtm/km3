@@ -9173,7 +9173,7 @@ Future<void> activateForTab() async {
       if (ready) Positioned.fill(
         child: ClipRect(
           child: FittedBox(
-            fit: tv ? BoxFit.fill : BoxFit.cover,
+            fit: BoxFit.cover,
             child: SizedBox(
               width: c!.value.size.width,
               height: c.value.size.height,
