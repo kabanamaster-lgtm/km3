@@ -63,19 +63,24 @@ object TorrentPlaybackController {
                     val storage = torrent.torrentHandle.torrentFile().files()
                     val names = torrent.fileNames
                     val videoExtensions = setOf("mkv", "mp4", "m4v", "avi", "mov", "webm", "ts", "m2ts", "mpg", "mpeg", "wmv")
-                    val exact = if (preferredFileIndex >= 0 && preferredFileIndex < storage.numFiles()) preferredFileIndex else -1
-                    val named = if (exact < 0 && !preferredFileName.isNullOrBlank()) {
-                        names.indexOfFirst { it.equals(preferredFileName, true) || it.endsWith("/$preferredFileName", true) }
-                    } else -1
-                    val candidates = (0 until storage.numFiles()).filter { index ->
+                    fun isVideoFile(index: Int): Boolean =
                         names.getOrNull(index).orEmpty().substringAfterLast('.', "").lowercase() in videoExtensions
-                    }
+                    // Addon fileIdx is only a hint: reject it if it points to a subtitle,
+                    // sample, archive, or another non-video payload.
+                    val exact = if (preferredFileIndex in 0 until storage.numFiles() &&
+                        isVideoFile(preferredFileIndex)) preferredFileIndex else -1
+                    val named = if (exact < 0 && !preferredFileName.isNullOrBlank()) {
+                        names.indexOfFirst { name ->
+                            (name.equals(preferredFileName, true) || name.endsWith("/$preferredFileName", true)) &&
+                                name.substringAfterLast('.', "").lowercase() in videoExtensions
+                        }
+                    } else -1
+                    val candidates = (0 until storage.numFiles()).filter(::isVideoFile)
                     val chosen = when {
                         exact >= 0 -> exact
                         named >= 0 -> named
                         candidates.isNotEmpty() -> candidates.maxByOrNull { storage.fileSize(it) } ?: candidates.first()
-                        storage.numFiles() > 0 -> (0 until storage.numFiles()).maxByOrNull { storage.fileSize(it) } ?: 0
-                        else -> throw IllegalStateException("O torrent não contém ficheiros.")
+                        else -> throw IllegalStateException("O torrent não contém um ficheiro de vídeo compatível.")
                     }
                     torrent.setSelectedFileIndex(chosen)
                     selectedSize = storage.fileSize(chosen)
