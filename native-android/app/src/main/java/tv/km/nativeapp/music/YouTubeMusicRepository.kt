@@ -19,7 +19,7 @@ import kotlinx.coroutines.withContext
 class YouTubeMusicRepository(context: Context) : MusicCatalogRepository {
     private val preferences = context.getSharedPreferences("km_music_youtube_v1", Context.MODE_PRIVATE)
 
-    override suspend fun portugalChart(): List<MusicTrack> = searchTracks("Top songs Portugal")
+    override suspend fun portugalDiscovery(): List<MusicTrack> = searchTracks("Top songs Portugal")
 
     override suspend fun searchTracks(query: String): List<MusicTrack> = withContext(Dispatchers.IO) {
         parseSearch(search(query), ResultKind.SONG).tracks
