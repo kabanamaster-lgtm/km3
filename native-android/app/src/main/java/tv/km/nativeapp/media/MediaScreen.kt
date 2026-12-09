@@ -547,34 +547,30 @@ fun MediaScreen(kind: MediaKind) {
                                     fontSize = 10.sp
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    TextButton(
+                                    MediaAction(
+                                        if (!candidate.externalUrl.isNullOrBlank()) "ABRIR" else "REPRODUZIR",
                                         enabled = (candidate.directlyPlayable && candidate.url != null) ||
-                                            !candidate.torrentUri.isNullOrBlank() || !candidate.externalUrl.isNullOrBlank(),
-                                        onClick = {
-                                            when {
-                                                !candidate.externalUrl.isNullOrBlank() -> context.startActivity(
-                                                    Intent(Intent.ACTION_VIEW, Uri.parse(candidate.externalUrl))
-                                                )
-                                                candidate.directlyPlayable && candidate.url != null -> playingCandidate = candidate
-                                                else -> {
-                                                    val p2pEnabled = context.getSharedPreferences("km_torrent_settings", android.content.Context.MODE_PRIVATE)
-                                                        .getBoolean("p2p_enabled", false)
-                                                    if (p2pEnabled) startTorrent(candidate) else {
-                                                        pendingTorrentCandidate = candidate
-                                                        showTorrentConsent = true
-                                                    }
+                                            !candidate.torrentUri.isNullOrBlank() || !candidate.externalUrl.isNullOrBlank()
+                                    ) {
+                                        when {
+                                            !candidate.externalUrl.isNullOrBlank() -> context.startActivity(
+                                                Intent(Intent.ACTION_VIEW, Uri.parse(candidate.externalUrl))
+                                            )
+                                            candidate.directlyPlayable && candidate.url != null -> playingCandidate = candidate
+                                            else -> {
+                                                val p2pEnabled = context.getSharedPreferences("km_torrent_settings", android.content.Context.MODE_PRIVATE)
+                                                    .getBoolean("p2p_enabled", false)
+                                                if (p2pEnabled) startTorrent(candidate) else {
+                                                    pendingTorrentCandidate = candidate
+                                                    showTorrentConsent = true
                                                 }
                                             }
                                         }
-                                    ) {
-                                        Text(if (!candidate.externalUrl.isNullOrBlank()) "ABRIR" else "REPRODUZIR", color = mediaRed, fontSize = 10.sp)
                                     }
-                                    TextButton(
-                                        onClick = { lookupSubtitles(candidate) },
+                                    MediaAction(
+                                        "LEGENDAS DESTA FONTE",
                                         enabled = !subtitleLoading
-                                    ) {
-                                        Text("LEGENDAS DESTA FONTE", color = Color.White, fontSize = 10.sp)
-                                    }
+                                    ) { lookupSubtitles(candidate) }
                                 }
                             }
                         }
