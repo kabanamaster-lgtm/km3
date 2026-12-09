@@ -1,6 +1,7 @@
 package tv.km.nativeapp.extensions
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.supervisorScope
@@ -58,9 +59,13 @@ class StremioAddonRepository(
         return supervisorScope {
             addons.map { addon ->
                 async {
-                    val result = runCatching {
+                    val result = try {
                         withTimeout(12_000) { loadAddonStreams(addon, kind, contentId) }
-                    }.getOrElse { error ->
+                    } catch (cancelled: CancellationException) {
+                        // Preserve structured cancellation; a timed-out/closed
+                        // screen must not leave sibling addon requests running.
+                        throw cancelled
+                    } catch (error: Exception) {
                         AddonStreamResult(addon.id, addon.name, emptyList(), error.message ?: "Falha na consulta ao addon.")
                     }
                     // Publish each provider as soon as it responds instead of making
