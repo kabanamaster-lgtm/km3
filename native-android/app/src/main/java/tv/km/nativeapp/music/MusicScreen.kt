@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -226,7 +225,7 @@ private fun ArtistResultList(items: List<MusicArtist>, onArtistClick: (MusicArti
                     .background(if (focused) Color(0xFF292929) else MusicSurface)
                     .then(if (focused) Modifier.border(2.dp, Color.White, shape) else Modifier)
                     .onFocusChanged { focused = it.isFocused }
-                    .clickable { }.focusable()
+                    .clickable { onArtistClick(artist) }.focusable()
                     .padding(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -259,7 +258,7 @@ private fun AlbumResultList(items: List<MusicAlbum>, onAlbumClick: (MusicAlbum) 
                     .background(if (focused) Color(0xFF292929) else MusicSurface)
                     .then(if (focused) Modifier.border(2.dp, Color.White, shape) else Modifier)
                     .onFocusChanged { focused = it.isFocused }
-                    .clickable { }.focusable()
+                    .clickable { onAlbumClick(album) }.focusable()
                     .padding(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
