@@ -90,11 +90,24 @@ fun MusicScreen(section: MusicSection, onTrackSelected: (MusicTrack) -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(9.dp)
             ) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(state.nowPlaying?.title ?: "KM Music", color = Color.White,
+                    Text(state.playback.title.ifBlank { state.nowPlaying?.title ?: "KM Music" }, color = Color.White,
                         fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                    Text(state.playbackMessage ?: state.nowPlaying?.artist.orEmpty(),
-                        color = if (state.playbackLoading) Color(0xFFFFC078) else Color(0xFFFF9AA0),
+                    val playbackStatus = when {
+                        state.playback.error != null -> state.playback.error
+                        state.playback.isBuffering || state.playbackLoading -> "A carregar stream…"
+                        state.playback.isPlaying -> "A reproduzir • ${state.playback.artist.ifBlank { state.nowPlaying?.artist.orEmpty() }}"
+                        state.playback.queueSize > 0 -> "Em pausa • ${state.playback.artist.ifBlank { state.nowPlaying?.artist.orEmpty() }}"
+                        else -> state.playbackMessage ?: state.nowPlaying?.artist.orEmpty()
+                    }
+                    Text(playbackStatus.orEmpty(),
+                        color = if (state.playback.error != null) Color(0xFFFF8A8A)
+                            else if (state.playback.isBuffering || state.playbackLoading) Color(0xFFFFC078)
+                            else Color(0xFFFF9AA0),
                         fontSize = 11.sp, maxLines = 1)
+                    if (state.playback.durationMs > 0L) {
+                        Text("${formatMusicTime(state.playback.positionMs)} / ${formatMusicTime(state.playback.durationMs)}",
+                            color = Color.LightGray, fontSize = 10.sp, maxLines = 1)
+                    }
                 }
                 SectionButton("|◀", false) { model.skipPrevious() }
                 SectionButton("Ⅱ / ▶", false) { model.togglePlayback() }
@@ -366,4 +379,10 @@ private fun AlbumResultList(items: List<MusicAlbum>, onAlbumClick: (MusicAlbum) 
             }
         }
     }
+}
+
+
+private fun formatMusicTime(milliseconds: Long): String {
+    val totalSeconds = (milliseconds.coerceAtLeast(0L) / 1000L).toInt()
+    return "%d:%02d".format(totalSeconds / 60, totalSeconds % 60)
 }
