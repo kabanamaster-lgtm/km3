@@ -447,6 +447,34 @@ fun MediaScreen(kind: MediaKind) {
             }
         }
     }
+        if (showTorrentConsent) {
+            AlertDialog(
+                onDismissRequest = { showTorrentConsent = false; pendingTorrentCandidate = null },
+                title = { Text("Ativar reprodução P2P?") },
+                text = {
+                    Text("Esta fonte usa BitTorrent. A KM irá ligar-se a outros pares para receber partes do ficheiro e poderá também enviar partes enquanto a ligação estiver ativa. O tráfego depende da tua rede. Só será ativado depois da tua autorização.")
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        context.getSharedPreferences("km_torrent_settings", android.content.Context.MODE_PRIVATE)
+                            .edit().putBoolean("p2p_enabled", true).apply()
+                        showTorrentConsent = false
+                        pendingTorrentCandidate?.let { startTorrent(it) }
+                        pendingTorrentCandidate = null
+                    }) { Text("ACEITAR E CONTINUAR") }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        showTorrentConsent = false
+                        pendingTorrentCandidate = null
+                    }) { Text("AGORA NÃO") }
+                },
+                containerColor = mediaPanel,
+                titleContentColor = Color.White,
+                textContentColor = Color.LightGray
+            )
+        }
+
 }
 
 @Composable
@@ -477,32 +505,5 @@ private fun MediaAction(label: String, enabled: Boolean = true, active: Boolean 
         contentAlignment = Alignment.Center
     ) {
         Text(label, color = if (enabled) Color.White else Color.Gray, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-    }
-    if (showTorrentConsent) {
-        AlertDialog(
-            onDismissRequest = { showTorrentConsent = false; pendingTorrentCandidate = null },
-            title = { Text("Ativar reprodução P2P?") },
-            text = {
-                Text("Esta fonte usa BitTorrent. A KM irá ligar-se a outros pares para receber partes do ficheiro e poderá também enviar partes enquanto a ligação estiver ativa. O tráfego depende da tua rede. Só será ativado depois da tua autorização.")
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    context.getSharedPreferences("km_torrent_settings", android.content.Context.MODE_PRIVATE)
-                        .edit().putBoolean("p2p_enabled", true).apply()
-                    showTorrentConsent = false
-                    pendingTorrentCandidate?.let { startTorrent(it) }
-                    pendingTorrentCandidate = null
-                }) { Text("ACEITAR E CONTINUAR") }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    showTorrentConsent = false
-                    pendingTorrentCandidate = null
-                }) { Text("AGORA NÃO") }
-            },
-            containerColor = mediaPanel,
-            titleContentColor = Color.White,
-            textContentColor = Color.LightGray
-        )
     }
 }
