@@ -77,8 +77,19 @@ fun KMNativeApp() {
                 Modifier.width(sideWidth).fillMaxHeight(),
                 verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                Text("KM", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Black)
-                Text("ENTRETENIMENTO", color = Color.Gray, fontSize = 10.sp, letterSpacing = 2.sp)
+                Box(
+                    Modifier.size(58.dp)
+                        .background(Color(0xFF101010), RoundedCornerShape(19.dp))
+                        .border(1.dp, Color(0xFF3A3A3A), RoundedCornerShape(19.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("KM", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Black)
+                    Box(
+                        Modifier.align(Alignment.BottomEnd).padding(7.dp).size(7.dp)
+                            .background(Color(0xFFE50914), RoundedCornerShape(50))
+                    )
+                }
+                Text("KM ENTERTAINMENT", color = Color.Gray, fontSize = 9.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.padding(top = 5.dp))
 
                 Destination.entries.groupBy { it.group }.forEach { (group, destinations) ->
@@ -107,12 +118,16 @@ fun KMNativeApp() {
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(destination.label, color = Color.White, fontSize = 29.sp, fontWeight = FontWeight.Bold)
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(destination.label, color = Color.White, fontSize = 29.sp, fontWeight = FontWeight.Bold)
+                        Box(Modifier.width(38.dp).heightIn(min = 3.dp).background(Color(0xFFE50914), RoundedCornerShape(4.dp)))
+                    }
                     Spacer(Modifier.weight(1f))
                     Text(
-                        if (isLargeLandscape) "KM  •  ANDROID TV" else "KM  •  TABLET",
-                        color = Color.Gray,
-                        fontSize = 11.sp
+                        if (isLargeLandscape) "KM  /  TV" else "KM  /  TABLET",
+                        color = Color(0xFF9A9A9A),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
 
@@ -146,7 +161,13 @@ fun KMNativeApp() {
                             maxLines = 1
                         )
                     }
-                    Text("KM", color = Color(0xFFE50914), fontSize = 14.sp, fontWeight = FontWeight.Black)
+                    Box(
+                        Modifier.size(34.dp).background(Color(0xFF101010), RoundedCornerShape(11.dp))
+                            .border(1.dp, Color(0xFF484848), RoundedCornerShape(11.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("KM", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Black)
+                    }
                 }
             }
         }
