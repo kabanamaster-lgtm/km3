@@ -58,6 +58,12 @@ private val mediaRed = Color(0xFFE50935)
 private val mediaBlack = Color(0xFF080808)
 private val mediaPanel = Color(0xFF151515)
 
+private fun addonDisplayPriority(id: String): Int = when (id) {
+    "hdhub" -> 0
+    "torrentio" -> 1
+    else -> 2
+}
+
 @Composable
 fun MediaScreen(kind: MediaKind) {
     val context = LocalContext.current
@@ -391,11 +397,12 @@ fun MediaScreen(kind: MediaKind) {
                                     contentId
                                 ) { result ->
                                     if (sourceRequestId == contentId && selected?.id == selectedMedia.id) {
-                                        sourceResults = sourceResults.filterNot { it.addonId == result.addonId } + result
+                                        sourceResults = (sourceResults.filterNot { it.addonId == result.addonId } + result)
+                                            .sortedBy { addonDisplayPriority(it.addonId) }
                                     }
                                 }
                                 if (sourceRequestId == contentId && selected?.id == selectedMedia.id) {
-                                    sourceResults = completedResults
+                                    sourceResults = completedResults.sortedBy { addonDisplayPriority(it.addonId) }
                                     sourceLoading = false
                                     if (completedResults.all { it.candidates.isEmpty() }) {
                                         error = "Nenhuma fonte devolvida pelos addons ativos. Verifica a configuração e tenta novamente."
