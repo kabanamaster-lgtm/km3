@@ -54,6 +54,40 @@ class DeezerMusicRepository(context: Context) {
         }
     }
 
+    suspend fun artistAlbums(artistId: String): List<MusicAlbum> = withContext(Dispatchers.IO) {
+        val rows = getJson("https://api.deezer.com/artist/${artistId}/albums?limit=50").optJSONArray("data")
+            ?: return@withContext emptyList()
+        buildList {
+            for (i in 0 until rows.length()) {
+                val row = rows.optJSONObject(i) ?: continue
+                val id = row.optLong("id", 0).toString()
+                val title = row.optString("title").trim()
+                if (id != "0" && title.isNotBlank()) add(
+                    MusicAlbum(id, title, "", row.optString("cover_xl").ifBlank { row.optString("cover_big") },
+                        row.optInt("nb_tracks"))
+                )
+            }
+        }
+    }
+
+    suspend fun albumTracks(albumId: String): List<MusicTrack> = withContext(Dispatchers.IO) {
+        val album = getJson("https://api.deezer.com/album/${albumId}")
+        val rows = getJson("https://api.deezer.com/album/${albumId}/tracks?limit=100").optJSONArray("data")
+            ?: return@withContext emptyList()
+        val artist = album.optJSONObject("artist")?.optString("name").orEmpty().ifBlank { "Artista desconhecido" }
+        val cover = album.optString("cover_xl").ifBlank { album.optString("cover_big") }
+        buildList {
+            for (i in 0 until rows.length()) {
+                val row = rows.optJSONObject(i) ?: continue
+                val id = row.optLong("id", 0).toString()
+                val title = row.optString("title").trim()
+                if (id != "0" && title.isNotBlank()) add(
+                    MusicTrack(id, title, artist, cover, row.optInt("duration"), row.optString("preview"))
+                )
+            }
+        }
+    }
+
     suspend fun favorites(): List<MusicTrack> = withContext(Dispatchers.IO) {
         parseTracks(JSONArray(preferences.getString(KEY_FAVORITES, "[]") ?: "[]"))
     }
