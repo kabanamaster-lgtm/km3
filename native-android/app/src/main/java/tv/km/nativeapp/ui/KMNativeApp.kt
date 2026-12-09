@@ -47,6 +47,7 @@ import tv.km.nativeapp.music.MusicTrack
 import tv.km.nativeapp.media.MediaKind
 import tv.km.nativeapp.media.MediaScreen
 import tv.km.nativeapp.tv.TvRadioScreen
+import tv.km.nativeapp.extensions.ExtensionScreen
 
 private enum class Destination(val label: String, val group: String) {
     HOME("Início", "DESCOBRIR"),
@@ -145,7 +146,7 @@ fun KMNativeApp() {
                     Destination.MOVIES -> MediaScreen(MediaKind.MOVIE)
                     Destination.SERIES -> MediaScreen(MediaKind.SERIES)
                     Destination.TV -> TvRadioScreen()
-                    Destination.SETTINGS -> PlaceholderPage("Definições", "Preferências, addons, legendas e comportamento da aplicação.")
+                    Destination.SETTINGS -> ExtensionScreen()
                 }
 
                 Spacer(Modifier.weight(1f))
