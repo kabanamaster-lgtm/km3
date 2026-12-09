@@ -47,7 +47,13 @@ class ExtensionRepository(context: Context) {
             status = "Integrado — pesquisa e faixa selecionada enviada ao Media3; validação em dispositivo pendente"
         ),
         ExtensionEntry(
-            id = "torrentio", name = "Torrentio", description = "Addon Stremio para descoberta de fontes torrent. Ativo por defeito; reprodução P2P exige autorização.",
+            id = "hdhub", name = "HDHub", description = "Primeira opção de pesquisa para filmes e séries. Addon Stremio pré-instalado; reprodução P2P exige autorização.",
+            type = ExtensionType.STREMIO_ADDON, enabledByDefault = true,
+            endpoint = "https://hdhub.thevolecitor.qzz.io/eyJ0b3Jib3giOiJ1bnNldCIsInF1YWxpdGllcyI6IjIxNjBwLDEwODBwLDcyMHAiLCJzb3J0IjoiZGVzYyJ9/manifest.json",
+            status = "Pré-instalado — endpoint recuperado da configuração anterior da KM; disponibilidade atual do servidor por validar."
+        ),
+        ExtensionEntry(
+            id = "torrentio", name = "Torrentio", description = "Segunda opção de pesquisa para filmes e séries; alternativa ao HDHub. A reprodução P2P exige autorização.",
             type = ExtensionType.STREMIO_ADDON, enabledByDefault = true,
             endpoint = "https://torrentio.strem.fun",
             status = "Pré-instalado — consulta manifest/streams e prepara reprodução magnet via motor torrent KM; validação em dispositivo pendente. Sem serviço debrid integrado."
