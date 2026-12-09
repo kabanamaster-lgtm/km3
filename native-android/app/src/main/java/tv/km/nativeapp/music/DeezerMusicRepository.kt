@@ -9,19 +9,19 @@ import java.net.URLEncoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-class DeezerMusicRepository(context: Context) {
+class DeezerMusicRepository(context: Context) : MusicCatalogRepository {
     private val preferences = context.getSharedPreferences("km_music_v1", Context.MODE_PRIVATE)
 
-    suspend fun portugalChart(): List<MusicTrack> = withContext(Dispatchers.IO) {
+    override suspend fun portugalChart(): List<MusicTrack> = withContext(Dispatchers.IO) {
         parseTracks(getJson("https://api.deezer.com/chart/84/tracks?limit=40").optJSONArray("data"))
     }
 
-    suspend fun searchTracks(query: String): List<MusicTrack> = withContext(Dispatchers.IO) {
+    override suspend fun searchTracks(query: String): List<MusicTrack> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext emptyList()
         parseTracks(searchJson("track", query).optJSONArray("data"))
     }
 
-    suspend fun searchArtists(query: String): List<MusicArtist> = withContext(Dispatchers.IO) {
+    override suspend fun searchArtists(query: String): List<MusicArtist> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext emptyList()
         val rows = searchJson("artist", query).optJSONArray("data") ?: return@withContext emptyList()
         buildList {
@@ -37,7 +37,7 @@ class DeezerMusicRepository(context: Context) {
         }
     }
 
-    suspend fun searchAlbums(query: String): List<MusicAlbum> = withContext(Dispatchers.IO) {
+    override suspend fun searchAlbums(query: String): List<MusicAlbum> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext emptyList()
         val rows = searchJson("album", query).optJSONArray("data") ?: return@withContext emptyList()
         buildList {
@@ -54,7 +54,7 @@ class DeezerMusicRepository(context: Context) {
         }
     }
 
-    suspend fun artistAlbums(artistId: String): List<MusicAlbum> = withContext(Dispatchers.IO) {
+    override suspend fun artistAlbums(artistId: String): List<MusicAlbum> = withContext(Dispatchers.IO) {
         val rows = getJson("https://api.deezer.com/artist/${artistId}/albums?limit=50").optJSONArray("data")
             ?: return@withContext emptyList()
         buildList {
@@ -70,7 +70,7 @@ class DeezerMusicRepository(context: Context) {
         }
     }
 
-    suspend fun albumTracks(albumId: String): List<MusicTrack> = withContext(Dispatchers.IO) {
+    override suspend fun albumTracks(albumId: String): List<MusicTrack> = withContext(Dispatchers.IO) {
         val album = getJson("https://api.deezer.com/album/${albumId}")
         val rows = getJson("https://api.deezer.com/album/${albumId}/tracks?limit=100").optJSONArray("data")
             ?: return@withContext emptyList()
@@ -88,11 +88,11 @@ class DeezerMusicRepository(context: Context) {
         }
     }
 
-    suspend fun favorites(): List<MusicTrack> = withContext(Dispatchers.IO) {
+    override suspend fun favorites(): List<MusicTrack> = withContext(Dispatchers.IO) {
         parseTracks(JSONArray(preferences.getString(KEY_FAVORITES, "[]") ?: "[]"))
     }
 
-    suspend fun toggleFavorite(track: MusicTrack): List<MusicTrack> = withContext(Dispatchers.IO) {
+    override suspend fun toggleFavorite(track: MusicTrack): List<MusicTrack> = withContext(Dispatchers.IO) {
         val current = favorites()
         val updated = if (current.any { it.favoriteKey == track.favoriteKey }) current.filterNot {
             it.favoriteKey == track.favoriteKey
