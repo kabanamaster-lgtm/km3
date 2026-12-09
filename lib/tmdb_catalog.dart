@@ -1079,9 +1079,15 @@ class _KmMediaDetailsScreenState extends State<KmMediaDetailsScreen> {
           }
           return rank(a).compareTo(rank(b));
         });
+      // Keep a small, high-confidence candidate set. Nuvio follows the
+      // same TMDB-first strategy and caps extractor retries to avoid long
+      // waits when YouTube rejects several stale or region-blocked IDs.
       final candidateKeys = officialTrailers
           .map((video) => (video['key'] ?? '').toString().trim())
-          .where((key) => key.isNotEmpty).toList();
+          .where((key) => key.isNotEmpty)
+          .toSet()
+          .take(3)
+          .toList();
       String? videoKey = candidateKeys.isNotEmpty ? candidateKeys.first : null;
       if (videoKey == null || videoKey.isEmpty) {
         final originalTitle = (_data?[widget.item.kind == KmMediaKind.movie
@@ -1902,9 +1908,9 @@ class _Action extends StatelessWidget {
         scale: focused ? 1.045 : 1.0,
         duration: const Duration(milliseconds: 145),
         curve: Curves.easeOutCubic,
-        child: InkWell(
+        child: GestureDetector(
           onTap: disabled ? null : onTap,
-          borderRadius: BorderRadius.circular(24),
+          behavior: HitTestBehavior.opaque,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 145),
             curve: Curves.easeOutCubic,
