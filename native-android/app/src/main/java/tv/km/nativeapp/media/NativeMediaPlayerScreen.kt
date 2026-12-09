@@ -14,6 +14,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,6 +36,7 @@ import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.SingleSampleMediaSource
 import androidx.media3.datasource.DefaultDataSource
 import com.github.se_bastiaan.torrentstream.Torrent
+import kotlinx.coroutines.delay
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 
@@ -42,6 +44,8 @@ import androidx.media3.ui.PlayerView
 fun NativeMediaPlayerScreen(url: String, title: String, subtitleUrl: String? = null, subtitleFormat: String? = null, subtitleLanguage: String? = null, torrent: Torrent? = null, torrentFileSize: Long = 0L, onBack: () -> Unit) {
     val context = LocalContext.current
     var playbackError by remember(url, torrent) { mutableStateOf("") }
+    var isBuffering by remember(url, torrent) { mutableStateOf(false) }
+    val bufferingTimeoutMessage = "A fonte continua a carregar há mais de 20 segundos. Podes escolher outra fonte."
     val player = remember(url, torrent) {
         ExoPlayer.Builder(context).build().apply {
             val subtitleConfig = subtitleUrl?.let { address ->
@@ -88,10 +92,24 @@ fun NativeMediaPlayerScreen(url: String, title: String, subtitleUrl: String? = n
             prepare()
             playWhenReady = true
             addListener(object : Player.Listener {
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    isBuffering = playbackState == Player.STATE_BUFFERING
+                    if (playbackState == Player.STATE_READY && playbackError == bufferingTimeoutMessage) {
+                        playbackError = ""
+                    }
+                }
                 override fun onPlayerError(error: PlaybackException) {
                     playbackError = error.message ?: "Não foi possível reproduzir esta fonte."
                 }
             })
+        }
+    }
+    LaunchedEffect(player, isBuffering, playbackError) {
+        if (isBuffering && playbackError.isBlank()) {
+            delay(20_000)
+            if (player.playbackState == Player.STATE_BUFFERING && playbackError.isBlank()) {
+                playbackError = bufferingTimeoutMessage
+            }
         }
     }
     BackHandler { onBack() }
