@@ -66,6 +66,12 @@ fun MusicScreen(section: MusicSection, onTrackSelected: (MusicTrack) -> Unit) {
                 Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = MusicRed)
                 }
+            } else if (state.detailLyrics.isNotEmpty()) {
+                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(state.detailLyrics) { line ->
+                        Text(line.text, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Medium)
+                    }
+                }
             } else if (state.detailAlbums.isNotEmpty()) {
                 Text("Álbuns", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 AlbumResultList(state.detailAlbums, onAlbumClick = model::openAlbum, modifier = Modifier.weight(1f))
@@ -196,6 +202,14 @@ private fun MusicTrackList(
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(track.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                     Text(track.artist, color = Color.LightGray, fontSize = 12.sp, maxLines = 1)
+                }
+                Box(
+                    Modifier.clip(RoundedCornerShape(20.dp))
+                        .clickable { model.openLyrics(track) }
+                        .focusable()
+                        .padding(horizontal = 10.dp, vertical = 9.dp)
+                ) {
+                    Text("Letras", color = Color.LightGray, fontSize = 11.sp)
                 }
                 Box(
                     Modifier.clip(RoundedCornerShape(20.dp))
