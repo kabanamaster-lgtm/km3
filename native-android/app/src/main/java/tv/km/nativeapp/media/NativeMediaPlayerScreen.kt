@@ -36,7 +36,7 @@ import androidx.media3.ui.PlayerView
 @Composable
 fun NativeMediaPlayerScreen(url: String, title: String, subtitleUrl: String? = null, subtitleFormat: String? = null, subtitleLanguage: String? = null, torrent: Torrent? = null, torrentFileSize: Long = 0L, onBack: () -> Unit) {
     val context = LocalContext.current
-    var playbackError by remember(url) { mutableStateOf("") }
+    var playbackError by remember(url, torrent) { mutableStateOf("") }
     val player = remember(url, torrent) {
         ExoPlayer.Builder(context).build().apply {
             val subtitleConfig = subtitleUrl?.let { address ->
@@ -63,7 +63,7 @@ fun NativeMediaPlayerScreen(url: String, title: String, subtitleUrl: String? = n
                     "ts", "m2ts" -> "video/mp2t"
                     else -> null
                 }
-                val item = MediaItem.Builder().setUri(Uri.parse("km-torrent://stream/\u0024{Uri.encode(file.name)}"))
+                val item = MediaItem.Builder().setUri(Uri.parse("km-torrent://stream/" + Uri.encode(file.name)))
                     .apply { if (mime != null) setMimeType(mime) }.build()
                 val videoSource = ProgressiveMediaSource.Factory(
                     TorrentMediaDataSource.Factory(torrent, torrentFileSize)
