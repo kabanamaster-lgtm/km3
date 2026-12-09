@@ -5,6 +5,12 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.InputStream
+import java.util.zip.GZIPInputStream
+import java.util.zip.ZipInputStream
 import java.net.URL
 import java.net.URLEncoder
 import java.nio.ByteBuffer
@@ -116,6 +122,73 @@ class OpenSubtitlesRepository {
         SubtitleLookupResult(matches, warning)
     }
 
+    /**
+     * Downloads and normalizes a selected subtitle for Media3. Stremio subtitle
+     * providers may return plain text, a gzip stream, or a ZIP archive; ExoPlayer
+     * cannot parse archive containers directly.
+     */
+    suspend fun downloadForPlayback(match: OpenSubtitleMatch, cacheDir: File): File =
+        withContext(Dispatchers.IO) {
+            val connection = (URL(match.url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 8000
+                readTimeout = 15000
+                requestMethod = "GET"
+                instanceFollowRedirects = true
+                setRequestProperty("Accept", "text/plain, application/x-subrip, text/vtt, application/zip, application/gzip, */*")
+                setRequestProperty("Accept-Encoding", "identity")
+                setRequestProperty("User-Agent", "KM-Android/1.0")
+            }
+            val downloaded = try {
+                val status = connection.responseCode
+                if (status !in 200..299) error("O servidor de legendas respondeu HTTP $status.")
+                connection.inputStream.use { it.readBounded(MAX_DOWNLOAD_BYTES) }
+            } finally {
+                connection.disconnect()
+            }
+            require(downloaded.isNotEmpty()) { "O ficheiro de legendas está vazio." }
+
+            val normalized: Pair<ByteArray, String> = when {
+                downloaded.size >= 4 && downloaded[0] == 0x50.toByte() &&
+                    downloaded[1] == 0x4b.toByte() -> {
+                    ZipInputStream(ByteArrayInputStream(downloaded)).use { archive ->
+                        var chosen: Pair<ByteArray, String>? = null
+                        var entry = archive.nextEntry
+                        while (entry != null && chosen == null) {
+                            val extension = entry.name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+                            if (!entry.isDirectory && extension in SUPPORTED_FORMATS) {
+                                chosen = archive.readBounded(MAX_EXTRACTED_BYTES) to extension
+                            }
+                            archive.closeEntry()
+                            entry = archive.nextEntry
+                        }
+                        chosen ?: error("O ZIP não contém uma legenda SRT, VTT, ASS ou SSA compatível.")
+                    }
+                }
+                downloaded.size >= 2 && downloaded[0] == 0x1f.toByte() && downloaded[1] == 0x8b.toByte() -> {
+                    val bytes = GZIPInputStream(ByteArrayInputStream(downloaded)).use {
+                        it.readBounded(MAX_EXTRACTED_BYTES)
+                    }
+                    bytes to (match.format.lowercase(Locale.ROOT).takeIf { it in SUPPORTED_FORMATS } ?: "srt")
+                }
+                else -> {
+                    val extension = match.format.lowercase(Locale.ROOT).substringBefore(';')
+                        .takeIf { it in SUPPORTED_FORMATS }
+                        ?: URL(match.url).path.substringAfterLast('.', "srt").lowercase(Locale.ROOT)
+                            .takeIf { it in SUPPORTED_FORMATS } ?: "srt"
+                    downloaded to extension
+                }
+            }
+
+            val text = normalized.first.toString(Charsets.UTF_8)
+            require(text.isNotBlank() && text.take(2048).count { it == '\u0000' } == 0) {
+                "O conteúdo recebido não parece ser uma legenda de texto válida."
+            }
+            val directory = File(cacheDir, "km-subtitles")
+            if (!directory.exists() && !directory.mkdirs()) error("Não foi possível preparar a cache de legendas.")
+            val safeId = Integer.toHexString(match.id.hashCode())
+            File(directory, "${safeId}.${normalized.second}").apply { writeBytes(normalized.first) }
+        }
+
     private fun classify(raw: String): SubtitleLanguage {
         // Providers may return ISO codes, locale tags or human-readable labels.
         // Normalize accents/case without guessing the region for generic "Portuguese".
@@ -153,6 +226,24 @@ class OpenSubtitlesRepository {
 
     private fun enc(value: String) = URLEncoder.encode(value, "UTF-8")
     private fun encPath(value: String) = URLEncoder.encode(value, "UTF-8").replace("+", "%20").replace("%3A", ":")
+}
+
+private const val MAX_DOWNLOAD_BYTES = 12 * 1024 * 1024
+private const val MAX_EXTRACTED_BYTES = 8 * 1024 * 1024
+private val SUPPORTED_FORMATS = setOf("srt", "vtt", "ass", "ssa")
+
+private fun InputStream.readBounded(limit: Int): ByteArray {
+    val output = ByteArrayOutputStream()
+    val buffer = ByteArray(8192)
+    var total = 0
+    while (true) {
+        val count = read(buffer)
+        if (count < 0) break
+        total += count
+        require(total <= limit) { "O ficheiro de legendas excede o limite de segurança." }
+        output.write(buffer, 0, count)
+    }
+    return output.toByteArray()
 }
 
 private data class SubtitleHash(val hash: String, val size: Long)
