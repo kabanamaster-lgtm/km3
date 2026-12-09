@@ -17,6 +17,11 @@ data class MusicUiState(
     val artistResults: List<MusicArtist> = emptyList(),
     val albumResults: List<MusicAlbum> = emptyList(),
     val favorites: List<MusicTrack> = emptyList(),
+    val detailTitle: String? = null,
+    val detailSubtitle: String = "",
+    val detailAlbums: List<MusicAlbum> = emptyList(),
+    val detailTracks: List<MusicTrack> = emptyList(),
+    val detailLoading: Boolean = false,
     val query: String = "",
     val loading: Boolean = false,
     val error: String? = null
@@ -63,6 +68,8 @@ class MusicViewModel(private val repository: DeezerMusicRepository) : ViewModel(
                     loading = false,
                     error = null
                 )
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
             } catch (error: Exception) {
                 mutableState.value = mutableState.value.copy(loading = false,
                     error = error.message ?: "Falha na pesquisa Deezer.")
