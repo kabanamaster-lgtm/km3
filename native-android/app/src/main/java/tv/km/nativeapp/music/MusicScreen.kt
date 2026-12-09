@@ -1,5 +1,6 @@
 package tv.km.nativeapp.music
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -50,6 +51,7 @@ fun MusicScreen(section: MusicSection, onTrackSelected: (MusicTrack) -> Unit) {
     val state by model.state.collectAsStateWithLifecycle()
     var activeSection by remember(section) { mutableStateOf(section) }
     var searchCategory by remember { mutableStateOf("Músicas") }
+    BackHandler(enabled = state.detailTitle != null) { model.clearDetail() }
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         if (state.detailTitle != null) {
