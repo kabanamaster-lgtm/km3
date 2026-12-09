@@ -88,9 +88,9 @@ class TvRadioRepository(
 
     private fun radioRank(channel: LiveChannel): Int {
         val n = normal(channel.name)
-        fun matches(vararg aliases: String) = aliases.any {
-            n == it || n == "${it}fm" || n == "${it}hd" || n == "${it}radio" ||
-                n == "radio${it}" || n == "radio${it}fm"
+        fun matches(vararg aliases: String) = aliases.any { alias ->
+            val suffix = n.removePrefix(alias)
+            n == alias || (n.startsWith(alias) && suffix in setOf("fm", "hd", "radio", "pt", "portugal"))
         }
         return when {
             matches("radiocomercial", "comercial") -> 0
@@ -104,8 +104,8 @@ class TvRadioRepository(
     }
 
     private fun isAllowedRadio(channel: LiveChannel): Boolean =
-        radioRank(channel) != Int.MAX_VALUE &&
-            (channel.group.contains("radio", ignoreCase = true) || channel.name.contains("FM", ignoreCase = true))
+        // The six-station whitelist is authoritative; playlist group metadata is inconsistent.
+        radioRank(channel) != Int.MAX_VALUE
 
     private fun tvPriority(channel: LiveChannel): Int {
         val n = normal(channel.name)
