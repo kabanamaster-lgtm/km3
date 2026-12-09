@@ -1,5 +1,6 @@
 package tv.km.nativeapp.ui
 
+import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -67,6 +68,7 @@ fun KMNativeApp() {
     var destination by remember { mutableStateOf(Destination.MUSIC) }
     var nowSelected by remember { mutableStateOf("Nenhuma música selecionada") }
     val configuration = LocalConfiguration.current
+    val isTelevision = (configuration.uiMode and Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_TELEVISION
     val isLargeLandscape = configuration.screenWidthDp >= 900
     val pagePadding = if (isLargeLandscape) 30.dp else 18.dp
     val focusRequesters = remember { Destination.entries.associateWith { FocusRequester() } }
@@ -145,7 +147,7 @@ fun KMNativeApp() {
                         }
                         Spacer(Modifier.weight(1f))
                         Text(
-                            if (isLargeLandscape) "KM  /  TV" else "KM  /  TABLET",
+                            if (isTelevision) "KM  /  ANDROID TV" else "KM  /  TABLET",
                             color = Color(0xFF9A9A9A),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold
