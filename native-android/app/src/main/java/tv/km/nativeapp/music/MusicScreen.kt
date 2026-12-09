@@ -125,7 +125,7 @@ fun MusicScreen(section: MusicSection, onTrackSelected: (MusicTrack) -> Unit) {
                     Button(onClick = model::search) { Text("Pesquisar") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("Músicas", "Artistas", "Álbuns").forEach { category ->
+                    listOf("Músicas", "Artistas", "Álbuns", "Playlists").forEach { category ->
                         SectionButton(category, searchCategory == category) { searchCategory = category }
                     }
                 }
@@ -133,7 +133,8 @@ fun MusicScreen(section: MusicSection, onTrackSelected: (MusicTrack) -> Unit) {
                 when (searchCategory) {
                     "Músicas" -> MusicTrackList(state.searchResults, state.favorites, model, onTrackSelected, Modifier.weight(1f))
                     "Artistas" -> ArtistResultList(state.artistResults, model::openArtist, Modifier.weight(1f))
-                    else -> AlbumResultList(state.albumResults, model::openAlbum, Modifier.weight(1f))
+                    "Álbuns" -> AlbumResultList(state.albumResults, model::openAlbum, Modifier.weight(1f))
+                    else -> PlaylistResultList(state.playlistResults, model::openPlaylist, Modifier.weight(1f))
                 }
             }
             MusicSection.LIBRARY -> {
@@ -265,6 +266,47 @@ private fun ArtistResultList(items: List<MusicArtist>, onArtistClick: (MusicArti
                     Text(artist.name, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     Text("${artist.albumCount} álbuns", color = Color.LightGray, fontSize = 12.sp)
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlaylistResultList(items: List<MusicPlaylist>, onPlaylistClick: (MusicPlaylist) -> Unit, modifier: Modifier = Modifier) {
+    if (items.isEmpty()) {
+        Box(modifier.fillMaxWidth().height(100.dp), contentAlignment = Alignment.Center) {
+            Text("Sem playlists encontradas.", color = Color.LightGray)
+        }
+        return
+    }
+    LazyColumn(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(items, key = { "playlist-${it.id}" }) { playlist ->
+            var focused by remember { mutableStateOf(false) }
+            val shape = RoundedCornerShape(12.dp)
+            Row(
+                Modifier.fillMaxWidth().clip(shape)
+                    .background(if (focused) Color(0xFF292929) else MusicSurface)
+                    .then(if (focused) Modifier.border(2.dp, Color.White, shape) else Modifier)
+                    .onFocusChanged { focused = it.isFocused }
+                    .clickable { onPlaylistClick(playlist) }.focusable()
+                    .padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AsyncImage(model = playlist.coverUrl, contentDescription = "Capa de ${playlist.title}",
+                    modifier = Modifier.size(58.dp).clip(RoundedCornerShape(7.dp)))
+                Spacer(Modifier.width(13.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(playlist.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text(playlist.curator.ifBlank { "Curadoria não identificada" }, color = Color.LightGray, fontSize = 12.sp)
+                }
+                val provenanceLabel = when (playlist.provenance) {
+                    PlaylistProvenance.YOUTUBE_MUSIC_EDITORIAL -> "YT MUSIC"
+                    PlaylistProvenance.YOUTUBE_CHARTS -> "CHARTS"
+                    PlaylistProvenance.ARTIST_OFFICIAL -> "ARTISTA"
+                    PlaylistProvenance.UNVERIFIED -> "NÃO VERIFICADA"
+                }
+                Text(provenanceLabel, color = if (playlist.provenance == PlaylistProvenance.UNVERIFIED) Color(0xFFFFC078) else Color(0xFFFF9AA0),
+                    fontSize = 9.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
