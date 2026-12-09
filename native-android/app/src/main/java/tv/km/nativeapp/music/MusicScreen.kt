@@ -87,7 +87,10 @@ fun MusicScreen(section: MusicSection, onTrackSelected: (MusicTrack) -> Unit) {
             SectionButton("Pesquisar", activeSection == MusicSection.SEARCH) { activeSection = MusicSection.SEARCH }
             SectionButton("Favoritos", activeSection == MusicSection.LIBRARY) { activeSection = MusicSection.LIBRARY }
             Spacer(Modifier.weight(1f))
-            Text("DEEZER", color = Color(0xFFAAAAAA), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Box(Modifier.size(7.dp).background(MusicRed, RoundedCornerShape(50)))
+                Text("KM MUSIC", color = Color(0xFFBDBDBD), fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.3.sp)
+            }
         }
 
         when (activeSection) {
@@ -97,8 +100,15 @@ fun MusicScreen(section: MusicSection, onTrackSelected: (MusicTrack) -> Unit) {
                         .background(Color(0xFF251014)).padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
-                    Text("A tua música. Sem complicações.", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-                    Text("Top Portugal, pesquisa e favoritos numa experiência pensada para o comando.", color = Color.LightGray, fontSize = 14.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(Modifier.size(28.dp).background(Color(0xFF0D0D0D), RoundedCornerShape(9.dp))
+                            .border(1.dp, Color(0xFF5A252B), RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) {
+                            Text("KM", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Black)
+                        }
+                        Text("A TUA MÚSICA", color = Color(0xFFFF9AA0), fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 1.8.sp)
+                    }
+                    Text("A música merece o centro do palco.", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                    Text("Descobre, pesquisa e guarda os teus artistas e álbuns favoritos numa experiência criada para o grande ecrã.", color = Color.LightGray, fontSize = 14.sp)
                 }
                 Text("Top Portugal", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 MusicTrackList(state.chart, state.favorites, model, onTrackSelected, Modifier.weight(1f))
