@@ -99,8 +99,8 @@ fun TvRadioScreen() {
         }
     }
 
-    fun playChannel(index: Int) {
-        val channel = channels.getOrNull(index) ?: return
+    fun playChannel(index: Int, availableChannels: List<LiveChannel> = channels) {
+        val channel = availableChannels.getOrNull(index) ?: return
         selected = index
         message = null
         player.setMediaItem(MediaItem.fromUri(channel.streamUrl))
@@ -125,7 +125,9 @@ fun TvRadioScreen() {
                 } else {
                     loaded.indexOfFirst { it.name.contains("CNN Portugal", true) }.takeIf { it >= 0 } ?: 0
                 }
-                playChannel(preferred)
+                // Use the freshly loaded list: Compose state updates are observed
+                // on the next recomposition, so the captured channels value may be stale here.
+                playChannel(preferred, loaded)
             }
         } catch (error: Exception) {
             message = error.message ?: "Não foi possível carregar a lista de canais."
