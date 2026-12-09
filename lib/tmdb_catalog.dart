@@ -3515,7 +3515,44 @@ class _KmTrailerScreenState extends State<KmTrailerScreen> {
     final controller = _controller;
     return Scaffold(
       backgroundColor: Colors.black,
-      body: Stack(children: [
+      body: Focus(
+        autofocus: true,
+        onKeyEvent: (_, event) {
+          if (event is! KeyDownEvent) return KeyEventResult.ignored;
+          final key = event.logicalKey;
+          if (key == LogicalKeyboardKey.escape ||
+              key == LogicalKeyboardKey.goBack ||
+              key == LogicalKeyboardKey.browserBack) {
+            Navigator.of(context).maybePop();
+            return KeyEventResult.handled;
+          }
+          if (key == LogicalKeyboardKey.mediaPlayPause ||
+              key == LogicalKeyboardKey.mediaPlay ||
+              key == LogicalKeyboardKey.mediaPause) {
+            if (_nativeAndroid) {
+              if (key == LogicalKeyboardKey.mediaPlayPause ||
+                  (key == LogicalKeyboardKey.mediaPlay && !_nativePlaying) ||
+                  (key == LogicalKeyboardKey.mediaPause && _nativePlaying)) {
+                _toggleNativeTrailer();
+              }
+            } else {
+              final active = _controller?.value.isPlaying ?? false;
+              if (key == LogicalKeyboardKey.mediaPlayPause ||
+                  (key == LogicalKeyboardKey.mediaPlay && !active) ||
+                  (key == LogicalKeyboardKey.mediaPause && active)) {
+                final controller = _controller;
+                if (controller != null) {
+                  if (active) controller.pause(); else controller.play();
+                }
+              }
+            }
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: FocusTraversalGroup(
+          policy: ReadingOrderTraversalPolicy(),
+          child: Stack(children: [
         Positioned.fill(
           child: Center(
             child: _nativeAndroid
@@ -3619,7 +3656,9 @@ class _KmTrailerScreenState extends State<KmTrailerScreen> {
             icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
           ),
         ),
-      ]),
+          ]),
+        ),
+      ),
     );
   }
 
