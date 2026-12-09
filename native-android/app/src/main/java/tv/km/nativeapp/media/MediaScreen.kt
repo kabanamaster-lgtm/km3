@@ -2,6 +2,8 @@ package tv.km.nativeapp.media
 
 import android.app.Activity
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -86,11 +88,23 @@ fun MediaScreen(kind: MediaKind) {
     var sourceRequestId by remember { mutableStateOf("") }
     var playingCandidate by remember { mutableStateOf<StremioStreamCandidate?>(null) }
     val isPlayerOpen = playingCandidate != null
-    androidx.compose.runtime.DisposableEffect(isPlayerOpen) {
+    val isTelevision = remember(context) {
+        context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||
+            (context.resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK) ==
+            Configuration.UI_MODE_TYPE_TELEVISION
+    }
+    androidx.compose.runtime.DisposableEffect(isPlayerOpen, isTelevision) {
         val activity = context as? Activity
-        if (isPlayerOpen) activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        val previousOrientation = activity?.requestedOrientation
+        // Only force landscape on touch-first devices. Android TV keeps its own
+        // display orientation and remote-based layout unchanged.
+        if (isPlayerOpen && !isTelevision) {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
         onDispose {
-            if (isPlayerOpen) activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            if (isPlayerOpen && !isTelevision && previousOrientation != null) {
+                activity?.requestedOrientation = previousOrientation
+            }
         }
     }
     var torrentPlayback by remember { mutableStateOf<Pair<Torrent, Long>?>(null) }
