@@ -18,8 +18,40 @@ class DeezerMusicRepository(context: Context) {
 
     suspend fun searchTracks(query: String): List<MusicTrack> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext emptyList()
-        val encoded = URLEncoder.encode(query.trim(), "UTF-8")
-        parseTracks(getJson("https://api.deezer.com/search/track?q=$encoded&limit=35").optJSONArray("data"))
+        parseTracks(searchJson("track", query).optJSONArray("data"))
+    }
+
+    suspend fun searchArtists(query: String): List<MusicArtist> = withContext(Dispatchers.IO) {
+        if (query.isBlank()) return@withContext emptyList()
+        val rows = searchJson("artist", query).optJSONArray("data") ?: return@withContext emptyList()
+        buildList {
+            for (i in 0 until rows.length()) {
+                val row = rows.optJSONObject(i) ?: continue
+                val id = row.optLong("id", 0).toString()
+                val name = row.optString("name").trim()
+                if (id != "0" && name.isNotBlank()) add(
+                    MusicArtist(id, name, row.optString("picture_xl").ifBlank { row.optString("picture_big") },
+                        row.optInt("nb_album"))
+                )
+            }
+        }
+    }
+
+    suspend fun searchAlbums(query: String): List<MusicAlbum> = withContext(Dispatchers.IO) {
+        if (query.isBlank()) return@withContext emptyList()
+        val rows = searchJson("album", query).optJSONArray("data") ?: return@withContext emptyList()
+        buildList {
+            for (i in 0 until rows.length()) {
+                val row = rows.optJSONObject(i) ?: continue
+                val id = row.optLong("id", 0).toString()
+                val title = row.optString("title").trim()
+                if (id != "0" && title.isNotBlank()) {
+                    val artist = row.optJSONObject("artist")?.optString("name").orEmpty()
+                    add(MusicAlbum(id, title, artist, row.optString("cover_xl").ifBlank { row.optString("cover_big") },
+                        row.optInt("nb_tracks")))
+                }
+            }
+        }
     }
 
     suspend fun favorites(): List<MusicTrack> = withContext(Dispatchers.IO) {
@@ -28,8 +60,8 @@ class DeezerMusicRepository(context: Context) {
 
     suspend fun toggleFavorite(track: MusicTrack): List<MusicTrack> = withContext(Dispatchers.IO) {
         val current = favorites()
-        val updated = if (current.any { it.favoriteKey == track.favoriteKey }) {
-            current.filterNot { it.favoriteKey == track.favoriteKey }
+        val updated = if (current.any { it.favoriteKey == track.favoriteKey }) current.filterNot {
+            it.favoriteKey == track.favoriteKey
         } else listOf(track) + current
         val json = JSONArray()
         updated.forEach { item ->
@@ -40,6 +72,11 @@ class DeezerMusicRepository(context: Context) {
         }
         preferences.edit().putString(KEY_FAVORITES, json.toString()).apply()
         updated
+    }
+
+    private fun searchJson(type: String, query: String): JSONObject {
+        val encoded = URLEncoder.encode(query.trim(), "UTF-8")
+        return getJson("https://api.deezer.com/search/$type?q=$encoded&limit=35")
     }
 
     private fun getJson(address: String): JSONObject {
