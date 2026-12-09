@@ -27,6 +27,7 @@ data class ResolvedMusicQueueItem(
 data class MusicPlaybackState(
     val title: String = "",
     val artist: String = "",
+    val artworkUrl: String = "",
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val bufferedPositionMs: Long = 0L,
@@ -71,6 +72,7 @@ class MusicPlaybackController(context: Context) {
         mutableState.value = MusicPlaybackState(
             title = metadata?.title?.toString().orEmpty(),
             artist = metadata?.artist?.toString().orEmpty(),
+            artworkUrl = metadata?.artworkUri?.toString().orEmpty(),
             positionMs = active.currentPosition.coerceAtLeast(0L),
             durationMs = duration,
             bufferedPositionMs = active.bufferedPosition.coerceAtLeast(0L),
