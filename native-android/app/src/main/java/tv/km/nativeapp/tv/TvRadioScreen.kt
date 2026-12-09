@@ -121,13 +121,22 @@ fun TvRadioScreen() {
                 message = if (mode == TvRadioMode.RADIO) "Não foram encontradas as seis rádios previstas." else "Não foram encontrados canais portugueses."
             } else {
                 val preferred = if (mode == TvRadioMode.RADIO) {
-                    loaded.indexOfFirst { it.name.contains("Mega Hits", true) }.takeIf { it >= 0 } ?: 0
+                    loaded.indexOfFirst { it.name.contains("Mega Hits", true) }
                 } else {
-                    loaded.indexOfFirst { it.name.contains("CNN Portugal", true) }.takeIf { it >= 0 } ?: 0
+                    loaded.indexOfFirst { it.name.contains("CNN Portugal", true) }
                 }
-                // Use the freshly loaded list: Compose state updates are observed
-                // on the next recomposition, so the captured channels value may be stale here.
-                playChannel(preferred, loaded)
+                if (preferred >= 0) {
+                    // Use the freshly loaded list: Compose state updates are observed
+                    // on the next recomposition, so the captured channels value may be stale here.
+                    playChannel(preferred, loaded)
+                } else {
+                    // Never silently start an unrelated channel/radio as the default.
+                    message = if (mode == TvRadioMode.RADIO) {
+                        "Mega Hits não está disponível nesta lista. Escolhe uma das rádios apresentadas."
+                    } else {
+                        "CNN Portugal não está disponível nesta lista. Escolhe um canal apresentado."
+                    }
+                }
             }
         } catch (error: Exception) {
             message = error.message ?: "Não foi possível carregar a lista de canais."
