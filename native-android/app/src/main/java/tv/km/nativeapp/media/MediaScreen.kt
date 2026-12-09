@@ -183,10 +183,12 @@ fun MediaScreen(kind: MediaKind) {
         val requestedEpisodeId = selectedEpisode?.id
         val subtitleId = if (isSeries) "$imdbId:$selectedSeason:${selectedEpisode?.number}" else imdbId
         val directUrl = candidate?.takeIf { it.directlyPlayable }?.url
-        val filename = candidate?.fileName
+        val filename = candidate?.fileName?.substringAfterLast('/')?.substringAfterLast('\\')
+            ?.takeIf { it.isNotBlank() }
         subtitleMatches = emptyList()
         selectedSubtitle = null
         subtitleWarning = ""
+        error = ""
         subtitleLoading = true
         scope.launch {
             val result = runCatching {
@@ -201,7 +203,7 @@ fun MediaScreen(kind: MediaKind) {
                     selectedSubtitle = it.subtitles.firstOrNull {
                         it.language != tv.km.nativeapp.extensions.SubtitleLanguage.OTHER
                     }
-                    if (it.subtitles.isEmpty()) error = "O OpenSubtitles não devolveu legendas para este título/episódio."
+                    error = if (it.subtitles.isEmpty()) "O OpenSubtitles não devolveu legendas para este título/episódio." else ""
                 }.onFailure { error = it.message ?: "Falha na pesquisa OpenSubtitles." }
                 subtitleLoading = false
             }
