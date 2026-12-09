@@ -7942,11 +7942,34 @@ class _KMTvScreenState extends State<KMTvScreen> {
     // search result should be the only channel that starts.
     await _switchCatalogMode(radios);
     if (!mounted) return;
-    final index = _channels.indexWhere((item) => item.url == channel.url || (channel.id.isNotEmpty && item.id == channel.id));
+    var index = _channels.indexWhere((item) =>
+        item.url == channel.url ||
+        (channel.id.isNotEmpty && item.id == channel.id));
+    if (index < 0) {
+      // Search results come from the full M3U catalog and may still be under
+      // background validation when selected. Probe this exact result instead
+      // of incorrectly reporting it unavailable just because its batch has
+      // not completed yet.
+      final playable = await _isPlayableStream(channel);
+      if (!mounted) return;
+      if (playable) {
+        final existing = _channels.indexWhere((item) => item.url == channel.url);
+        if (existing >= 0) {
+          index = existing;
+        } else {
+          if (_channels.length >= (radios ? 6 : 35)) {
+            _channels.removeLast();
+          }
+          _channels.add(channel);
+          index = _channels.length - 1;
+          widget.onStateChanged?.call();
+        }
+      }
+    }
     if (index >= 0) {
       await _playChannel(index);
     } else if (mounted) {
-      setState(() => _message = 'Esta estação/canal já não está disponível na lista de transmissão.');
+      setState(() => _message = 'Esta estação/canal não está a responder ou deixou de estar disponível.');
     }
   }
 
