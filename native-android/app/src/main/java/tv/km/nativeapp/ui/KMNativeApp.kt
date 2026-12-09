@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.sp
 import tv.km.nativeapp.music.MusicScreen
 import tv.km.nativeapp.music.MusicSection
 import tv.km.nativeapp.music.MusicTrack
+import tv.km.nativeapp.tv.TvRadioScreen
 
 private enum class Destination(val label: String, val group: String) {
     HOME("Início", "DESCOBRIR"),
@@ -141,7 +142,7 @@ fun KMNativeApp() {
                         MusicScreen(MusicSection.LIBRARY) { track -> nowSelected = "${track.title} — ${track.artist}" }
                     Destination.MOVIES -> PlaceholderPage("Filmes", "Catálogo, detalhes, fontes, legendas e leitor.")
                     Destination.SERIES -> PlaceholderPage("Séries", "Temporadas, episódios, progresso e reprodução.")
-                    Destination.TV -> PlaceholderPage("TV e Rádio", "Canais e estações de rádio com navegação por comando ou toque.")
+                    Destination.TV -> TvRadioScreen()
                     Destination.SETTINGS -> PlaceholderPage("Definições", "Preferências, addons, legendas e comportamento da aplicação.")
                 }
 
