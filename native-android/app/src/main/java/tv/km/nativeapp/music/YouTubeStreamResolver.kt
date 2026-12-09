@@ -18,8 +18,7 @@ class YouTubeStreamResolver {
         require(track.id.matches(Regex("[A-Za-z0-9_-]{11}"))) {
             "Identificador de música inválido."
         }
-        val endpoint = URL("https://www.youtube.com/youtubei/v1/player? prettyPrint=false")
-        val connection = (URL(endpoint.toString().replace("? prettyPrint=false", "?prettyPrint=false"))
+        val connection = (URL("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
             .openConnection() as HttpURLConnection)
         try {
             connection.requestMethod = "POST"
