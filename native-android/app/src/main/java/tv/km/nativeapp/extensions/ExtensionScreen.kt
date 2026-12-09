@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import tv.km.nativeapp.media.TorrentPlaybackController
 
 private val extensionRed = Color(0xFFE50914)
 private val extensionPanel = Color(0xFF171717)
@@ -83,11 +84,12 @@ fun ExtensionScreen() {
                         onCheckedChange = { enabled ->
                             torrentPreferences.edit().putBoolean("p2p_enabled", enabled).apply()
                             p2pEnabled = enabled
+                            if (!enabled) TorrentPlaybackController.stop()
                         }
                     )
                 }
                 Text(
-                    "Podes desligar esta permissão a qualquer momento. A alteração aplica-se às próximas reproduções; uma sessão já em curso deve ser parada no player.",
+                    "Ao desligar, a sessão torrent ativa é parada imediatamente. Voltar a ligar permite novas sessões, sem reativar automaticamente a anterior.",
                     color = Color.Gray, fontSize = 10.sp
                 )
             }
