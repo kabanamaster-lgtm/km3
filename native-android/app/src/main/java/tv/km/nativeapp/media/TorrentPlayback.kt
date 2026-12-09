@@ -23,6 +23,7 @@ object TorrentPlaybackController {
     @Volatile private var stream: TorrentStream? = null
     @Volatile private var listener: TorrentListener? = null
     @Volatile private var selectedSize: Long = 0L
+    @Volatile private var generation: Long = 0L
 
     @Synchronized
     fun start(
@@ -33,10 +34,15 @@ object TorrentPlaybackController {
         onReady: (Torrent, Long) -> Unit,
         onError: (String) -> Unit
     ) {
+        check(context.applicationContext.getSharedPreferences("km_torrent_settings", Context.MODE_PRIVATE)
+            .getBoolean("p2p_enabled", false)) {
+            "A reprodução P2P está desligada nas Definições."
+        }
         require(torrentUri.startsWith("magnet:") || torrentUri.startsWith("https://") || torrentUri.startsWith("http://")) {
             "A fonte não contém um magnet ou ficheiro torrent válido."
         }
         stop()
+        val activeGeneration = generation
         val directory = File(context.cacheDir, "km_native_torrent")
         val options = TorrentOptions.Builder()
             .saveLocation(directory)
@@ -49,6 +55,7 @@ object TorrentPlaybackController {
         val engine = stream ?: TorrentStream.init(options).also { stream = it }
         val currentListener = object : TorrentListener {
             override fun onStreamPrepared(torrent: Torrent) {
+                if (generation != activeGeneration) return
                 try {
                     val storage = torrent.torrentHandle.torrentFile().files()
                     val names = torrent.fileNames
@@ -78,10 +85,12 @@ object TorrentPlaybackController {
             override fun onStreamStarted(torrent: Torrent) = Unit
 
             override fun onStreamReady(torrent: Torrent) {
+                if (generation != activeGeneration) return
                 onReady(torrent, selectedSize.takeIf { it > 0L } ?: torrent.videoFile.length())
             }
 
             override fun onStreamError(torrent: Torrent?, error: Exception) {
+                if (generation != activeGeneration) return
                 onError(error.message ?: "A fonte torrent falhou.")
             }
 
@@ -95,6 +104,7 @@ object TorrentPlaybackController {
 
     @Synchronized
     fun stop() {
+        generation += 1L
         val engine = stream
         val currentListener = listener
         if (engine != null) {
