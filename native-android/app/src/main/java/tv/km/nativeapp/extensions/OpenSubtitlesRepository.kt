@@ -179,14 +179,14 @@ class OpenSubtitlesRepository {
                 }
             }
 
-            val text = normalized.first.toString(Charsets.UTF_8)
+            val text = decodeSubtitleText(normalized.first)
             require(text.isNotBlank() && text.take(2048).count { it == '\u0000' } == 0) {
                 "O conteúdo recebido não parece ser uma legenda de texto válida."
             }
             val directory = File(cacheDir, "km-subtitles")
             if (!directory.exists() && !directory.mkdirs()) error("Não foi possível preparar a cache de legendas.")
             val safeId = Integer.toHexString(match.id.hashCode())
-            File(directory, "${safeId}.${normalized.second}").apply { writeBytes(normalized.first) }
+            File(directory, "${safeId}.${normalized.second}").apply { writeText(text, Charsets.UTF_8) }
         }
 
     private fun classify(raw: String): SubtitleLanguage {
@@ -198,7 +198,7 @@ class OpenSubtitlesRepository {
             .trim()
         return when {
             value in setOf(
-                "pt-pt", "ptpt", "por", "por-pt", "portuguese-portugal",
+                "pt-pt", "ptpt", "por-pt", "portuguese-portugal",
                 "portugues-portugal", "portuguese (portugal)", "portugues (portugal)",
                 "european-portuguese", "portugal"
             ) || value.contains("portuguese (portugal)") ||
@@ -226,6 +226,29 @@ class OpenSubtitlesRepository {
 
     private fun enc(value: String) = URLEncoder.encode(value, "UTF-8")
     private fun encPath(value: String) = URLEncoder.encode(value, "UTF-8").replace("+", "%20").replace("%3A", ":")
+}
+
+private fun decodeSubtitleText(bytes: ByteArray): String {
+    // Subtitle providers commonly serve UTF-8, UTF-16 or legacy Windows-1252 files.
+    // Normalize to UTF-8 before handing the file to Media3 so Portuguese accents survive.
+    val decoded = when {
+        bytes.size >= 2 && bytes[0] == 0xff.toByte() && bytes[1] == 0xfe.toByte() ->
+            String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE)
+        bytes.size >= 2 && bytes[0] == 0xfe.toByte() && bytes[1] == 0xff.toByte() ->
+            String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE)
+        bytes.size >= 3 && bytes[0] == 0xef.toByte() && bytes[1] == 0xbb.toByte() && bytes[2] == 0xbf.toByte() ->
+            String(bytes, 3, bytes.size - 3, Charsets.UTF_8)
+        else -> {
+            val utf8 = runCatching {
+                Charsets.UTF_8.newDecoder()
+                    .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(bytes)).toString()
+            }.getOrNull()
+            utf8 ?: String(bytes, java.nio.charset.Charset.forName("windows-1252"))
+        }
+    }
+    return decoded.removePrefix("\uFEFF")
 }
 
 private const val MAX_DOWNLOAD_BYTES = 12 * 1024 * 1024
