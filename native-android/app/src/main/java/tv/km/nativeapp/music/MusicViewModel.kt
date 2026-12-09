@@ -70,6 +70,45 @@ class MusicViewModel(private val repository: DeezerMusicRepository) : ViewModel(
         }
     }
 
+    fun openArtist(artist: MusicArtist) {
+        viewModelScope.launch {
+            mutableState.value = mutableState.value.copy(
+                detailTitle = artist.name, detailSubtitle = "Discografia • ${artist.albumCount} álbuns",
+                detailAlbums = emptyList(), detailTracks = emptyList(), detailLoading = true, error = null
+            )
+            try {
+                val albums = repository.artistAlbums(artist.id)
+                mutableState.value = mutableState.value.copy(detailAlbums = albums, detailLoading = false)
+            } catch (error: Exception) {
+                mutableState.value = mutableState.value.copy(detailLoading = false,
+                    error = error.message ?: "Não foi possível carregar a discografia.")
+            }
+        }
+    }
+
+    fun openAlbum(album: MusicAlbum) {
+        viewModelScope.launch {
+            mutableState.value = mutableState.value.copy(
+                detailTitle = album.title, detailSubtitle = album.artist.ifBlank { "Álbum • ${album.trackCount} faixas" },
+                detailAlbums = emptyList(), detailTracks = emptyList(), detailLoading = true, error = null
+            )
+            try {
+                val tracks = repository.albumTracks(album.id)
+                mutableState.value = mutableState.value.copy(detailTracks = tracks, detailLoading = false)
+            } catch (error: Exception) {
+                mutableState.value = mutableState.value.copy(detailLoading = false,
+                    error = error.message ?: "Não foi possível carregar as faixas do álbum.")
+            }
+        }
+    }
+
+    fun clearDetail() {
+        mutableState.value = mutableState.value.copy(
+            detailTitle = null, detailSubtitle = "", detailAlbums = emptyList(), detailTracks = emptyList(),
+            detailLoading = false, error = null
+        )
+    }
+
     fun toggleFavorite(track: MusicTrack) {
         viewModelScope.launch {
             val favorites = repository.toggleFavorite(track)
