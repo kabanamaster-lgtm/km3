@@ -7669,8 +7669,8 @@ class _HomeScreenState extends State<HomeScreen>
                                     ),
                             ),
                           ),
-                              if (_initializedPages.contains(1))
-                                KMTvScreen(
+                              _initializedPages.contains(1)
+                                  ? KMTvScreen(
                                 key: _tvScreenKey,
                                 embedded: true,
                                 onStateChanged: () {
@@ -7700,10 +7700,11 @@ class _HomeScreenState extends State<HomeScreen>
                                  },
                                  isTvDevice: tv,
                                  wideLayout: wideLayout,
-                              ),
+                                  )
+                                  : const SizedBox.shrink(),
 
-                              if (_initializedPages.contains(2))
-                                KmMediaHubScreen(
+                              _initializedPages.contains(2)
+                                  ? KmMediaHubScreen(
                                 key: const PageStorageKey('km-films-hub'),
                                 kind: KmMediaKind.movie,
                                 wideLayout: wideLayout,
@@ -7711,9 +7712,10 @@ class _HomeScreenState extends State<HomeScreen>
                                 onToggleFavorite: _toggleFavMedia,
                                 onNavigate: _navigateFromMediaDetail,
                                 onSettings: _showSettingsDialog,
-                              ),
-                              if (_initializedPages.contains(3))
-                                KmMediaHubScreen(
+                                  )
+                                  : const SizedBox.shrink(),
+                              _initializedPages.contains(3)
+                                  ? KmMediaHubScreen(
                                 key: const PageStorageKey('km-series-hub'),
                                 kind: KmMediaKind.series,
                                 wideLayout: wideLayout,
@@ -7721,7 +7723,8 @@ class _HomeScreenState extends State<HomeScreen>
                                 onToggleFavorite: _toggleFavMedia,
                                 onNavigate: _navigateFromMediaDetail,
                                 onSettings: _showSettingsDialog,
-                              ),
+                                  )
+                                  : const SizedBox.shrink(),
                             ]),
                   ),
                   if (_tab != 3 && _lastMiniPlayer == 'tv' &&
