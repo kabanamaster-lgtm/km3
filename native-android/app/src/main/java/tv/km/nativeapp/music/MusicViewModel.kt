@@ -315,9 +315,9 @@ class MusicViewModel(
     }
 
     private fun normalizeMusicMatch(value: String): String = value.lowercase(java.util.Locale.ROOT)
-        .replace(Regex("""\([^)]*\\)|\[[^]]*]"""), " ")
+        .replace(Regex("""\([^)]*\)|\[[^]]*]"""), " ")
         .replace(Regex("""\b(official audio|official video|official lyrics|lyrics video|lyric video|audio|video|topic|hd|4k)\b"""), " ")
-        .replace(Regex("[^a-z0-9]+"), " ").trim().replace(Regex("\s+"), " ")
+        .replace(Regex("[^a-z0-9]+"), " ").trim().replace(Regex("\\s+"), " ")
     fun togglePlayback() = playbackController.togglePlayPause()
 
     fun skipNext() = playbackController.skipNext()
