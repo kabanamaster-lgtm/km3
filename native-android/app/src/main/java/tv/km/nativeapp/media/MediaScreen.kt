@@ -499,7 +499,7 @@ fun MediaScreen(kind: MediaKind) {
                             "PROCURAR LEGENDAS",
                             enabled = imdbId != null && (!isSeries || selectedEpisode != null)
                         ) {
-                            lookupSubtitles(sourceResults.flatMap { it.candidates }.firstOrNull())
+                            lookupSubtitles(playingCandidate)
 
                         }
                     }
