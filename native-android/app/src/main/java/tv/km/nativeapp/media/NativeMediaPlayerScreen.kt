@@ -145,6 +145,7 @@ fun NativeMediaPlayerScreen(url: String, title: String, subtitleUrl: String? = n
                     )
                     useController = true
                     controllerAutoShow = true
+                    keepScreenOn = true
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                     this.player = player
                     contentDescription = title
