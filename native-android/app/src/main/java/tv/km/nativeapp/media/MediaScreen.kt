@@ -139,6 +139,8 @@ fun MediaScreen(kind: MediaKind) {
 
     fun openItem(item: MediaItem) {
         error = ""
+        sourceRequestId = ""
+        sourceLoading = false
         playingCandidate = null
         selected = item
         selectedEpisode = null
@@ -419,6 +421,9 @@ fun MediaScreen(kind: MediaKind) {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(seasons) { season ->
                                 MediaAction("T${season.number}  •  ${season.episodes} EP") {
+                                    sourceRequestId = ""
+                                    sourceLoading = false
+                                    sourceResults = emptyList()
                                     selectedSeason = season.number
                                     loading = true
                                     scope.launch {
@@ -439,7 +444,12 @@ fun MediaScreen(kind: MediaKind) {
                             Modifier.fillMaxWidth()
                                 .background(if (selectedEpisode?.id == episode.id) Color(0xFF351014) else mediaPanel, RoundedCornerShape(10.dp))
                                 .border(if (selectedEpisode?.id == episode.id) 1.dp else 0.dp, mediaRed, RoundedCornerShape(10.dp))
-                                .clickable { selectedEpisode = episode; sourceResults = emptyList() }
+                                .clickable {
+                                    sourceRequestId = ""
+                                    sourceLoading = false
+                                    selectedEpisode = episode
+                                    sourceResults = emptyList()
+                                }
                                 .focusable()
                                 .padding(12.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
