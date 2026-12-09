@@ -10,6 +10,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import tv.km.nativeapp.playback.MusicPlaybackController
+import tv.km.nativeapp.playback.ResolvedMusicQueueItem
 
 data class MusicUiState(
     val chart: List<MusicTrack> = emptyList(),
@@ -27,12 +29,17 @@ data class MusicUiState(
     val detailLoading: Boolean = false,
     val query: String = "",
     val loading: Boolean = false,
-    val error: String? = null
+    val error: String? = null,
+    val playbackLoading: Boolean = false,
+    val nowPlaying: MusicTrack? = null,
+    val playbackMessage: String? = null
 )
 
 class MusicViewModel(
     private val repository: MusicCatalogRepository,
-    private val lyricsRepository: LrclibRepository
+    private val lyricsRepository: LrclibRepository,
+    private val streamResolver: YouTubeStreamResolver,
+    private val playbackController: MusicPlaybackController
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(MusicUiState(loading = true))
     val state: StateFlow<MusicUiState> = mutableState.asStateFlow()
@@ -180,6 +187,37 @@ class MusicViewModel(
         }
     }
 
+    fun playTrack(track: MusicTrack) {
+        viewModelScope.launch {
+            mutableState.value = mutableState.value.copy(
+                playbackLoading = true, playbackMessage = "A preparar reprodução…", error = null
+            )
+            try {
+                val streamUrl = streamResolver.resolve(track)
+                check(playbackController.connect()) { "Não foi possível iniciar o serviço de reprodução." }
+                val started = playbackController.playQueue(
+                    listOf(ResolvedMusicQueueItem(streamUrl, track.title, track.artist, track.coverUrl))
+                )
+                check(started) { "O leitor não aceitou esta faixa." }
+                mutableState.value = mutableState.value.copy(
+                    playbackLoading = false, nowPlaying = track, playbackMessage = "A reproduzir • ${track.title}"
+                )
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                mutableState.value = mutableState.value.copy(
+                    playbackLoading = false,
+                    playbackMessage = error.message ?: "Não foi possível reproduzir esta faixa."
+                )
+            }
+        }
+    }
+
+    override fun onCleared() {
+        playbackController.release()
+        super.onCleared()
+    }
+
     fun clearDetail() {
         mutableState.value = mutableState.value.copy(
             detailTitle = null, detailSubtitle = "", detailAlbums = emptyList(), detailTracks = emptyList(), detailLyrics = emptyList(),
@@ -198,7 +236,7 @@ class MusicViewModel(
         private val appContext = context.applicationContext
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            if (modelClass.isAssignableFrom(MusicViewModel::class.java)) return MusicViewModel(YouTubeMusicRepository(appContext), LrclibRepository()) as T
+            if (modelClass.isAssignableFrom(MusicViewModel::class.java)) return MusicViewModel(YouTubeMusicRepository(appContext), LrclibRepository(), YouTubeStreamResolver(), MusicPlaybackController(appContext)) as T
             throw IllegalArgumentException("ViewModel desconhecido: " + modelClass.name)
         }
     }
