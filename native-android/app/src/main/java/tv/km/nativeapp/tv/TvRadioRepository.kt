@@ -51,7 +51,7 @@ class TvRadioRepository(
             val line = raw.trim()
             if (line.startsWith("#EXTINF", ignoreCase = true)) {
                 fun attr(key: String): String =
-                    Regex("""$key="([^"]*)"""", RegexOption.IGNORE_CASE).find(line)?.groupValues?.getOrNull(1).orEmpty()
+                    Regex("$key=\\\"([^\\"]*)\\\"", RegexOption.IGNORE_CASE).find(line)?.groupValues?.getOrNull(1).orEmpty()
                 id = attr("tvg-id")
                 logo = attr("tvg-logo")
                 group = attr("group-title")
@@ -99,8 +99,8 @@ class TvRadioRepository(
     }
 
     private fun isAllowedRadio(channel: LiveChannel): Boolean =
-        channel.group.contains("radio", ignoreCase = true) || channel.name.contains("FM", ignoreCase = true) &&
-            radioRank(channel) != Int.MAX_VALUE
+        radioRank(channel) != Int.MAX_VALUE &&
+            (channel.group.contains("radio", ignoreCase = true) || channel.name.contains("FM", ignoreCase = true))
 
     private fun tvPriority(channel: LiveChannel): Int {
         val n = normal(channel.name)
