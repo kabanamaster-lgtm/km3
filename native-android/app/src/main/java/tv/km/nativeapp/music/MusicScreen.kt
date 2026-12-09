@@ -71,7 +71,7 @@ fun MusicScreen(section: MusicSection, onTrackSelected: (MusicTrack) -> Unit) {
                     Text("Top Portugal, pesquisa e favoritos numa experiência pensada para o comando.", color = Color.LightGray, fontSize = 14.sp)
                 }
                 Text("Top Portugal", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                MusicTrackList(state.chart, state.favorites, model, onTrackSelected)
+                MusicTrackList(state.chart, state.favorites, model, onTrackSelected, Modifier.weight(1f))
             }
             MusicSection.SEARCH -> {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -85,7 +85,7 @@ fun MusicScreen(section: MusicSection, onTrackSelected: (MusicTrack) -> Unit) {
                     Button(onClick = model::search) { Text("Pesquisar") }
                 }
                 Text("Resultados", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                MusicTrackList(state.searchResults, state.favorites, model, onTrackSelected)
+                MusicTrackList(state.searchResults, state.favorites, model, onTrackSelected, Modifier.weight(1f))
             }
             MusicSection.LIBRARY -> {
                 Text("A tua biblioteca", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
@@ -94,7 +94,7 @@ fun MusicScreen(section: MusicSection, onTrackSelected: (MusicTrack) -> Unit) {
                     Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                         Text("Ainda não guardaste músicas. Usa o coração numa faixa.", color = Color.LightGray)
                     }
-                } else MusicTrackList(state.favorites, state.favorites, model, onTrackSelected)
+                } else MusicTrackList(state.favorites, state.favorites, model, onTrackSelected, Modifier.weight(1f))
             }
         }
 
@@ -129,7 +129,8 @@ private fun MusicTrackList(
     tracks: List<MusicTrack>,
     favorites: List<MusicTrack>,
     model: MusicViewModel,
-    onTrackSelected: (MusicTrack) -> Unit
+    onTrackSelected: (MusicTrack) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     if (tracks.isEmpty()) {
         Box(Modifier.fillMaxWidth().height(100.dp), contentAlignment = Alignment.Center) {
@@ -138,7 +139,7 @@ private fun MusicTrackList(
         return
     }
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(7.dp)
     ) {
         items(tracks, key = { it.favoriteKey }) { track ->
