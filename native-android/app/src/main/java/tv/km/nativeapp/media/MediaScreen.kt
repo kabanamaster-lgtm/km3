@@ -115,6 +115,7 @@ fun MediaScreen(kind: MediaKind) {
     var sourceLoading by remember { mutableStateOf(false) }
     var subtitleMatches by remember { mutableStateOf<List<OpenSubtitleMatch>>(emptyList()) }
     var selectedSubtitle by remember { mutableStateOf<OpenSubtitleMatch?>(null) }
+    var preparedSubtitleUrl by remember { mutableStateOf<String?>(null) }
     var subtitleLoading by remember { mutableStateOf(false) }
     var subtitleRequestId by remember { mutableStateOf(0) }
     var subtitleWarning by remember { mutableStateOf("") }
@@ -180,6 +181,7 @@ fun MediaScreen(kind: MediaKind) {
         sourceResults = emptyList()
         subtitleMatches = emptyList()
         selectedSubtitle = null
+        preparedSubtitleUrl = null
         subtitleWarning = ""
         detail = null
         selectedSeason = null
@@ -194,6 +196,28 @@ fun MediaScreen(kind: MediaKind) {
                 runCatching { repository.seasons(item.id) }.onSuccess { seasons = it }
             }
             loading = false
+        }
+    }
+
+    fun prepareSubtitle(match: OpenSubtitleMatch) {
+        val requestId = subtitleRequestId
+        selectedSubtitle = match
+        preparedSubtitleUrl = null
+        subtitleLoading = true
+        scope.launch {
+            val result = runCatching {
+                subtitlesRepository.downloadForPlayback(match, context.cacheDir)
+            }
+            if (subtitleRequestId == requestId && selectedSubtitle?.id == match.id) {
+                result.onSuccess { file ->
+                    preparedSubtitleUrl = file.toURI().toString()
+                    error = ""
+                }.onFailure { failure ->
+                    preparedSubtitleUrl = null
+                    error = failure.message ?: "Não foi possível preparar esta legenda."
+                }
+                subtitleLoading = false
+            }
         }
     }
 
@@ -230,12 +254,19 @@ fun MediaScreen(kind: MediaKind) {
                 result.onSuccess {
                     subtitleMatches = it.subtitles
                     subtitleWarning = it.warning.orEmpty()
-                    selectedSubtitle = it.subtitles.firstOrNull {
+                    val preferred = it.subtitles.firstOrNull {
                         it.language != tv.km.nativeapp.extensions.SubtitleLanguage.OTHER
                     }
-                    error = if (it.subtitles.isEmpty()) "O OpenSubtitles não devolveu legendas para este título/episódio." else ""
-                }.onFailure { error = it.message ?: "Falha na pesquisa OpenSubtitles." }
-                subtitleLoading = false
+                    if (preferred != null) {
+                        prepareSubtitle(preferred)
+                    } else {
+                        error = "O OpenSubtitles não devolveu legendas para este título/episódio."
+                        subtitleLoading = false
+                    }
+                }.onFailure {
+                    error = it.message ?: "Falha na pesquisa OpenSubtitles."
+                    subtitleLoading = false
+                }
             }
         }
     }
@@ -333,7 +364,7 @@ fun MediaScreen(kind: MediaKind) {
                 NativeMediaPlayerScreen(
                     url = candidate.url,
                     title = selected?.title ?: candidate.title,
-                    subtitleUrl = selectedSubtitle?.url,
+                    subtitleUrl = preparedSubtitleUrl,
                     subtitleFormat = selectedSubtitle?.format,
                     subtitleLanguage = when (selectedSubtitle?.language) {
                         tv.km.nativeapp.extensions.SubtitleLanguage.PORTUGUESE_PORTUGAL -> "pt-PT"
@@ -446,7 +477,7 @@ fun MediaScreen(kind: MediaKind) {
                                 .onFocusChanged { subtitleFocused = it.isFocused }
                                 .background(if (selectedSubtitle?.id == subtitle.id) Color(0xFF351014) else mediaPanel, RoundedCornerShape(8.dp))
                                 .then(if (subtitleFocused) Modifier.border(2.dp, Color.White, RoundedCornerShape(8.dp)) else Modifier)
-                                .clickable { selectedSubtitle = subtitle }
+                                .clickable { prepareSubtitle(subtitle) }
                                 .focusable()
                                 .padding(10.dp),
                             verticalAlignment = Alignment.CenterVertically
