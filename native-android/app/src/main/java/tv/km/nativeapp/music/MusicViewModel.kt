@@ -44,7 +44,8 @@ class MusicViewModel(
     private val repository: MusicCatalogRepository,
     private val lyricsRepository: LrclibRepository,
     private val streamResolver: YouTubeStreamResolver,
-    private val playbackController: MusicPlaybackController
+    private val playbackController: MusicPlaybackController,
+    private val youtubeMusicRepository: YouTubeMusicRepository
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(MusicUiState(loading = true))
     val state: StateFlow<MusicUiState> = mutableState.asStateFlow()
@@ -163,6 +164,8 @@ class MusicViewModel(
             mutableState.value = mutableState.value.copy(
                 detailTitle = playlist.title,
                 detailSubtitle = when (playlist.provenance) {
+                    PlaylistProvenance.DEEZER_CHARTS -> "Seleção editorial • Deezer Portugal"
+                    PlaylistProvenance.DEEZER_SEARCH -> "Playlist • Deezer"
                     PlaylistProvenance.YOUTUBE_MUSIC_EDITORIAL -> "Playlist editorial • YouTube Music"
                     PlaylistProvenance.YOUTUBE_CHARTS -> "Chart oficial • YouTube Charts"
                     PlaylistProvenance.ARTIST_OFFICIAL -> "Playlist de artista/canal oficial"
@@ -233,7 +236,7 @@ class MusicViewModel(
                 // Start the selected song as soon as its stream is ready. Upcoming
                 // tracks are resolved afterwards and appended without delaying audio.
                 val firstItem = ResolvedMusicQueueItem(
-                    streamResolver.resolve(track), track.title, track.artist, track.coverUrl
+                    resolvePlayableStream(track), track.title, track.artist, track.coverUrl
                 )
                 check(playbackController.connect()) { "Não foi possível iniciar o serviço de reprodução." }
                 check(playbackController.playQueue(listOf(firstItem))) {
@@ -261,7 +264,7 @@ class MusicViewModel(
                                 async {
                                     runCatching {
                                         ResolvedMusicQueueItem(
-                                            streamResolver.resolve(candidate), candidate.title,
+                                            resolvePlayableStream(candidate), candidate.title,
                                             candidate.artist, candidate.coverUrl
                                         )
                                     }.getOrNull()
@@ -284,6 +287,37 @@ class MusicViewModel(
         }
     }
 
+    private suspend fun resolvePlayableStream(track: MusicTrack): String {
+        val videoTrack = if (track.id.matches(Regex("^[A-Za-z0-9_-]{11}$"))) track else {
+            val wantedTitle = normalizeMusicMatch(track.title)
+            val wantedArtist = normalizeMusicMatch(track.artist)
+            val candidates = youtubeMusicRepository.searchTracks("${track.title} ${track.artist}")
+            val excluded = Regex("""\\b(live version|live at|live performance|concert|karaoke|cover|remix|nightcore|sped up|slowed|instrumental|reaction|fan[\\s-]?edit)\\b""", RegexOption.IGNORE_CASE)
+            candidates.mapNotNull { candidate ->
+                val candidateTitle = normalizeMusicMatch(candidate.title)
+                val candidateArtist = normalizeMusicMatch(candidate.artist)
+                val titleMatches = candidateTitle == wantedTitle || candidateTitle.contains(wantedTitle) || wantedTitle.contains(candidateTitle)
+                val artistMatches = candidateArtist == wantedArtist || candidateArtist.contains(wantedArtist) || wantedArtist.contains(candidateArtist)
+                if (!titleMatches || !artistMatches || excluded.containsMatchIn("${candidate.title} ${candidate.artist}")) null else {
+                    val titleScore = if (candidateTitle == wantedTitle) 100 else 60
+                    val artistScore = if (candidateArtist == wantedArtist) 80 else 30
+                    val durationScore = if (track.durationSeconds <= 0 || candidate.durationSeconds <= 0) 0 else when (kotlin.math.abs(track.durationSeconds - candidate.durationSeconds)) {
+                        in 0..8 -> 20
+                        in 9..20 -> 5
+                        else -> -50
+                    }
+                    candidate to (titleScore + artistScore + durationScore)
+                }
+            }.maxByOrNull { it.second }?.first
+                ?: error("Não encontrei uma versão compatível no YouTube para ${track.title} — ${track.artist}.")
+        }
+        return streamResolver.resolve(videoTrack)
+    }
+
+    private fun normalizeMusicMatch(value: String): String = value.lowercase(java.util.Locale.ROOT)
+        .replace(Regex("""\\([^)]*\\)|\\[[^]]*]"""), " ")
+        .replace(Regex("""\\b(official audio|official video|official lyrics|lyrics video|lyric video|audio|video|topic|hd|4k)\\b"""), " ")
+        .replace(Regex("[^a-z0-9]+"), " ").trim().replace(Regex("\\s+"), " ")
     fun togglePlayback() = playbackController.togglePlayPause()
 
     fun skipNext() = playbackController.skipNext()
@@ -317,7 +351,11 @@ class MusicViewModel(
         private val appContext = context.applicationContext
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            if (modelClass.isAssignableFrom(MusicViewModel::class.java)) return MusicViewModel(YouTubeMusicRepository(appContext), LrclibRepository(), YouTubeStreamResolver(), MusicPlaybackController(appContext)) as T
+            if (modelClass.isAssignableFrom(MusicViewModel::class.java)) {
+                val youtubeMusic = YouTubeMusicRepository(appContext)
+                return MusicViewModel(DeezerMusicRepository(appContext), LrclibRepository(),
+                    YouTubeStreamResolver(), MusicPlaybackController(appContext), youtubeMusic) as T
+            }
             throw IllegalArgumentException("ViewModel desconhecido: " + modelClass.name)
         }
     }
