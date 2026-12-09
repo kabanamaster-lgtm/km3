@@ -19,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -37,6 +38,12 @@ fun ExtensionScreen() {
     val context = LocalContext.current
     val repository = remember(context) { ExtensionRepository(context) }
     var revision by remember { mutableIntStateOf(0) }
+    val torrentPreferences = remember(context) {
+        context.getSharedPreferences("km_torrent_settings", android.content.Context.MODE_PRIVATE)
+    }
+    var p2pEnabled by remember {
+        mutableStateOf(torrentPreferences.getBoolean("p2p_enabled", false))
+    }
     val entries = remember(revision, repository) { repository.entries() }
     val kmPlugins = entries.filter { it.type == ExtensionType.KM_PLUGIN }
     val stremioAddons = entries.filter { it.type == ExtensionType.STREMIO_ADDON }
@@ -54,6 +61,34 @@ fun ExtensionScreen() {
                 Text(
                     "As integrações vêm incluídas na KM. Podes ativar ou desativar individualmente as extensões opcionais. Os serviços essenciais e as legendas OpenSubtitles permanecem protegidos.",
                     color = Color.LightGray, fontSize = 13.sp
+                )
+            }
+        }
+        item {
+            Column(
+                Modifier.fillMaxWidth().background(extensionPanel, RoundedCornerShape(13.dp)).padding(15.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Reprodução P2P / Torrents", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            if (p2pEnabled) "Ativo — as fontes torrent selecionadas podem ligar-se a outros pares e também enviar partes enquanto a ligação estiver ativa."
+                            else "Desligado — nenhuma fonte torrent será iniciada até autorizares esta opção.",
+                            color = Color.LightGray, fontSize = 12.sp
+                        )
+                    }
+                    Switch(
+                        checked = p2pEnabled,
+                        onCheckedChange = { enabled ->
+                            torrentPreferences.edit().putBoolean("p2p_enabled", enabled).apply()
+                            p2pEnabled = enabled
+                        }
+                    )
+                }
+                Text(
+                    "Podes desligar esta permissão a qualquer momento. A alteração aplica-se às próximas reproduções; uma sessão já em curso deve ser parada no player.",
+                    color = Color.Gray, fontSize = 10.sp
                 )
             }
         }
