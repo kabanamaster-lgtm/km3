@@ -59,7 +59,7 @@ fun ExtensionScreen() {
             ) {
                 Text("Integrações pré-instaladas", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    "As integrações vêm incluídas na KM. Podes ativar ou desativar individualmente as extensões opcionais. Os serviços essenciais e as legendas OpenSubtitles permanecem protegidos.",
+                    "As integrações vêm incluídas na KM. Podes ativar ou desativar individualmente as extensões opcionais. A permissão P2P é independente do Torrentio: podes manter o addon instalado e impedir ligações torrent. Os serviços essenciais e as legendas OpenSubtitles permanecem protegidos.",
                     color = Color.LightGray, fontSize = 13.sp
                 )
             }
