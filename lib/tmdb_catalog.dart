@@ -577,7 +577,7 @@ class _KmMediaHubScreenState extends State<KmMediaHubScreen> {
               padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
               sliver: SliverGrid(
                 gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-                  maxCrossAxisExtent: tv ? 230 : 190,
+                  maxCrossAxisExtent: tv ? 250 : 190,
                   childAspectRatio: .62,
                   crossAxisSpacing: 12,
                   mainAxisSpacing: 14,
@@ -1630,7 +1630,7 @@ void _ensureMediaPosterVisible(BuildContext context) {
 class KmMediaPoster extends StatelessWidget {
   const KmMediaPoster({required this.item, required this.tv, required this.onTap, required this.isFavorite, required this.onToggleFavorite, this.landscape = false, this.expand = false});
   final KmMediaItem item; final bool tv; final VoidCallback onTap; final bool isFavorite; final VoidCallback onToggleFavorite; final bool landscape; final bool expand;
-  @override Widget build(BuildContext context) => SizedBox(width: expand ? double.infinity : (landscape ? (tv ? 280 : 205) : (tv ? 165 : 128)), height: landscape ? (tv ? 150 : 112) : null, child: Builder(builder: (itemContext) => Focus(canRequestFocus: true, onFocusChange: (focused) {
+  @override Widget build(BuildContext context) => SizedBox(width: expand ? double.infinity : (landscape ? (tv ? 300 : 205) : (tv ? 180 : 128)), height: landscape ? (tv ? 150 : 112) : null, child: Builder(builder: (itemContext) => Focus(canRequestFocus: true, onFocusChange: (focused) {
     if (focused && tv) _ensureMediaPosterVisible(itemContext);
   }, onKeyEvent: (node, event) {
     // The poster also contains a separately focusable favourite button.
@@ -1653,19 +1653,32 @@ class KmMediaPoster extends StatelessWidget {
     final pixelRatio = MediaQuery.devicePixelRatioOf(context);
     final targetWidth = expand
         ? (tv ? 230.0 : 190.0)
-        : (landscape ? (tv ? 280.0 : 205.0) : (tv ? 165.0 : 128.0));
-    return GestureDetector(onTap: onTap, child: AnimatedContainer(
-      duration: Duration(milliseconds: tv ? 120 : 180), curve: Curves.easeOutCubic,
-      transform: Matrix4.identity()..scale(focused ? (tv ? 1.045 : 1.065) : 1.0), transformAlignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: focused ? _accent.withOpacity(.10) : Colors.transparent,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: focused ? _accent : Colors.white10,
-          width: focused ? 2.5 : 1),
-        boxShadow: focused ? [
-          BoxShadow(color: _accent.withOpacity(.58), blurRadius: tv ? 14 : 24, spreadRadius: tv ? 0.8 : 1.5),
-        ] : const []),
-      child: ClipRRect(borderRadius: BorderRadius.circular(11), child: Stack(fit: StackFit.expand, children: [
+        : (landscape ? (tv ? 300.0 : 205.0) : (tv ? 180.0 : 128.0));
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedScale(
+        scale: focused ? (tv ? 1.055 : 1.065) : 1.0,
+        duration: Duration(milliseconds: tv ? 155 : 180),
+        curve: Curves.easeOutCubic,
+        child: AnimatedContainer(
+          duration: Duration(milliseconds: tv ? 155 : 180),
+          curve: Curves.easeOutCubic,
+          decoration: BoxDecoration(
+            color: focused ? _accent.withOpacity(.13) : Colors.transparent,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: focused ? Colors.white : Colors.white12,
+              width: focused ? 2.8 : 1,
+            ),
+            boxShadow: focused ? [
+              BoxShadow(
+                color: _accent.withOpacity(.72),
+                blurRadius: tv ? 22 : 24,
+                spreadRadius: tv ? 1.2 : 1.5,
+              ),
+            ] : const [],
+          ),
+          child: ClipRRect(borderRadius: BorderRadius.circular(12), child: Stack(fit: StackFit.expand, children: [
         if (imageUrl.isNotEmpty) CachedNetworkImage(
           imageUrl: imageUrl, fit: BoxFit.cover,
           // Use the same high-resolution TMDb source and decode scale on
@@ -1690,7 +1703,7 @@ class KmMediaPoster extends StatelessWidget {
               color: isFavorite ? _accent : Colors.white, size: 17),
           ),
         )),
-      ]))));
+      ])))));
   }))));
   Widget _fallback() => Container(color: _surface, child: const Icon(Icons.movie_outlined, color: Colors.white24, size: 38));
 }
