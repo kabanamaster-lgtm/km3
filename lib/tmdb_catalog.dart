@@ -1874,13 +1874,53 @@ class _HeroState extends State<_Hero> {
 
 class _Action extends StatelessWidget {
   const _Action({required this.label, required this.icon, required this.onTap, this.disabled = false, this.autofocus = false});
-  final String label; final IconData icon; final VoidCallback onTap; final bool disabled, autofocus;
-  @override Widget build(BuildContext context) => Focus(autofocus: autofocus, canRequestFocus: !disabled, child: Builder(builder: (context) {
-    final focused = Focus.of(context).hasFocus;
-    return InkWell(onTap: disabled ? null : onTap, borderRadius: BorderRadius.circular(24), child: AnimatedContainer(duration: const Duration(milliseconds: 120), padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
-      decoration: BoxDecoration(color: focused ? _accent : Colors.white.withOpacity(.08), borderRadius: BorderRadius.circular(24), border: Border.all(color: focused ? Colors.white : Colors.white24, width: focused ? 2 : 1)),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(icon, size: 21, color: disabled ? Colors.white24 : Colors.white), const SizedBox(width: 7), Text(label, style: TextStyle(color: disabled ? Colors.white30 : Colors.white, fontWeight: FontWeight.w800, fontSize: 13))])));
-  }));
+  final String label;
+  final IconData icon;
+  final VoidCallback onTap;
+  final bool disabled, autofocus;
+
+  @override
+  Widget build(BuildContext context) => Focus(
+    autofocus: autofocus,
+    canRequestFocus: !disabled,
+    child: Builder(builder: (context) {
+      final focused = Focus.of(context).hasFocus;
+      return AnimatedScale(
+        scale: focused ? 1.045 : 1.0,
+        duration: const Duration(milliseconds: 145),
+        curve: Curves.easeOutCubic,
+        child: InkWell(
+          onTap: disabled ? null : onTap,
+          borderRadius: BorderRadius.circular(24),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 145),
+            curve: Curves.easeOutCubic,
+            padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
+            decoration: BoxDecoration(
+              color: focused ? _accent : Colors.white.withOpacity(.08),
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(
+                color: focused ? Colors.white : Colors.white24,
+                width: focused ? 2.4 : 1,
+              ),
+              boxShadow: focused ? [
+                BoxShadow(color: _accent.withOpacity(.55), blurRadius: 18, spreadRadius: 1),
+              ] : const [],
+            ),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(icon, size: 21, color: disabled ? Colors.white24 : Colors.white),
+              const SizedBox(width: 7),
+              Text(label, style: TextStyle(
+                color: disabled ? Colors.white30 : Colors.white,
+                fontWeight: FontWeight.w800,
+                fontSize: 13,
+              )),
+            ]),
+          ),
+        ),
+      );
+    }),
+  );
 }
 
 class _Episode extends StatelessWidget {
