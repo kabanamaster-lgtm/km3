@@ -178,7 +178,7 @@ fun MediaScreen(kind: MediaKind) {
                             }
                         }
                     }
-                    if (item.kind == MediaKind.SERIES) {
+                    if (selectedMedia.kind == MediaKind.SERIES) {
                         Text("TEMPORADAS", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(seasons) { season ->
