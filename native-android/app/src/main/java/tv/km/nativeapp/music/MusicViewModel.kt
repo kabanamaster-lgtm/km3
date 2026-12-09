@@ -213,6 +213,12 @@ class MusicViewModel(
         }
     }
 
+    fun togglePlayback() = playbackController.togglePlayPause()
+
+    fun skipNext() = playbackController.skipNext()
+
+    fun skipPrevious() = playbackController.skipPrevious()
+
     override fun onCleared() {
         playbackController.release()
         super.onCleared()
