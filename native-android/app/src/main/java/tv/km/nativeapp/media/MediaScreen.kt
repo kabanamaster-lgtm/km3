@@ -124,6 +124,7 @@ fun MediaScreen(kind: MediaKind) {
     var subtitleRequestId by remember { mutableStateOf(0) }
     var subtitleWarning by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
+    var queryFocused by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
@@ -352,7 +353,11 @@ fun MediaScreen(kind: MediaKind) {
                 onValueChange = { query = it },
                 singleLine = true,
                 textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 14.sp),
-                modifier = Modifier.weight(1f).background(mediaPanel, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
+                modifier = Modifier.weight(1f)
+                    .onFocusChanged { queryFocused = it.isFocused }
+                    .then(if (queryFocused) Modifier.border(2.dp, Color.White, RoundedCornerShape(10.dp)) else Modifier)
+                    .background(mediaPanel, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
                 decorationBox = { inner -> if (query.isEmpty()) Text("Pesquisar ${if (isSeries) "séries" else "filmes"}", color = Color.Gray, fontSize = 14.sp); inner() }
             )
             MediaAction("PESQUISAR", enabled = query.isNotBlank()) {
