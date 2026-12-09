@@ -191,18 +191,37 @@ class YouTubeMusicRepository(context: Context) : MusicCatalogRepository {
         }
     }
 
+    /**
+     * YouTube Music wraps column text in several renderer layers. Resolve the
+     * actual simpleText/runs node recursively instead of assuming it is at the
+     * top level of musicResponsiveListItemFlexColumnRenderer.
+     */
     private fun findText(value: JSONObject): String {
-        value.optJSONObject("runs")?.optJSONArray("runs")?.let { runs ->
-            return (0 until runs.length()).mapNotNull { runs.optJSONObject(it)?.optString("text") }
+        value.optString("simpleText").takeIf { it.isNotBlank() }?.let { return it.trim() }
+
+        value.optJSONArray("runs")?.let { runs ->
+            val text = (0 until runs.length())
+                .mapNotNull { index -> runs.optJSONObject(index)?.optString("text")?.takeIf(String::isNotBlank) }
                 .joinToString("").trim()
+            if (text.isNotBlank()) return text
         }
-        value.optJSONObject("text")?.let { text ->
-            val simple = text.optString("simpleText")
-            if (simple.isNotBlank()) return simple
-            text.optJSONArray("runs")?.let { runs ->
-                return (0 until runs.length()).mapNotNull { runs.optJSONObject(it)?.optString("text") }
-                    .joinToString("").trim()
+
+        value.optJSONObject("text")?.let { nested ->
+            val text = findText(nested)
+            if (text.isNotBlank()) return text
+        }
+
+        val keys = value.keys()
+        while (keys.hasNext()) {
+            val child = value.opt(keys.next())
+            val text = when (child) {
+                is JSONObject -> findText(child)
+                is JSONArray -> (0 until child.length()).firstNotNullOfOrNull { index ->
+                    child.optJSONObject(index)?.let(::findText)?.takeIf(String::isNotBlank)
+                }.orEmpty()
+                else -> ""
             }
+            if (text.isNotBlank()) return text
         }
         return ""
     }
