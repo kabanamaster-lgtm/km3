@@ -20,6 +20,13 @@ android {
         compose = true
     }
 
+    sourceSets {
+        getByName("main") {
+            // Reuse KM's existing Apache-2.0 torrent-stream bridge in the native app.
+            java.srcDir("../tools/torrentstream/src/main/java")
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -48,6 +55,13 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.5.1")
     implementation("androidx.media3:media3-ui:1.5.1")
     implementation("androidx.media3:media3-session:1.5.1")
+
+    // Libtorrent4j engine and native binaries for Android TV boxes, phones and tablets.
+    implementation("org.libtorrent4j:libtorrent4j:2.0.6-26")
+    implementation("org.libtorrent4j:libtorrent4j-android-arm:2.0.6-26")
+    implementation("org.libtorrent4j:libtorrent4j-android-arm64:2.0.6-26")
+    implementation("org.libtorrent4j:libtorrent4j-android-x86:2.0.6-26")
+    implementation("org.libtorrent4j:libtorrent4j-android-x86_64:2.0.6-26")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
