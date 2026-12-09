@@ -152,7 +152,7 @@ class OpenSubtitlesRepository {
     }.getOrNull()
 
     private fun enc(value: String) = URLEncoder.encode(value, "UTF-8")
-    private fun encPath(value: String) = URLEncoder.encode(value, "UTF-8").replace("+", "%20")
+    private fun encPath(value: String) = URLEncoder.encode(value, "UTF-8").replace("+", "%20").replace("%3A", ":")
 }
 
 private data class SubtitleHash(val hash: String, val size: Long)
