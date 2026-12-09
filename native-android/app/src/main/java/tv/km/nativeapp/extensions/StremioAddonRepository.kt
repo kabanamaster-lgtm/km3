@@ -22,7 +22,8 @@ data class StremioStreamCandidate(
     val torrentUri: String? = null,
     val fileIndex: Int = -1,
     val fileName: String? = null,
-    val seeders: Int = 0
+    val seeders: Int = 0,
+    val externalUrl: String? = null
 )
 
 data class AddonStreamResult(
@@ -86,8 +87,9 @@ class StremioAddonRepository(
             val candidates = (0 until (rows?.length() ?: 0)).mapNotNull { index ->
                 val row = rows?.optJSONObject(index) ?: return@mapNotNull null
                 val streamUrl = row.optString("url").takeIf { it.startsWith("http://") || it.startsWith("https://") || it.startsWith("magnet:") }
+                val externalUrl = row.optString("externalUrl").takeIf { it.startsWith("http://") || it.startsWith("https://") }
                 val infoHash = row.optString("infoHash").takeIf { it.isNotBlank() && it != "null" }
-                if (streamUrl == null && infoHash == null) return@mapNotNull null
+                if (streamUrl == null && infoHash == null && externalUrl == null) return@mapNotNull null
                 val direct = streamUrl?.startsWith("http://") == true || streamUrl?.startsWith("https://") == true
                 val title = row.optString("title").ifBlank { row.optString("name") }.ifBlank { "Fonte sem descrição" }
                 val quality = Regex("(?i)(2160p|4k|1080p|720p|480p)").find(title)?.value?.uppercase() ?: "Desconhecida"
@@ -100,8 +102,8 @@ class StremioAddonRepository(
                     infoHash != null -> buildMagnet(infoHash, fileName, row.optJSONArray("sources"))
                     else -> null
                 }
-                StremioStreamCandidate(entry.id, entry.name, title, streamUrl, infoHash, quality, direct, torrentUri, fileIndex, fileName, seeders)
-            }.distinctBy { it.url ?: it.torrentUri ?: it.infoHash }
+                StremioStreamCandidate(entry.id, entry.name, title, streamUrl, infoHash, quality, direct, torrentUri, fileIndex, fileName, seeders, externalUrl)
+            }.distinctBy { it.url ?: it.torrentUri ?: it.infoHash ?: it.externalUrl }
                 .sortedWith(compareByDescending<StremioStreamCandidate> { it.directlyPlayable }
                     .thenByDescending { it.seeders }
                     .thenByDescending { qualityRank(it.quality) })
