@@ -23,3 +23,5 @@ data class MusicCollection(
 )
 enum class CollectionKind { ALBUM, ARTIST, PLAYLIST }
 enum class MusicSection { HOME, SEARCH, LIBRARY }
+
+data class SyncedLyricLine(val timeMs: Long, val text: String)
