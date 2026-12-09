@@ -1,6 +1,7 @@
 package tv.km.nativeapp.extensions
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,6 +10,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -79,13 +82,16 @@ fun ExtensionScreen() {
                             color = Color.LightGray, fontSize = 12.sp
                         )
                     }
+                    var p2pSwitchFocused by remember { mutableStateOf(false) }
                     Switch(
                         checked = p2pEnabled,
                         onCheckedChange = { enabled ->
                             torrentPreferences.edit().putBoolean("p2p_enabled", enabled).apply()
                             p2pEnabled = enabled
                             if (!enabled) TorrentPlaybackController.stopAndPauseSession()
-                        }
+                        },
+                        modifier = Modifier.onFocusChanged { p2pSwitchFocused = it.isFocused }
+                            .then(if (p2pSwitchFocused) Modifier.border(2.dp, Color.White, CircleShape) else Modifier)
                     )
                 }
                 Text(
@@ -151,7 +157,13 @@ private fun ExtensionCard(entry: ExtensionEntry, onToggle: (Boolean) -> Unit) {
             if (entry.locked) {
                 Text("FIXO", color = Color.Gray, fontSize = 9.sp, fontWeight = FontWeight.Bold)
             } else {
-                Switch(checked = enabled, onCheckedChange = onToggle)
+                var switchFocused by remember(entry.id) { mutableStateOf(false) }
+                Switch(
+                    checked = enabled,
+                    onCheckedChange = onToggle,
+                    modifier = Modifier.onFocusChanged { switchFocused = it.isFocused }
+                        .then(if (switchFocused) Modifier.border(2.dp, Color.White, CircleShape) else Modifier)
+                )
             }
         }
     }
