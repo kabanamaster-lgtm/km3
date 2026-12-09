@@ -43,6 +43,14 @@ class YouTubeMusicRepository(context: Context) : MusicCatalogRepository {
         parseBrowse(root).tracks
     }
 
+    override suspend fun searchPlaylists(query: String): List<MusicPlaylist> = withContext(Dispatchers.IO) {
+        parsePlaylists(search(query))
+    }
+
+    override suspend fun playlistTracks(playlistId: String): List<MusicTrack> = withContext(Dispatchers.IO) {
+        parseBrowse(browse(playlistId)).tracks
+    }
+
     override suspend fun favorites(): List<MusicTrack> = withContext(Dispatchers.IO) {
         val rows = JSONArray(preferences.getString(KEY_FAVORITES, "[]") ?: "[]")
         buildList {
@@ -152,6 +160,42 @@ class YouTubeMusicRepository(context: Context) : MusicCatalogRepository {
             }
         }
         return Parsed(tracks.distinctBy { it.id }, artists.distinctBy { it.id }, albums.distinctBy { it.id })
+    }
+
+    private fun parsePlaylists(root: JSONObject): List<MusicPlaylist> {
+        val playlists = mutableListOf<MusicPlaylist>()
+        walk(root) { node ->
+            val renderer = node.optJSONObject("musicResponsiveListItemRenderer") ?: return@walk
+            val columns = renderer.optJSONArray("flexColumns") ?: JSONArray()
+            val texts = (0 until columns.length()).mapNotNull { index ->
+                columns.optJSONObject(index)?.let(::findText)?.takeIf(String::isNotBlank)
+            }
+            val title = texts.firstOrNull().orEmpty()
+            if (title.isBlank()) return@walk
+            val browseId = findNavigation(renderer).first
+            if (!browseId.startsWith("VL") && !browseId.startsWith("PL")) return@walk
+            val curator = texts.drop(1).firstOrNull().orEmpty()
+            val provenance = classifyPlaylistCurator(curator)
+            playlists.add(MusicPlaylist(browseId, title, curator, findThumbnail(renderer), provenance = provenance))
+        }
+        return playlists.distinctBy { it.id }
+    }
+
+    /**
+     * Only explicit, recognizable curator identities receive an official label.
+     * A playlist title alone is never evidence of editorial ownership.
+     */
+    private fun classifyPlaylistCurator(curator: String): PlaylistProvenance {
+        val normalized = curator.trim().lowercase()
+        return when {
+            normalized == "youtube music" || normalized.startsWith("youtube music •") ->
+                PlaylistProvenance.YOUTUBE_MUSIC_EDITORIAL
+            normalized == "youtube charts" || normalized.startsWith("youtube charts •") ->
+                PlaylistProvenance.YOUTUBE_CHARTS
+            normalized.endsWith(" - topic") || normalized.contains("official artist channel") ->
+                PlaylistProvenance.ARTIST_OFFICIAL
+            else -> PlaylistProvenance.UNVERIFIED
+        }
     }
 
     private fun parseBrowse(root: JSONObject): Parsed {
