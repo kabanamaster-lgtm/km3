@@ -155,13 +155,13 @@ fun NativeMediaPlayerScreen(url: String, title: String, subtitleUrl: String? = n
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(playbackError, color = Color.White)
-                PlayerRecoveryAction("TENTAR NOVAMENTE") {
+                PlayerRecoveryAction("TENTAR NOVAMENTE", onClick = {
                     playbackError = ""
                     isBuffering = true
                     player.seekTo(0)
                     player.playWhenReady = true
                     player.prepare()
-                }
+                })
                 PlayerRecoveryAction("ESCOLHER OUTRA FONTE", onClick = onBack, accent = true)
             }
         }
