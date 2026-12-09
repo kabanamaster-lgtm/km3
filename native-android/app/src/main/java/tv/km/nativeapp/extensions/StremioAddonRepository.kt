@@ -41,7 +41,11 @@ data class AddonStreamResult(
 class StremioAddonRepository(
     private val extensions: ExtensionRepository
 ) {
-    suspend fun findStreams(kind: String, contentId: String): List<AddonStreamResult> {
+    suspend fun findStreams(
+        kind: String,
+        contentId: String,
+        onAddonResult: (AddonStreamResult) -> Unit = {}
+    ): List<AddonStreamResult> {
         require(kind == "movie" || kind == "series") { "Tipo de conteúdo Stremio inválido." }
         require(contentId.isNotBlank()) { "É necessário indicar o ID do conteúdo." }
         val addons = extensions.entries().filter {
@@ -50,11 +54,15 @@ class StremioAddonRepository(
         return supervisorScope {
             addons.map { addon ->
                 async {
-                    runCatching {
+                    val result = runCatching {
                         withTimeout(12_000) { loadAddonStreams(addon, kind, contentId) }
                     }.getOrElse { error ->
                         AddonStreamResult(addon.id, addon.name, emptyList(), error.message ?: "Falha na consulta ao addon.")
                     }
+                    // Publish each provider as soon as it responds instead of making
+                    // the UI wait for the slowest addon before showing usable sources.
+                    onAddonResult(result)
+                    result
                 }
             }.awaitAll()
         }
