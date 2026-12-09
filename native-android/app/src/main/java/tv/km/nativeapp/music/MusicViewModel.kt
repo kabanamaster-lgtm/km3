@@ -21,13 +21,17 @@ data class MusicUiState(
     val detailSubtitle: String = "",
     val detailAlbums: List<MusicAlbum> = emptyList(),
     val detailTracks: List<MusicTrack> = emptyList(),
+    val detailLyrics: List<SyncedLyricLine> = emptyList(),
     val detailLoading: Boolean = false,
     val query: String = "",
     val loading: Boolean = false,
     val error: String? = null
 )
 
-class MusicViewModel(private val repository: DeezerMusicRepository) : ViewModel() {
+class MusicViewModel(
+    private val repository: DeezerMusicRepository,
+    private val lyricsRepository: LrclibRepository
+) : ViewModel() {
     private val mutableState = MutableStateFlow(MusicUiState(loading = true))
     val state: StateFlow<MusicUiState> = mutableState.asStateFlow()
     private var searchJob: Job? = null
@@ -109,9 +113,26 @@ class MusicViewModel(private val repository: DeezerMusicRepository) : ViewModel(
         }
     }
 
+    fun openLyrics(track: MusicTrack) {
+        viewModelScope.launch {
+            mutableState.value = mutableState.value.copy(
+                detailTitle = track.title, detailSubtitle = track.artist,
+                detailAlbums = emptyList(), detailTracks = emptyList(), detailLyrics = emptyList(),
+                detailLoading = true, error = null
+            )
+            try {
+                val lines = lyricsRepository.findSyncedLyrics(track)
+                mutableState.value = mutableState.value.copy(detailLyrics = lines, detailLoading = false)
+            } catch (error: Exception) {
+                mutableState.value = mutableState.value.copy(detailLoading = false,
+                    error = error.message ?: "Não foi possível carregar as letras.")
+            }
+        }
+    }
+
     fun clearDetail() {
         mutableState.value = mutableState.value.copy(
-            detailTitle = null, detailSubtitle = "", detailAlbums = emptyList(), detailTracks = emptyList(),
+            detailTitle = null, detailSubtitle = "", detailAlbums = emptyList(), detailTracks = emptyList(), detailLyrics = emptyList(),
             detailLoading = false, error = null
         )
     }
@@ -127,7 +148,7 @@ class MusicViewModel(private val repository: DeezerMusicRepository) : ViewModel(
         private val appContext = context.applicationContext
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            if (modelClass.isAssignableFrom(MusicViewModel::class.java)) return MusicViewModel(DeezerMusicRepository(appContext)) as T
+            if (modelClass.isAssignableFrom(MusicViewModel::class.java)) return MusicViewModel(DeezerMusicRepository(appContext), LrclibRepository()) as T
             throw IllegalArgumentException("ViewModel desconhecido: " + modelClass.name)
         }
     }
