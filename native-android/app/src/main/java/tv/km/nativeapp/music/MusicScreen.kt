@@ -53,6 +53,26 @@ fun MusicScreen(section: MusicSection, onTrackSelected: (MusicTrack) -> Unit) {
     var searchCategory by remember { mutableStateOf("Músicas") }
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        if (state.detailTitle != null) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                SectionButton("‹ Voltar", false) { model.clearDetail() }
+                Column {
+                    Text(state.detailTitle, color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                    Text(state.detailSubtitle, color = Color.LightGray, fontSize = 12.sp)
+                }
+            }
+            if (state.detailLoading) {
+                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = MusicRed)
+                }
+            } else if (state.detailAlbums.isNotEmpty()) {
+                Text("Álbuns", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                AlbumResultList(state.detailAlbums, onAlbumClick = model::openAlbum, modifier = Modifier.weight(1f))
+            } else {
+                Text("Faixas", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                MusicTrackList(state.detailTracks, state.favorites, model, onTrackSelected, Modifier.weight(1f))
+            }
+        } else {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             SectionButton("Início", activeSection == MusicSection.HOME) { activeSection = MusicSection.HOME }
             SectionButton("Pesquisar", activeSection == MusicSection.SEARCH) { activeSection = MusicSection.SEARCH }
@@ -93,8 +113,8 @@ fun MusicScreen(section: MusicSection, onTrackSelected: (MusicTrack) -> Unit) {
                 Text("Resultados", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 when (searchCategory) {
                     "Músicas" -> MusicTrackList(state.searchResults, state.favorites, model, onTrackSelected, Modifier.weight(1f))
-                    "Artistas" -> ArtistResultList(state.artistResults, Modifier.weight(1f))
-                    else -> AlbumResultList(state.albumResults, Modifier.weight(1f))
+                    "Artistas" -> ArtistResultList(state.artistResults, model::openArtist, Modifier.weight(1f))
+                    else -> AlbumResultList(state.albumResults, model::openAlbum, Modifier.weight(1f))
                 }
             }
             MusicSection.LIBRARY -> {
@@ -190,7 +210,7 @@ private fun MusicTrackList(
 
 
 @Composable
-private fun ArtistResultList(items: List<MusicArtist>, modifier: Modifier = Modifier) {
+private fun ArtistResultList(items: List<MusicArtist>, onArtistClick: (MusicArtist) -> Unit, modifier: Modifier = Modifier) {
     if (items.isEmpty()) {
         Box(modifier.fillMaxWidth().height(100.dp), contentAlignment = Alignment.Center) {
             Text("Sem artistas encontrados.", color = Color.LightGray)
@@ -223,7 +243,7 @@ private fun ArtistResultList(items: List<MusicArtist>, modifier: Modifier = Modi
 }
 
 @Composable
-private fun AlbumResultList(items: List<MusicAlbum>, modifier: Modifier = Modifier) {
+private fun AlbumResultList(items: List<MusicAlbum>, onAlbumClick: (MusicAlbum) -> Unit, modifier: Modifier = Modifier) {
     if (items.isEmpty()) {
         Box(modifier.fillMaxWidth().height(100.dp), contentAlignment = Alignment.Center) {
             Text("Sem álbuns encontrados.", color = Color.LightGray)
