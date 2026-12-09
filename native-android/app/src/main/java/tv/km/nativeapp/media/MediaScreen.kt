@@ -153,10 +153,6 @@ fun MediaScreen(kind: MediaKind) {
         subtitleWarning = ""
         detail = null
         selectedSeason = null
-        selectedEpisode = null
-        sourceResults = emptyList()
-        subtitleMatches = emptyList()
-        selectedSubtitle = null
         episodes = emptyList()
         seasons = emptyList()
         loading = true
@@ -221,8 +217,31 @@ fun MediaScreen(kind: MediaKind) {
                 torrentLoading = false
                 torrentError = ""
             }
-            selectedSeason != null -> { selectedSeason = null; episodes = emptyList() }
-            selected != null -> { sourceRequestId = ""; selected = null; detail = null }
+            selectedSeason != null -> {
+                selectedSeason = null
+                selectedEpisode = null
+                episodes = emptyList()
+                sourceRequestId = ""
+                sourceLoading = false
+                subtitleRequestId += 1
+                subtitleLoading = false
+                subtitleMatches = emptyList()
+                selectedSubtitle = null
+                subtitleWarning = ""
+                sourceResults = emptyList()
+            }
+            selected != null -> {
+                sourceRequestId = ""
+                sourceLoading = false
+                subtitleRequestId += 1
+                subtitleLoading = false
+                selected = null
+                detail = null
+                selectedEpisode = null
+                sourceResults = emptyList()
+                subtitleMatches = emptyList()
+                selectedSubtitle = null
+            }
             searching -> { searching = false; query = ""; loadCategory(selectedCategory) }
         }
     }
