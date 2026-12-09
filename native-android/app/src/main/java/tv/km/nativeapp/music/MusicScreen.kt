@@ -225,7 +225,7 @@ private fun MusicTrackList(
                     .background(if (focused) Color(0xFF292929) else MusicSurface)
                     .then(if (focused) Modifier.border(2.dp, Color.White, shape) else Modifier)
                     .onFocusChanged { focused = it.isFocused }
-                    .clickable { model.playTrack(track); onTrackSelected(track) }.focusable()
+                    .clickable { model.playTrack(track, tracks); onTrackSelected(track) }.focusable()
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
