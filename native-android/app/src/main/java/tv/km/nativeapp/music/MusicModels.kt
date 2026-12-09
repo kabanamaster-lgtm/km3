@@ -31,7 +31,7 @@ data class SyncedLyricLine(val timeMs: Long, val text: String)
  * Provider-specific network models must not leak into the Compose layer.
  */
 interface MusicCatalogRepository {
-    suspend fun portugalChart(): List<MusicTrack>
+    suspend fun portugalDiscovery(): List<MusicTrack>
     suspend fun searchTracks(query: String): List<MusicTrack>
     suspend fun searchArtists(query: String): List<MusicArtist>
     suspend fun searchAlbums(query: String): List<MusicAlbum>
