@@ -21,7 +21,8 @@ data class StremioStreamCandidate(
     val directlyPlayable: Boolean,
     val torrentUri: String? = null,
     val fileIndex: Int = -1,
-    val fileName: String? = null
+    val fileName: String? = null,
+    val seeders: Int = 0
 )
 
 data class AddonStreamResult(
@@ -62,18 +63,22 @@ class StremioAddonRepository(
         withContext(Dispatchers.IO) {
             val manifestUrl = entry.endpoint!!.let { if (it.endsWith("/manifest.json")) it else "${it.trimEnd('/')}/manifest.json" }
             val manifest = requestJson(manifestUrl)
+            val addonTypes = manifest.optJSONArray("types")
+            if (addonTypes != null && (0 until addonTypes.length()).none { addonTypes.optString(it) == kind }) {
+                return@withContext AddonStreamResult(entry.id, entry.name, emptyList(), "O addon não suporta conteúdo do tipo $kind.")
+            }
             val resources = manifest.optJSONArray("resources")
             val supportsStreams = resources != null && (0 until resources.length()).any { index ->
-                val resource = resources.opt(index)
-                when (resource) {
+                when (val resource = resources.opt(index)) {
                     is String -> resource == "stream"
-                    is JSONObject -> resource.optString("name") == "stream" ||
-                        resource.optJSONArray("types")?.let { types -> (0 until types.length()).any { types.optString(it) == kind } } == true &&
-                        resource.optString("name") == "stream"
+                    is JSONObject -> resource.optString("name") == "stream" &&
+                        (resource.optJSONArray("types")?.let { types ->
+                            (0 until types.length()).any { types.optString(it) == kind }
+                        } ?: true)
                     else -> false
                 }
             }
-            if (!supportsStreams) return@withContext AddonStreamResult(entry.id, entry.name, emptyList(), "O manifest não declara o recurso stream.")
+            if (!supportsStreams) return@withContext AddonStreamResult(entry.id, entry.name, emptyList(), "O manifest não declara stream para $kind.")
             val encodedId = URLEncoder.encode(contentId, "UTF-8")
             val url = manifestUrl.removeSuffix("/manifest.json") + "/stream/$kind/$encodedId.json"
             val response = requestJson(url)
@@ -88,14 +93,18 @@ class StremioAddonRepository(
                 val quality = Regex("(?i)(2160p|4k|1080p|720p|480p)").find(title)?.value?.uppercase() ?: "Desconhecida"
                 val fileName = row.optString("fileName").takeIf { it.isNotBlank() && it != "null" }
                 val fileIndex = row.optInt("fileIdx", -1)
+                val titleSeeders = Regex("(?i)(?:👤|seeders?\\s*[:=]?\\s*)(\\d+)").find(title)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+                val seeders = row.optInt("seeders", titleSeeders).coerceAtLeast(0)
                 val torrentUri = when {
                     streamUrl?.startsWith("magnet:") == true -> streamUrl
                     infoHash != null -> buildMagnet(infoHash, fileName, row.optJSONArray("sources"))
                     else -> null
                 }
-                StremioStreamCandidate(entry.id, entry.name, title, streamUrl, infoHash, quality, direct, torrentUri, fileIndex, fileName)
-            }.sortedWith(compareByDescending<StremioStreamCandidate> { it.directlyPlayable }
-                .thenByDescending { qualityRank(it.quality) })
+                StremioStreamCandidate(entry.id, entry.name, title, streamUrl, infoHash, quality, direct, torrentUri, fileIndex, fileName, seeders)
+            }.distinctBy { it.url ?: it.torrentUri ?: it.infoHash }
+                .sortedWith(compareByDescending<StremioStreamCandidate> { it.directlyPlayable }
+                    .thenByDescending { it.seeders }
+                    .thenByDescending { qualityRank(it.quality) })
             AddonStreamResult(entry.id, entry.name, candidates)
         }
 
