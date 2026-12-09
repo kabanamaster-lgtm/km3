@@ -4,6 +4,9 @@ import android.view.ViewGroup
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +24,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -150,20 +155,35 @@ fun NativeMediaPlayerScreen(url: String, title: String, subtitleUrl: String? = n
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(playbackError, color = Color.White)
-                TextButton(onClick = {
+                PlayerRecoveryAction("TENTAR NOVAMENTE") {
                     playbackError = ""
                     isBuffering = true
                     player.seekTo(0)
                     player.playWhenReady = true
                     player.prepare()
-                }) {
-                    Text("TENTAR NOVAMENTE", color = Color.White)
                 }
-                TextButton(onClick = onBack) {
-                    Text("ESCOLHER OUTRA FONTE", color = Color(0xFFFF7185))
-                }
+                PlayerRecoveryAction("ESCOLHER OUTRA FONTE", onClick = onBack, accent = true)
             }
         }
       }
+    }
+}
+
+
+@Composable
+private fun PlayerRecoveryAction(label: String, onClick: () -> Unit, accent: Boolean = false) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(8.dp)
+    Box(
+        Modifier
+            .background(Color(0xFF252525), shape)
+            .then(if (focused) Modifier.border(2.dp, Color.White, shape) else Modifier)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onClick)
+            .focusable()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, color = if (accent) Color(0xFFFF7185) else Color.White)
     }
 }
