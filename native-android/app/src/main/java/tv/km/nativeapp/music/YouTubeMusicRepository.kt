@@ -218,6 +218,7 @@ class YouTubeMusicRepository(context: Context) : MusicCatalogRepository {
             val duration = parseDuration(texts.joinToString(" "))
             when {
                 videoId.isNotBlank() && wanted == ResultKind.SONG -> {
+                    if (isClearlyNonSongResult(title, subtitle, duration)) return@walk
                     val artist = subtitle.substringBefore(" • ").ifBlank { "Artista desconhecido" }
                     tracks.add(MusicTrack(videoId, title, artist, thumbnail, duration, ""))
                 }
@@ -230,6 +231,22 @@ class YouTubeMusicRepository(context: Context) : MusicCatalogRepository {
             }
         }
         return Parsed(tracks.distinctBy { it.id }, artists.distinctBy { it.id }, albums.distinctBy { it.id })
+    }
+
+    private fun isClearlyNonSongResult(title: String, subtitle: String, durationSeconds: Int): Boolean {
+        // Keep this deliberately conservative: reject unmistakable non-music
+        // formats from metadata, without discarding ordinary songs with similar titles.
+        val metadata = subtitle.lowercase(Locale.ROOT)
+        val titleText = title.lowercase(Locale.ROOT)
+        val excludedMetadata = listOf(
+            "karaoke", "podcast", "full movie", "full episode",
+            "fan made", "fan-made", "tribute band", "reaction video"
+        )
+        if (excludedMetadata.any(metadata::contains)) return true
+        if (titleText.startsWith("karaoke ") || titleText.startsWith("podcast ")) return true
+        // Very long search results are usually mixes, performances or non-song uploads.
+        // Unknown durations are retained rather than guessed.
+        return durationSeconds > 10 * 60
     }
 
     private fun parsePlaylists(root: JSONObject): List<MusicPlaylist> {
