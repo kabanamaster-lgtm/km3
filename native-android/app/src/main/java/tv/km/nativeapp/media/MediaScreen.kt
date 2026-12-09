@@ -61,14 +61,6 @@ private val mediaPanel = Color(0xFF151515)
 @Composable
 fun MediaScreen(kind: MediaKind) {
     val context = LocalContext.current
-    val isPlayerOpen = playingCandidate != null
-    androidx.compose.runtime.DisposableEffect(isPlayerOpen) {
-        val activity = context as? Activity
-        if (isPlayerOpen) activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        onDispose {
-            if (isPlayerOpen) activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        }
-    }
     val repository = remember(context) { TmdbRepository(context) }
     val addonRepository = remember(context) { StremioAddonRepository(ExtensionRepository(context)) }
     val subtitlesRepository = remember { OpenSubtitlesRepository() }
@@ -87,6 +79,14 @@ fun MediaScreen(kind: MediaKind) {
     var sourceResults by remember { mutableStateOf<List<AddonStreamResult>>(emptyList()) }
     var sourceRequestId by remember { mutableStateOf("") }
     var playingCandidate by remember { mutableStateOf<StremioStreamCandidate?>(null) }
+    val isPlayerOpen = playingCandidate != null
+    androidx.compose.runtime.DisposableEffect(isPlayerOpen) {
+        val activity = context as? Activity
+        if (isPlayerOpen) activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        onDispose {
+            if (isPlayerOpen) activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
     var torrentPlayback by remember { mutableStateOf<Pair<Torrent, Long>?>(null) }
     var torrentLoading by remember { mutableStateOf(false) }
     var torrentError by remember { mutableStateOf("") }
