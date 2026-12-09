@@ -45,6 +45,8 @@ import kotlinx.coroutines.launch
 import tv.km.nativeapp.extensions.ExtensionRepository
 import tv.km.nativeapp.extensions.StremioAddonRepository
 import tv.km.nativeapp.extensions.AddonStreamResult
+import tv.km.nativeapp.extensions.OpenSubtitlesRepository
+import tv.km.nativeapp.extensions.OpenSubtitleMatch
 
 private val mediaRed = Color(0xFFE50935)
 private val mediaBlack = Color(0xFF080808)
@@ -55,6 +57,7 @@ fun MediaScreen(kind: MediaKind) {
     val context = LocalContext.current
     val repository = remember(context) { TmdbRepository(context) }
     val addonRepository = remember(context) { StremioAddonRepository(ExtensionRepository(context)) }
+    val subtitlesRepository = remember { OpenSubtitlesRepository() }
     val scope = rememberCoroutineScope()
     val isSeries = kind == MediaKind.SERIES
     val categories = if (isSeries) listOf("Em destaque", "Mais populares", "Mais bem classificados", "A ver agora", "Netflix", "Max", "Prime Video", "Disney+", "Apple TV+", "SkyShowtime", "Filmin")
@@ -69,6 +72,10 @@ fun MediaScreen(kind: MediaKind) {
     var selectedEpisode by remember { mutableStateOf<MediaEpisode?>(null) }
     var sourceResults by remember { mutableStateOf<List<AddonStreamResult>>(emptyList()) }
     var sourceLoading by remember { mutableStateOf(false) }
+    var subtitleMatches by remember { mutableStateOf<List<OpenSubtitleMatch>>(emptyList()) }
+    var selectedSubtitle by remember { mutableStateOf<OpenSubtitleMatch?>(null) }
+    var subtitleLoading by remember { mutableStateOf(false) }
+    var subtitleWarning by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
@@ -95,10 +102,14 @@ fun MediaScreen(kind: MediaKind) {
         selected = item
         selectedEpisode = null
         sourceResults = emptyList()
+        subtitleMatches = emptyList()
+        selectedSubtitle = null
         detail = null
         selectedSeason = null
         selectedEpisode = null
         sourceResults = emptyList()
+        subtitleMatches = emptyList()
+        selectedSubtitle = null
         episodes = emptyList()
         seasons = emptyList()
         loading = true
@@ -210,6 +221,47 @@ fun MediaScreen(kind: MediaKind) {
                         }
                         if (isSeries && selectedEpisode == null) {
                             Text("Seleciona primeiro um episódio.", color = Color.Gray, fontSize = 11.sp)
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        MediaAction(
+                            "PROCURAR LEGENDAS",
+                            enabled = imdbId != null && (!isSeries || selectedEpisode != null)
+                        ) {
+                            subtitleMatches = emptyList()
+                            selectedSubtitle = null
+                            subtitleWarning = ""
+                            subtitleLoading = true
+                            val subtitleId = if (isSeries) "$imdbId:${selectedSeason}:${selectedEpisode?.number}" else imdbId!!
+                            val directUrl = sourceResults.flatMap { it.candidates }.firstOrNull { it.directlyPlayable }?.url
+                            scope.launch {
+                                runCatching {
+                                    subtitlesRepository.search(if (isSeries) "series" else "movie", subtitleId, directUrl)
+                                }.onSuccess {
+                                    subtitleMatches = it.subtitles
+                                    subtitleWarning = it.warning.orEmpty()
+                                    if (it.subtitles.isEmpty()) error = "O OpenSubtitles não devolveu legendas para este título/episódio."
+                                }.onFailure { error = it.message ?: "Falha na pesquisa OpenSubtitles." }
+                                subtitleLoading = false
+                            }
+                        }
+                    }
+                    if (subtitleLoading) CircularProgressIndicator(color = mediaRed, modifier = Modifier.size(20.dp))
+                    if (subtitleWarning.isNotBlank()) Text(subtitleWarning, color = Color.Gray, fontSize = 10.sp)
+                    subtitleMatches.forEach { subtitle ->
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .background(if (selectedSubtitle?.id == subtitle.id) Color(0xFF351014) else mediaPanel, RoundedCornerShape(8.dp))
+                                .clickable { selectedSubtitle = subtitle }
+                                .focusable()
+                                .padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(subtitle.language.label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Text(subtitle.displayName + " • " + subtitle.format.uppercase(), color = Color.Gray, fontSize = 10.sp)
+                            }
+                            if (selectedSubtitle?.id == subtitle.id) Text("SELECIONADA", color = mediaRed, fontSize = 9.sp)
                         }
                     }
                     if (sourceLoading) CircularProgressIndicator(color = mediaRed, modifier = Modifier.size(22.dp))
