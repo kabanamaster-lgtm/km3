@@ -17,7 +17,7 @@ data class MusicAlbum(
     val trackCount: Int = 0
 )
 
-enum class PlaylistProvenance { DEEZER_CHARTS, DEEZER_SEARCH, YOUTUBE_MUSIC_EDITORIAL, YOUTUBE_CHARTS, ARTIST_OFFICIAL, UNVERIFIED }
+enum class PlaylistProvenance { YOUTUBE_MUSIC_EDITORIAL, YOUTUBE_CHARTS, ARTIST_OFFICIAL, UNVERIFIED }
 
 data class MusicPlaylist(
     val id: String,
