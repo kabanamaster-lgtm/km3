@@ -257,13 +257,22 @@ fun MediaScreen(kind: MediaKind) {
                 result.onSuccess {
                     subtitleMatches = it.subtitles
                     subtitleWarning = it.warning.orEmpty()
+                    // Automatically select only Portuguese subtitles, in the requested order.
+                    // English/other languages remain visible for manual choice and are never
+                    // silently enabled when PT-PT/PT-BR are unavailable.
                     val preferred = it.subtitles.firstOrNull {
-                        it.language != tv.km.nativeapp.extensions.SubtitleLanguage.OTHER
+                        it.language == tv.km.nativeapp.extensions.SubtitleLanguage.PORTUGUESE_PORTUGAL
+                    } ?: it.subtitles.firstOrNull {
+                        it.language == tv.km.nativeapp.extensions.SubtitleLanguage.PORTUGUESE_BRAZIL
                     }
                     if (preferred != null) {
                         prepareSubtitle(preferred)
                     } else {
-                        error = "O OpenSubtitles não devolveu legendas para este título/episódio."
+                        error = if (it.subtitles.isEmpty()) {
+                            "O OpenSubtitles não devolveu legendas para este título/episódio."
+                        } else {
+                            "Não foram encontradas legendas PT-PT nem PT-BR. Escolhe manualmente uma das alternativas disponíveis."
+                        }
                         subtitleLoading = false
                     }
                 }.onFailure {
