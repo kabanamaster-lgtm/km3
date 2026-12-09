@@ -378,7 +378,7 @@ fun MediaScreen(kind: MediaKind) {
                 NativeMediaPlayerScreen(
                     url = "",
                     title = selected?.title ?: candidate.title,
-                    subtitleUrl = selectedSubtitle?.url,
+                    subtitleUrl = preparedSubtitleUrl,
                     subtitleFormat = selectedSubtitle?.format,
                     subtitleLanguage = when (selectedSubtitle?.language) {
                         tv.km.nativeapp.extensions.SubtitleLanguage.PORTUGUESE_PORTUGAL -> "pt-PT"
