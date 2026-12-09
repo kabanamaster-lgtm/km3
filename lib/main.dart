@@ -557,6 +557,7 @@ void main() {
     DeviceOrientation.landscapeLeft,
     DeviceOrientation.landscapeRight,
   ]);
+  SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
   runApp(const KMApp());
 }
 
@@ -7516,7 +7517,9 @@ class _HomeScreenState extends State<HomeScreen>
                                       context, tv, wideLayout, ready, durMs, maxMs, posMs)
                                   : SingleChildScrollView(
                                       controller: _scrollCtrl,
-                                      physics: const BouncingScrollPhysics(),
+                                      physics: tv
+                                          ? const ClampingScrollPhysics()
+                                          : const BouncingScrollPhysics(),
                                       padding: const EdgeInsets.fromLTRB(
                                           20, 10, 20, 24),
                                       child: Column(
