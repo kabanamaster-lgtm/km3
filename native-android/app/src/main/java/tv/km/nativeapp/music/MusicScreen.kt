@@ -110,7 +110,7 @@ fun MusicScreen(section: MusicSection, onTrackSelected: (MusicTrack) -> Unit) {
                     Text("A música merece o centro do palco.", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
                     Text("Descobre, pesquisa e guarda os teus artistas e álbuns favoritos numa experiência criada para o grande ecrã.", color = Color.LightGray, fontSize = 14.sp)
                 }
-                Text("Top Portugal", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text("Descobrir em Portugal", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 MusicTrackList(state.chart, state.favorites, model, onTrackSelected, Modifier.weight(1f))
             }
             MusicSection.SEARCH -> {
