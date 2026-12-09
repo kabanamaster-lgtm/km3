@@ -602,8 +602,10 @@ Widget _tvExitBtn(VoidCallback onTap) => _CardBtn(
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  SystemChrome.setPreferredOrientations([
-    DeviceOrientation.portraitUp,
+  // KM is now a TV-first application: keep every route in landscape.
+  SystemChrome.setPreferredOrientations(const [
+    DeviceOrientation.landscapeLeft,
+    DeviceOrientation.landscapeRight,
   ]);
   runApp(const KMApp());
 }
@@ -754,7 +756,7 @@ class _HomeScreenState extends State<HomeScreen>
   bool _relatedQueuePrepared = false;
   bool _dragging = false;
   bool _minimized = false;
-  bool _isTvDevice = false;
+  bool _isTvDevice = true;
   String _lastMiniPlayer = 'music';
   bool _playerControlsVisible = false;
   Timer? _playerControlsHideTimer;
@@ -804,7 +806,6 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   void initState() {
     super.initState();
-    unawaited(_detectTvDevice());
     _playerEventsChannel.setMethodCallHandler((call) async {
       if (call.method == 'interaction' && mounted && _cur != null) {
         final interaction = call.arguments?.toString() ?? '';
@@ -827,34 +828,6 @@ class _HomeScreenState extends State<HomeScreen>
     _boot();
     Future.delayed(const Duration(seconds: 6), () {
       if (mounted) unawaited(_checkForUpdatesOnStartup());
-    });
-  }
-
-  Future<void> _detectTvDevice() async {
-    var isTv = false;
-    try {
-      isTv = await _newPipeChannel.invokeMethod<bool>('isTvDevice') ?? false;
-    } catch (_) {}
-    if (!mounted) return;
-    setState(() => _isTvDevice = isTv);
-    if (isTv) {
-      await SystemChrome.setPreferredOrientations(const [
-        DeviceOrientation.landscapeLeft,
-        DeviceOrientation.landscapeRight,
-      ]);
-      return;
-    }
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      if (MediaQuery.sizeOf(context).shortestSide < 600) {
-        SystemChrome.setPreferredOrientations(const [DeviceOrientation.portraitUp]);
-      } else {
-        SystemChrome.setPreferredOrientations(const [
-          DeviceOrientation.portraitUp,
-          DeviceOrientation.landscapeLeft,
-          DeviceOrientation.landscapeRight,
-        ]);
-      }
     });
   }
 
