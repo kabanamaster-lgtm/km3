@@ -50,3 +50,11 @@ The first native workspace now exists under `native-android/`, independently of 
 - A dedicated CI job compiles the native Compose Kotlin sources without packaging an APK.
 
 This is a UI/build foundation, not feature parity. Music catalog, Deezer, favorites persistence, playlists, search, lyrics, Media3 playback, TMDB, Stremio addons, OpenSubtitles, TV and radio integrations remain to be migrated and connected. The Flutter implementation remains intact as the reference and compatibility fallback.
+
+## Safe repository cleanup
+
+The migration branch no longer contains the legacy Flutter APK build workflows or the obsolete source-archive extraction workflow. This prevents accidentally generating an old Flutter APK from the native migration branch and removes a workflow that depended on an archived ZIP source.
+
+The Flutter application source, Android player/extractor/torrent bridges, and torrentstream implementation are deliberately retained for now. They are still the compatibility reference and contain behavior that must be migrated before removal. Removing them now would risk losing playback, catalog, and addon functionality. Workflow cleanup reduces repository/CI clutter; it does not by itself reduce installed application size.
+
+No APK was built as part of this cleanup.
