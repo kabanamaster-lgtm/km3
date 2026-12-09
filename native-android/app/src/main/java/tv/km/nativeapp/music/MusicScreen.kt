@@ -82,8 +82,24 @@ fun MusicScreen(section: MusicSection, onTrackSelected: (MusicTrack) -> Unit) {
             }
             state.error?.let { Text(it, color = Color(0xFFFF8A8A), fontSize = 12.sp) }
         } else {
-        state.playbackMessage?.let { message ->
-            Text(message, color = if (state.playbackLoading) Color(0xFFFFC078) else Color(0xFFFF9AA0), fontSize = 12.sp)
+        if (state.nowPlaying != null || state.playbackMessage != null) {
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF251014)).padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(state.nowPlaying?.title ?: "KM Music", color = Color.White,
+                        fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text(state.playbackMessage ?: state.nowPlaying?.artist.orEmpty(),
+                        color = if (state.playbackLoading) Color(0xFFFFC078) else Color(0xFFFF9AA0),
+                        fontSize = 11.sp, maxLines = 1)
+                }
+                SectionButton("|◀", false) { model.skipPrevious() }
+                SectionButton("Ⅱ / ▶", false) { model.togglePlayback() }
+                SectionButton("▶|", false) { model.skipNext() }
+            }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             SectionButton("Início", activeSection == MusicSection.HOME) { activeSection = MusicSection.HOME }
