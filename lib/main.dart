@@ -8880,6 +8880,18 @@ Future<void> activateForTab() async {
           onFocusChange: (focused) {
             if (focused) _ensureFocusedItemVisible(context);
           },
+          onKeyEvent: (_, event) {
+            if (event is KeyDownEvent &&
+                (event.logicalKey == LogicalKeyboardKey.select ||
+                    event.logicalKey == LogicalKeyboardKey.enter ||
+                    event.logicalKey == LogicalKeyboardKey.numpadEnter ||
+                    event.logicalKey == LogicalKeyboardKey.gameButtonA ||
+                    event.logicalKey == LogicalKeyboardKey.space)) {
+              unawaited(_playChannel(index));
+              return KeyEventResult.handled;
+            }
+            return KeyEventResult.ignored;
+          },
           child: Builder(builder: (context) {
             final focused = Focus.of(context).hasFocus;
             return InkWell(
