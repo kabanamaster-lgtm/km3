@@ -424,6 +424,29 @@ class _KmMediaHubScreenState extends State<KmMediaHubScreen> {
     });
     String? firstError;
     final pending = List<String>.from(needsRefresh);
+
+    // Prioritise the first visible rows. Load the two most useful categories
+    // concurrently, reveal the catalog as soon as either has usable data, and
+    // leave the remaining providers/categories to background workers.
+    final priority = _categories.take(2)
+        .where((category) => pending.contains(category))
+        .toList();
+    await Future.wait(priority.map((category) async {
+      try {
+        final items = await _api.catalogue(widget.kind, category);
+        if (!mounted) return;
+        pending.remove(category);
+        setState(() {
+          _sections[category] = items;
+          _loading = _sections.values.every((section) => section.isEmpty);
+          _error = null;
+        });
+      } catch (error) {
+        pending.remove(category);
+        firstError ??= error.toString();
+      }
+    }));
+
     Future<void> worker() async {
       while (pending.isNotEmpty) {
         final category = pending.removeAt(0);
