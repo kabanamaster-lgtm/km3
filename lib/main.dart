@@ -9183,7 +9183,7 @@ Future<void> activateForTab() async {
         MediaQuery.sizeOf(context).shortestSide >= 600;
     final channel = _channels[_selected]; final c = _player;
     final ready = c?.value.isInitialized == true; final playing = ready && c!.value.isPlaying;
-    return Focus(autofocus: !tv, onKeyEvent: (_, event) {
+    return Focus(autofocus: true, onKeyEvent: (_, event) {
       if (event is KeyDownEvent) {
         final key = event.logicalKey;
         if (key == LogicalKeyboardKey.mediaPlayPause) {
