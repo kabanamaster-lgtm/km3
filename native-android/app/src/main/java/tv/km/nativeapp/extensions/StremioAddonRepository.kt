@@ -18,7 +18,10 @@ data class StremioStreamCandidate(
     val url: String?,
     val infoHash: String?,
     val quality: String,
-    val directlyPlayable: Boolean
+    val directlyPlayable: Boolean,
+    val torrentUri: String? = null,
+    val fileIndex: Int = -1,
+    val fileName: String? = null
 )
 
 data class AddonStreamResult(
@@ -83,11 +86,40 @@ class StremioAddonRepository(
                 val direct = streamUrl?.startsWith("http://") == true || streamUrl?.startsWith("https://") == true
                 val title = row.optString("title").ifBlank { row.optString("name") }.ifBlank { "Fonte sem descrição" }
                 val quality = Regex("(?i)(2160p|4k|1080p|720p|480p)").find(title)?.value?.uppercase() ?: "Desconhecida"
-                StremioStreamCandidate(entry.id, entry.name, title, streamUrl, infoHash, quality, direct)
+                val fileName = row.optString("fileName").takeIf { it.isNotBlank() && it != "null" }
+                val fileIndex = row.optInt("fileIdx", -1)
+                val torrentUri = when {
+                    streamUrl?.startsWith("magnet:") == true -> streamUrl
+                    infoHash != null -> buildMagnet(infoHash, fileName, row.optJSONArray("sources"))
+                    else -> null
+                }
+                StremioStreamCandidate(entry.id, entry.name, title, streamUrl, infoHash, quality, direct, torrentUri, fileIndex, fileName)
             }.sortedWith(compareByDescending<StremioStreamCandidate> { it.directlyPlayable }
                 .thenByDescending { qualityRank(it.quality) })
             AddonStreamResult(entry.id, entry.name, candidates)
         }
+
+    private fun buildMagnet(infoHash: String, fileName: String?, sources: org.json.JSONArray?): String? {
+        val hash = infoHash.trim().removePrefix("urn:btih:").takeIf {
+            it.matches(Regex("(?i)^[a-f0-9]{40}$")) || it.matches(Regex("(?i)^[a-z2-7]{32}$"))
+        } ?: return null
+        val parts = mutableListOf("xt=urn:btih:$hash")
+        fileName?.takeIf { it.isNotBlank() }?.let {
+            parts += "dn=" + URLEncoder.encode(it, "UTF-8")
+        }
+        if (sources != null) {
+            for (index in 0 until sources.length()) {
+                val source = sources.optString(index)
+                val tracker = when {
+                    source.startsWith("tracker:") -> source.removePrefix("tracker:")
+                    source.startsWith("tr=") -> source.removePrefix("tr=")
+                    else -> null
+                }?.takeIf { it.startsWith("udp://") || it.startsWith("https://") || it.startsWith("http://") }
+                tracker?.let { parts += "tr=" + URLEncoder.encode(it, "UTF-8") }
+            }
+        }
+        return "magnet:?" + parts.joinToString("&")
+    }
 
     private fun qualityRank(value: String): Int = when (value) {
         "2160P", "4K" -> 4
