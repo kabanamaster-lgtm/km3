@@ -49,8 +49,10 @@ class YouTubeStreamResolver {
             .openConnection() as HttpURLConnection)
         try {
             connection.requestMethod = "POST"
-            connection.connectTimeout = 7000
-            connection.readTimeout = 12000
+            // Keep each fallback attempt bounded: a dead Innertube client
+            // must not stall music playback while the resolver tries the next one.
+            connection.connectTimeout = 4000
+            connection.readTimeout = 6000
             connection.doOutput = true
             connection.setRequestProperty("Content-Type", "application/json")
             connection.setRequestProperty("User-Agent", client.userAgent)
