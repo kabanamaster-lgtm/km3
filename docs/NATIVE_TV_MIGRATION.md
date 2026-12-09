@@ -37,3 +37,16 @@ Replace the Flutter presentation layer progressively with a native Android TV ap
 - Do not remove the existing Flutter implementation or native playback bridges until equivalent native flows are implemented and tested.
 - Do not claim zero lag: measure startup, navigation frame time, first-frame playback and network waits separately.
 - No APK packaging during migration until the user explicitly authorizes the final build.
+
+## Current implementation checkpoint
+
+The first native workspace now exists under `native-android/`, independently of the Flutter app:
+
+- Kotlin Android application entry point using `ComponentActivity` and Jetpack Compose.
+- Dark KM visual theme and landscape TV shell.
+- Remote-first navigation scaffold with visible focus state, initial focus, OK selection and Back handling.
+- Initial music landing screen and persistent mini-player placeholder.
+- Existing Android application ID is retained (`com.example.km_app`) to support a future in-place app migration.
+- A dedicated CI job compiles the native Compose Kotlin sources without packaging an APK.
+
+This is a UI/build foundation, not feature parity. Music catalog, Deezer, favorites persistence, playlists, search, lyrics, Media3 playback, TMDB, Stremio addons, OpenSubtitles, TV and radio integrations remain to be migrated and connected. The Flutter implementation remains intact as the reference and compatibility fallback.

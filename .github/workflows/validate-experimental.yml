@@ -22,6 +22,7 @@ concurrency:
 
 jobs:
   flutter-analysis:
+    if: github.ref != 'refs/heads/km-native-tv-compose-20261209'
     name: Flutter static analysis (no APK build)
     runs-on: ubuntu-latest
     steps:
@@ -56,6 +57,7 @@ jobs:
         run: flutter test --no-pub
 
   android-native-compile:
+    if: github.ref != 'refs/heads/km-native-tv-compose-20261209'
     name: Android native compile check (no APK packaging)
     runs-on: ubuntu-latest
     steps:
@@ -106,6 +108,7 @@ jobs:
         run: ./gradlew :app:compileReleaseKotlin :app:compileReleaseJavaWithJavac --no-daemon
 
   native-compose-compile:
+    if: github.ref == 'refs/heads/km-native-tv-compose-20261209'
     name: Native Compose compile check (no APK packaging)
     runs-on: ubuntu-latest
     steps:
