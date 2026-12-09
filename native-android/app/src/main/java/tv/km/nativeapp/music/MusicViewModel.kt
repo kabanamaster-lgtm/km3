@@ -55,8 +55,20 @@ class MusicViewModel(
                     chart = chart, favorites = favorites, loading = false, error = null
                 )
                 launch {
-                    val editorial = runCatching { repository.editorialPlaylists() }.getOrDefault(emptyList())
-                    mutableState.value = mutableState.value.copy(editorialPlaylists = editorial)
+                    // Show the last known editorial rows immediately while the
+                    // repository refreshes them when the six-hour cache expires.
+                    val cachedEditorial = runCatching {
+                        repository.cachedEditorialPlaylists()
+                    }.getOrDefault(emptyList())
+                    if (cachedEditorial.isNotEmpty()) {
+                        mutableState.value = mutableState.value.copy(editorialPlaylists = cachedEditorial)
+                    }
+                    val editorial = runCatching {
+                        repository.editorialPlaylists()
+                    }.getOrDefault(cachedEditorial)
+                    if (editorial.isNotEmpty()) {
+                        mutableState.value = mutableState.value.copy(editorialPlaylists = editorial)
+                    }
                 }
             } catch (error: Exception) {
                 mutableState.value = mutableState.value.copy(loading = false, error = error.message ?: "Não foi possível carregar a música.")
