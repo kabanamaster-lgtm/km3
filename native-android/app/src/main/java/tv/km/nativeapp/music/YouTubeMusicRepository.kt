@@ -369,9 +369,15 @@ class YouTubeMusicRepository(context: Context) : MusicCatalogRepository {
     }
 
     private fun parseDuration(value: String): Int {
-        val match = Regex("(?:^|\\s)(\\d{1,2}:\\d{2})(?:\\s|$)").find(value) ?: return 0
-        return match.groupValues[1].split(":").mapNotNull { it.toIntOrNull() }
-            .fold(0) { total, part -> total * 60 + part }
+        // YouTube Music can return either MM:SS or HH:MM:SS. Match a complete
+        // time token so we do not mistake the tail of a long duration for MM:SS.
+        val match = Regex("""(?<!\d)(?:(\d{1,2}):)?(\d{1,2}):(\d{2})(?!\d)""")
+            .find(value) ?: return 0
+        val hours = match.groupValues[1].takeIf(String::isNotBlank)?.toIntOrNull() ?: 0
+        val minutes = match.groupValues[2].toIntOrNull() ?: return 0
+        val seconds = match.groupValues[3].toIntOrNull() ?: return 0
+        if (seconds !in 0..59 || (hours > 0 && minutes !in 0..59)) return 0
+        return hours * 3600 + minutes * 60 + seconds
     }
 
     private companion object {
