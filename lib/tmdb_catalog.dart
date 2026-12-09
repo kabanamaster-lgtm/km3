@@ -1632,15 +1632,15 @@ class KmMediaPoster extends StatelessWidget {
         ? (tv ? 230.0 : 190.0)
         : (landscape ? (tv ? 280.0 : 205.0) : (tv ? 165.0 : 128.0));
     return GestureDetector(onTap: onTap, child: AnimatedContainer(
-      duration: const Duration(milliseconds: 180), curve: Curves.easeOutCubic,
-      transform: Matrix4.identity()..scale(focused ? 1.065 : 1.0), transformAlignment: Alignment.center,
+      duration: Duration(milliseconds: tv ? 120 : 180), curve: Curves.easeOutCubic,
+      transform: Matrix4.identity()..scale(focused ? (tv ? 1.045 : 1.065) : 1.0), transformAlignment: Alignment.center,
       decoration: BoxDecoration(
         color: focused ? _accent.withOpacity(.10) : Colors.transparent,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: focused ? _accent : Colors.white10,
           width: focused ? 2.5 : 1),
         boxShadow: focused ? [
-          BoxShadow(color: _accent.withOpacity(.58), blurRadius: 24, spreadRadius: 1.5),
+          BoxShadow(color: _accent.withOpacity(.58), blurRadius: tv ? 14 : 24, spreadRadius: tv ? 0.8 : 1.5),
         ] : const []),
       child: ClipRRect(borderRadius: BorderRadius.circular(11), child: Stack(fit: StackFit.expand, children: [
         if (imageUrl.isNotEmpty) CachedNetworkImage(
@@ -1654,8 +1654,8 @@ class KmMediaPoster extends StatelessWidget {
           errorWidget: (_, __, ___) => _fallback(),
         ) else _fallback(),
         Align(alignment: Alignment.bottomCenter, child: Container(height: landscape ? 58 : 70, decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Colors.black87])))),
-        Positioned(left: 7, right: 7, bottom: 8, child: Text(item.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontFamily: 'Arial', fontSize: 11, fontWeight: FontWeight.w800, shadows: [Shadow(color: Colors.black87, blurRadius: 1, offset: Offset(0, 0.5))]))),
-        if (item.rating > 0) Positioned(left: 7, top: 7, child: Container(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4), decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(7)), child: Text('★ ' + item.rating.toStringAsFixed(1), style: const TextStyle(color: Colors.white, fontSize: 9)))),
+        Positioned(left: 7, right: 7, bottom: 8, child: Text(item.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontFamily: 'Arial', fontSize: tv ? 13 : 11, fontWeight: FontWeight.w800, shadows: [Shadow(color: Colors.black87, blurRadius: 1, offset: Offset(0, 0.5))]))),
+        if (item.rating > 0) Positioned(left: 7, top: 7, child: Container(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4), decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(7)), child: Text('★ ' + item.rating.toStringAsFixed(1), style: TextStyle(color: Colors.white, fontSize: tv ? 11 : 9)))),
         Positioned(right: 3, top: 2, child: Material(
           color: Colors.black.withOpacity(.62), shape: const CircleBorder(),
           child: IconButton(
