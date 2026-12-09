@@ -292,7 +292,7 @@ class MusicViewModel(
             val wantedTitle = normalizeMusicMatch(track.title)
             val wantedArtist = normalizeMusicMatch(track.artist)
             val candidates = youtubeMusicRepository.searchTracks("${track.title} ${track.artist}")
-            val excluded = Regex("""\\b(live version|live at|live performance|concert|karaoke|cover|remix|nightcore|sped up|slowed|instrumental|reaction|fan[\\s-]?edit)\\b""", RegexOption.IGNORE_CASE)
+            val excluded = Regex("""\b(live version|live at|live performance|concert|karaoke|cover|remix|nightcore|sped up|slowed|instrumental|reaction|fan[\s-]?edit)\b""", RegexOption.IGNORE_CASE)
             candidates.mapNotNull { candidate ->
                 val candidateTitle = normalizeMusicMatch(candidate.title)
                 val candidateArtist = normalizeMusicMatch(candidate.artist)
@@ -315,9 +315,9 @@ class MusicViewModel(
     }
 
     private fun normalizeMusicMatch(value: String): String = value.lowercase(java.util.Locale.ROOT)
-        .replace(Regex("""\\([^)]*\\)|\\[[^]]*]"""), " ")
-        .replace(Regex("""\\b(official audio|official video|official lyrics|lyrics video|lyric video|audio|video|topic|hd|4k)\\b"""), " ")
-        .replace(Regex("[^a-z0-9]+"), " ").trim().replace(Regex("\\s+"), " ")
+        .replace(Regex("""\([^)]*\\)|\[[^]]*]"""), " ")
+        .replace(Regex("""\b(official audio|official video|official lyrics|lyrics video|lyric video|audio|video|topic|hd|4k)\b"""), " ")
+        .replace(Regex("[^a-z0-9]+"), " ").trim().replace(Regex("\s+"), " ")
     fun togglePlayback() = playbackController.togglePlayPause()
 
     fun skipNext() = playbackController.skipNext()
