@@ -120,38 +120,56 @@ private object OpenSubtitlesFileHash {
     fun fromUrl(address: String): SubtitleHash? {
         val url = URL(address)
         if (url.protocol != "https" && url.protocol != "http") return null
+
+        // Do not trust Accept-Ranges alone: some CDNs support byte ranges but omit
+        // the header. Probe a real range and read the total size from Content-Range.
         val head = (url.openConnection() as HttpURLConnection).apply {
             connectTimeout = 3500
             readTimeout = 4500
             requestMethod = "HEAD"
+            instanceFollowRedirects = true
         }
-        val size: Long
+        var size = -1L
         try {
-            if (head.responseCode !in 200..299) return null
-            size = head.getHeaderFieldLong("Content-Length", -1L)
-            if (size <= CHUNK * 2L || !head.getHeaderField("Accept-Ranges").orEmpty().contains("bytes", true)) return null
+            if (head.responseCode in 200..299) {
+                size = head.getHeaderFieldLong("Content-Length", -1L)
+            }
+        } catch (_: Exception) {
+            // A failed HEAD is not fatal; the range probe below may still work.
         } finally {
             head.disconnect()
         }
+
+        val probe = readRange(url, 0, 0) ?: return null
+        val probeSize = probe.second
+        if (size <= CHUNK * 2L) size = probeSize
+        if (size <= CHUNK * 2L || probe.first.size != 1) return null
+
         val first = readRange(url, 0, CHUNK - 1L) ?: return null
         val last = readRange(url, size - CHUNK, size - 1) ?: return null
-        if (first.size != CHUNK || last.size != CHUNK) return null
+        if (first.first.size != CHUNK || last.first.size != CHUNK ||
+            first.second != size || last.second != size) return null
         var hash = size
-        hash = addWords(hash, first)
-        hash = addWords(hash, last)
+        hash = addWords(hash, first.first)
+        hash = addWords(hash, last.first)
         return SubtitleHash(java.lang.String.format(Locale.ROOT, "%016x", hash), size)
     }
 
-    private fun readRange(url: URL, start: Long, end: Long): ByteArray? {
+    private fun readRange(url: URL, start: Long, end: Long): Pair<ByteArray, Long>? {
         val connection = (url.openConnection() as HttpURLConnection).apply {
             connectTimeout = 3500
             readTimeout = 4500
             requestMethod = "GET"
+            instanceFollowRedirects = true
             setRequestProperty("Range", "bytes=$start-$end")
         }
         return try {
-            if (connection.responseCode != HttpURLConnection.HTTP_PARTIAL) null
-            else connection.inputStream.use { it.readBytes() }
+            if (connection.responseCode != HttpURLConnection.HTTP_PARTIAL) return null
+            val contentRange = connection.getHeaderField("Content-Range").orEmpty()
+            val total = Regex("/(\\d+)$").find(contentRange)?.groupValues?.getOrNull(1)?.toLongOrNull()
+                ?: return null
+            val bytes = connection.inputStream.use { it.readBytes() }
+            bytes to total
         } finally {
             connection.disconnect()
         }
