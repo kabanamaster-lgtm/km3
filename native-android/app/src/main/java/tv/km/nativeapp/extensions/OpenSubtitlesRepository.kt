@@ -101,7 +101,7 @@ class OpenSubtitlesRepository {
             .trim()
         return when {
             value in setOf(
-                "pt-pt", "ptpt", "por-pt", "portuguese-portugal",
+                "pt-pt", "ptpt", "pt", "por", "por-pt", "portuguese-portugal",
                 "portugues-portugal", "portuguese (portugal)", "portugues (portugal)",
                 "european-portuguese", "portugal"
             ) || value.contains("portuguese (portugal)") ||
