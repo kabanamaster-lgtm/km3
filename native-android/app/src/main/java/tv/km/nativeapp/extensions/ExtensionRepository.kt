@@ -50,7 +50,7 @@ class ExtensionRepository(context: Context) {
             id = "torrentio", name = "Torrentio", description = "Addon Stremio para descoberta de fontes. Desligado por defeito.",
             type = ExtensionType.STREMIO_ADDON, enabledByDefault = false,
             endpoint = "https://torrentio.strem.fun",
-            status = "Pré-instalado — consulta manifest/streams; fontes magnet ainda necessitam de resolvedor torrent/debrid"
+            status = "Pré-instalado — consulta manifest/streams e prepara reprodução magnet via motor torrent KM; validação em dispositivo pendente. Sem serviço debrid integrado."
         )
     )
 
