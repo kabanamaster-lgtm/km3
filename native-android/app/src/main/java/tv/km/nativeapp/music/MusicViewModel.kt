@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -12,6 +14,8 @@ import kotlinx.coroutines.launch
 data class MusicUiState(
     val chart: List<MusicTrack> = emptyList(),
     val searchResults: List<MusicTrack> = emptyList(),
+    val artistResults: List<MusicArtist> = emptyList(),
+    val albumResults: List<MusicAlbum> = emptyList(),
     val favorites: List<MusicTrack> = emptyList(),
     val query: String = "",
     val loading: Boolean = false,
@@ -21,6 +25,7 @@ data class MusicUiState(
 class MusicViewModel(private val repository: DeezerMusicRepository) : ViewModel() {
     private val mutableState = MutableStateFlow(MusicUiState(loading = true))
     val state: StateFlow<MusicUiState> = mutableState.asStateFlow()
+    private var searchJob: Job? = null
 
     init { refresh() }
 
@@ -37,18 +42,30 @@ class MusicViewModel(private val repository: DeezerMusicRepository) : ViewModel(
         }
     }
 
-    fun updateQuery(value: String) { mutableState.value = mutableState.value.copy(query = value) }
+    fun updateQuery(value: String) {
+        mutableState.value = mutableState.value.copy(query = value)
+    }
 
     fun search() {
         val query = mutableState.value.query.trim()
         if (query.isEmpty()) return
-        viewModelScope.launch {
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
             mutableState.value = mutableState.value.copy(loading = true, error = null)
             try {
-                val results = repository.searchTracks(query)
-                mutableState.value = mutableState.value.copy(searchResults = results, loading = false)
+                val tracks = async { repository.searchTracks(query) }
+                val artists = async { repository.searchArtists(query) }
+                val albums = async { repository.searchAlbums(query) }
+                mutableState.value = mutableState.value.copy(
+                    searchResults = tracks.await(),
+                    artistResults = artists.await(),
+                    albumResults = albums.await(),
+                    loading = false,
+                    error = null
+                )
             } catch (error: Exception) {
-                mutableState.value = mutableState.value.copy(loading = false, error = error.message ?: "Falha na pesquisa Deezer.")
+                mutableState.value = mutableState.value.copy(loading = false,
+                    error = error.message ?: "Falha na pesquisa Deezer.")
             }
         }
     }
