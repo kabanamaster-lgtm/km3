@@ -88,7 +88,7 @@ class TvRadioRepository(
             "sic", "now", "cmtv", "portocanal", "canal11", "benficatv", "sportingtv",
             "tvi", "vmaistvi", "vtvi", "cnnportugal"
         )
-        return portuguesePrefixes.any(n::startsWith) ||
+        return portuguesePrefixes.any { prefix -> n.startsWith(prefix) } ||
             n == "cnn" || n == "cnninternational" || n.startsWith("cnnint")
     }
 
