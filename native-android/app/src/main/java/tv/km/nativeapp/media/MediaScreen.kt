@@ -42,6 +42,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
+import tv.km.nativeapp.extensions.ExtensionRepository
+import tv.km.nativeapp.extensions.StremioAddonRepository
+import tv.km.nativeapp.extensions.AddonStreamResult
 
 private val mediaRed = Color(0xFFE50935)
 private val mediaBlack = Color(0xFF080808)
@@ -51,6 +54,7 @@ private val mediaPanel = Color(0xFF151515)
 fun MediaScreen(kind: MediaKind) {
     val context = LocalContext.current
     val repository = remember(context) { TmdbRepository(context) }
+    val addonRepository = remember(context) { StremioAddonRepository(ExtensionRepository(context)) }
     val scope = rememberCoroutineScope()
     val isSeries = kind == MediaKind.SERIES
     val categories = if (isSeries) listOf("Em destaque", "Mais populares", "Mais bem classificados", "A ver agora", "Netflix", "Max", "Prime Video", "Disney+", "Apple TV+", "SkyShowtime", "Filmin")
@@ -62,6 +66,9 @@ fun MediaScreen(kind: MediaKind) {
     var seasons by remember { mutableStateOf<List<MediaSeason>>(emptyList()) }
     var selectedSeason by remember { mutableStateOf<Int?>(null) }
     var episodes by remember { mutableStateOf<List<MediaEpisode>>(emptyList()) }
+    var selectedEpisode by remember { mutableStateOf<MediaEpisode?>(null) }
+    var sourceResults by remember { mutableStateOf<List<AddonStreamResult>>(emptyList()) }
+    var sourceLoading by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
@@ -86,8 +93,12 @@ fun MediaScreen(kind: MediaKind) {
     fun openItem(item: MediaItem) {
         error = ""
         selected = item
+        selectedEpisode = null
+        sourceResults = emptyList()
         detail = null
         selectedSeason = null
+        selectedEpisode = null
+        sourceResults = emptyList()
         episodes = emptyList()
         seasons = emptyList()
         loading = true
@@ -181,6 +192,40 @@ fun MediaScreen(kind: MediaKind) {
                             }
                         }
                     }
+                    val imdbId = detail?.optJSONObject("external_ids")?.optString("imdb_id")?.takeIf { !it.isNullOrBlank() && it != "null" }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        MediaAction(
+                            "PROCURAR FONTES",
+                            enabled = imdbId != null && (!isSeries || selectedEpisode != null)
+                        ) {
+                            sourceResults = emptyList()
+                            sourceLoading = true
+                            error = ""
+                            val contentId = if (isSeries) "$imdbId:${selectedSeason}:${selectedEpisode?.number}" else imdbId!!
+                            scope.launch {
+                                sourceResults = addonRepository.findStreams(if (isSeries) "series" else "movie", contentId)
+                                sourceLoading = false
+                                if (sourceResults.all { it.candidates.isEmpty() }) error = "Nenhuma fonte devolvida pelos addons ativos. Verifica a configuração e tenta novamente."
+                            }
+                        }
+                        if (isSeries && selectedEpisode == null) {
+                            Text("Seleciona primeiro um episódio.", color = Color.Gray, fontSize = 11.sp)
+                        }
+                    }
+                    if (sourceLoading) CircularProgressIndicator(color = mediaRed, modifier = Modifier.size(22.dp))
+                    sourceResults.forEach { result ->
+                        Text(result.addonName, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        result.error?.let { Text(it, color = Color(0xFFFF7B86), fontSize = 11.sp) }
+                        result.candidates.forEach { candidate ->
+                            Column(Modifier.fillMaxWidth().background(mediaPanel, RoundedCornerShape(9.dp)).padding(11.dp)) {
+                                Text(candidate.title, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    "${candidate.quality} • " + if (candidate.directlyPlayable) "URL direta detetada — integração Media3 pendente" else "Fonte torrent — necessita de resolvedor",
+                                    color = Color.Gray, fontSize = 10.sp
+                                )
+                            }
+                        }
+                    }
                     if (selectedMedia.kind == MediaKind.SERIES) {
                         Text("TEMPORADAS", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -202,7 +247,15 @@ fun MediaScreen(kind: MediaKind) {
                 if (selectedSeason != null) {
                     item { Text("TEMPORADA $selectedSeason", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold) }
                     items(episodes) { episode ->
-                        Row(Modifier.fillMaxWidth().background(mediaPanel, RoundedCornerShape(10.dp)).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .background(if (selectedEpisode?.id == episode.id) Color(0xFF351014) else mediaPanel, RoundedCornerShape(10.dp))
+                                .border(if (selectedEpisode?.id == episode.id) 1.dp else 0.dp, mediaRed, RoundedCornerShape(10.dp))
+                                .clickable { selectedEpisode = episode; sourceResults = emptyList() }
+                                .focusable()
+                                .padding(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
                             episode.stillPath?.let { AsyncImage(model = "https://image.tmdb.org/t/p/w300$it", contentDescription = null, modifier = Modifier.size(112.dp, 64.dp)) }
                             Column(Modifier.weight(1f)) {
                                 Text("${episode.number}. ${episode.name}", color = Color.White, fontWeight = FontWeight.SemiBold)
