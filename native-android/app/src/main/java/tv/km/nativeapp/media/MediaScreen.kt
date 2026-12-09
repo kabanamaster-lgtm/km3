@@ -430,24 +430,6 @@ fun MediaScreen(kind: MediaKind) {
                             Column(
                                 Modifier.fillMaxWidth()
                                     .background(mediaPanel, RoundedCornerShape(9.dp))
-                                    .clickable(enabled = (candidate.directlyPlayable && candidate.url != null) ||
-                                        !candidate.torrentUri.isNullOrBlank() || !candidate.externalUrl.isNullOrBlank()) {
-                                        when {
-                                            !candidate.externalUrl.isNullOrBlank() -> context.startActivity(
-                                                Intent(Intent.ACTION_VIEW, Uri.parse(candidate.externalUrl))
-                                            )
-                                            candidate.directlyPlayable && candidate.url != null -> playingCandidate = candidate
-                                            else -> {
-                                                val p2pEnabled = context.getSharedPreferences("km_torrent_settings", android.content.Context.MODE_PRIVATE)
-                                                    .getBoolean("p2p_enabled", false)
-                                                if (p2pEnabled) startTorrent(candidate) else {
-                                                    pendingTorrentCandidate = candidate
-                                                    showTorrentConsent = true
-                                                }
-                                            }
-                                        }
-                                    }
-                                    .focusable()
                                     .padding(11.dp)
                             ) {
                                 Text(candidate.title, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
@@ -462,11 +444,35 @@ fun MediaScreen(kind: MediaKind) {
                                     color = if (candidate.directlyPlayable || !candidate.externalUrl.isNullOrBlank()) Color(0xFF8FD4A1) else Color.Gray,
                                     fontSize = 10.sp
                                 )
-                                TextButton(
-                                    onClick = { lookupSubtitles(candidate) },
-                                    enabled = !subtitleLoading
-                                ) {
-                                    Text("PROCURAR LEGENDAS DESTA FONTE", color = mediaRed, fontSize = 10.sp)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    TextButton(
+                                        enabled = (candidate.directlyPlayable && candidate.url != null) ||
+                                            !candidate.torrentUri.isNullOrBlank() || !candidate.externalUrl.isNullOrBlank(),
+                                        onClick = {
+                                            when {
+                                                !candidate.externalUrl.isNullOrBlank() -> context.startActivity(
+                                                    Intent(Intent.ACTION_VIEW, Uri.parse(candidate.externalUrl))
+                                                )
+                                                candidate.directlyPlayable && candidate.url != null -> playingCandidate = candidate
+                                                else -> {
+                                                    val p2pEnabled = context.getSharedPreferences("km_torrent_settings", android.content.Context.MODE_PRIVATE)
+                                                        .getBoolean("p2p_enabled", false)
+                                                    if (p2pEnabled) startTorrent(candidate) else {
+                                                        pendingTorrentCandidate = candidate
+                                                        showTorrentConsent = true
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    ) {
+                                        Text(if (!candidate.externalUrl.isNullOrBlank()) "ABRIR" else "REPRODUZIR", color = mediaRed, fontSize = 10.sp)
+                                    }
+                                    TextButton(
+                                        onClick = { lookupSubtitles(candidate) },
+                                        enabled = !subtitleLoading
+                                    ) {
+                                        Text("LEGENDAS DESTA FONTE", color = Color.White, fontSize = 10.sp)
+                                    }
                                 }
                             }
                         }
