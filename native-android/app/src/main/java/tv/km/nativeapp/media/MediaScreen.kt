@@ -45,6 +45,7 @@ import kotlinx.coroutines.launch
 import tv.km.nativeapp.extensions.ExtensionRepository
 import tv.km.nativeapp.extensions.StremioAddonRepository
 import tv.km.nativeapp.extensions.AddonStreamResult
+import tv.km.nativeapp.extensions.StremioStreamCandidate
 import tv.km.nativeapp.extensions.OpenSubtitlesRepository
 import tv.km.nativeapp.extensions.OpenSubtitleMatch
 
@@ -71,6 +72,7 @@ fun MediaScreen(kind: MediaKind) {
     var episodes by remember { mutableStateOf<List<MediaEpisode>>(emptyList()) }
     var selectedEpisode by remember { mutableStateOf<MediaEpisode?>(null) }
     var sourceResults by remember { mutableStateOf<List<AddonStreamResult>>(emptyList()) }
+    var playingCandidate by remember { mutableStateOf<StremioStreamCandidate?>(null) }
     var sourceLoading by remember { mutableStateOf(false) }
     var subtitleMatches by remember { mutableStateOf<List<OpenSubtitleMatch>>(emptyList()) }
     var selectedSubtitle by remember { mutableStateOf<OpenSubtitleMatch?>(null) }
@@ -99,6 +101,7 @@ fun MediaScreen(kind: MediaKind) {
 
     fun openItem(item: MediaItem) {
         error = ""
+        playingCandidate = null
         selected = item
         selectedEpisode = null
         sourceResults = emptyList()
@@ -180,6 +183,9 @@ fun MediaScreen(kind: MediaKind) {
                     if (repository.configured()) MediaAction("CANCELAR") { tokenEditor = false }
                 }
             }
+        } else if (playingCandidate != null) {
+            val candidate = playingCandidate!!
+            NativeMediaPlayerScreen(candidate.url.orEmpty(), selected?.title ?: candidate.title) { playingCandidate = null }
         } else if (selected != null) {
             val selectedMedia = selected!!
             val backdrop = selectedMedia.backdropUrl.ifBlank { selectedMedia.posterUrl }
@@ -269,11 +275,17 @@ fun MediaScreen(kind: MediaKind) {
                         Text(result.addonName, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         result.error?.let { Text(it, color = Color(0xFFFF7B86), fontSize = 11.sp) }
                         result.candidates.forEach { candidate ->
-                            Column(Modifier.fillMaxWidth().background(mediaPanel, RoundedCornerShape(9.dp)).padding(11.dp)) {
+                            Column(
+                                Modifier.fillMaxWidth()
+                                    .background(mediaPanel, RoundedCornerShape(9.dp))
+                                    .clickable(enabled = candidate.directlyPlayable && candidate.url != null) { playingCandidate = candidate }
+                                    .focusable()
+                                    .padding(11.dp)
+                            ) {
                                 Text(candidate.title, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                 Text(
-                                    "${candidate.quality} • " + if (candidate.directlyPlayable) "URL direta detetada — integração Media3 pendente" else "Fonte torrent — necessita de resolvedor",
-                                    color = Color.Gray, fontSize = 10.sp
+                                    "${candidate.quality} • " + if (candidate.directlyPlayable) "REPRODUZIR FONTE DIRETA" else "Fonte torrent — necessita de resolvedor",
+                                    color = if (candidate.directlyPlayable) Color(0xFF8FD4A1) else Color.Gray, fontSize = 10.sp
                                 )
                             }
                         }
