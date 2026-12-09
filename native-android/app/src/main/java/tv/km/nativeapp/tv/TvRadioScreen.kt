@@ -32,6 +32,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -61,6 +63,13 @@ fun TvRadioScreen() {
     var message by remember { mutableStateOf<String?>(null) }
     var isPlaying by remember { mutableStateOf(false) }
     var fullscreen by remember { mutableStateOf(false) }
+    val modeFocusRequester = remember { FocusRequester() }
+    val fullscreenBackFocusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(mode, fullscreen) {
+        if (fullscreen) fullscreenBackFocusRequester.requestFocus()
+        else modeFocusRequester.requestFocus()
+    }
 
     DisposableEffect(player) {
         val listener = object : Player.Listener {
@@ -116,7 +125,7 @@ fun TvRadioScreen() {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             Text("EM DIRETO", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Black)
-            ModeButton("TV", mode == TvRadioMode.TV) { mode = TvRadioMode.TV }
+            ModeButton("TV", mode == TvRadioMode.TV, modeFocusRequester) { mode = TvRadioMode.TV }
             ModeButton("Rádio", mode == TvRadioMode.RADIO) { mode = TvRadioMode.RADIO }
             Spacer(Modifier.weight(1f))
             Text(if (mode == TvRadioMode.RADIO) "KM RADIO" else "KM TV", color = Color(0xFFFF9AA0), fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -129,10 +138,7 @@ fun TvRadioScreen() {
                     update = { it.player = player },
                     modifier = Modifier.fillMaxSize()
                 )
-                Text("Voltar", Modifier.align(Alignment.TopStart).padding(14.dp)
-                    .clip(RoundedCornerShape(8.dp)).background(Color(0xAA111111))
-                    .clickable { fullscreen = false }.padding(horizontal = 14.dp, vertical = 9.dp)
-                    .focusable(), color = Color.White)
+                ModeButton("Voltar", false, fullscreenBackFocusRequester) { fullscreen = false }
             }
         } else {
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -181,13 +187,14 @@ fun TvRadioScreen() {
 }
 
 @Composable
-private fun ModeButton(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun ModeButton(label: String, selected: Boolean, focusRequester: FocusRequester? = null, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(10.dp)
     Box(
         Modifier.clip(shape)
             .background(if (selected) Color(0xFF3A1117) else TvPanel)
             .then(if (focused) Modifier.border(2.dp, Color.White, shape) else Modifier)
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick).focusable()
             .padding(horizontal = 14.dp, vertical = 9.dp),
