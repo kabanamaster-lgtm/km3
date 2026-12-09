@@ -51,14 +51,15 @@ fun MusicScreen(section: MusicSection, onTrackSelected: (MusicTrack) -> Unit) {
     val state by model.state.collectAsStateWithLifecycle()
     var activeSection by remember(section) { mutableStateOf(section) }
     var searchCategory by remember { mutableStateOf("Músicas") }
-    BackHandler(enabled = state.detailTitle != null) { model.clearDetail() }
+    val detailTitle = state.detailTitle
+    BackHandler(enabled = detailTitle != null) { model.clearDetail() }
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        if (state.detailTitle != null) {
+        if (detailTitle != null) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 SectionButton("‹ Voltar", false) { model.clearDetail() }
                 Column {
-                    Text(state.detailTitle, color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                    Text(detailTitle, color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
                     Text(state.detailSubtitle, color = Color.LightGray, fontSize = 12.sp)
                 }
             }
