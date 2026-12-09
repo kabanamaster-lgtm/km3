@@ -14,9 +14,10 @@ import java.net.URL
  * YouTube's unofficial Innertube interface can change at any time.
  */
 class YouTubeStreamResolver {
-    private data class Client(val name: String, val version: String, val userAgent: String)
+    private data class Client(val name: String, val version: String, val userAgent: String, val host: String = "www.youtube.com")
 
     private val clients = listOf(
+        Client("ANDROID_MUSIC", "7.29.52", "com.google.android.apps.youtube.music/7.29.52 (Linux; U; Android 14)", "music.youtube.com"),
         Client("ANDROID", "19.09.37", "com.google.android.youtube/19.09.37 (Linux; U; Android 14) gzip"),
         Client("IOS", "19.45.4", "com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 18_0 like Mac OS X)"),
         Client("WEB_REMIX", "1.20241202.01.00", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36")
@@ -44,7 +45,7 @@ class YouTubeStreamResolver {
     }
 
     private fun resolveWithClient(videoId: String, client: Client): String? {
-        val connection = (URL("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
+        val connection = (URL("https://${client.host}/youtubei/v1/player?prettyPrint=false")
             .openConnection() as HttpURLConnection)
         try {
             connection.requestMethod = "POST"
@@ -53,10 +54,17 @@ class YouTubeStreamResolver {
             connection.doOutput = true
             connection.setRequestProperty("Content-Type", "application/json")
             connection.setRequestProperty("User-Agent", client.userAgent)
-            connection.setRequestProperty("Origin", "https://www.youtube.com")
-            connection.setRequestProperty("Referer", "https://www.youtube.com/")
+            connection.setRequestProperty("Origin", "https://${client.host}")
+            connection.setRequestProperty("Referer", "https://${client.host}/")
             val body = JSONObject().apply {
                 put("videoId", videoId)
+                put("contentCheckOk", true)
+                put("racyCheckOk", true)
+                put("playbackContext", JSONObject().apply {
+                    put("contentPlaybackContext", JSONObject().apply {
+                        put("html5Preference", "HTML5_PREF_WANTS")
+                    })
+                })
                 put("context", JSONObject().apply {
                     put("client", JSONObject().apply {
                         put("clientName", client.name)
@@ -88,7 +96,8 @@ class YouTubeStreamResolver {
                     val item = formats.optJSONObject(index) ?: continue
                     val mime = item.optString("mimeType")
                     val directUrl = item.optString("url")
-                    if (mime.startsWith("audio/") && directUrl.startsWith("https://")) {
+                    if (mime.startsWith("audio/") && directUrl.startsWith("https://") &&
+                        runCatching { URL(directUrl).host.isNotBlank() }.getOrDefault(false)) {
                         add(
                             Triple(
                                 directUrl,
