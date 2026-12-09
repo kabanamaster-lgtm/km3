@@ -6,6 +6,17 @@ data class MusicTrack(
 ) {
     val favoriteKey: String get() = "$id:$title:$artist"
 }
+
+data class MusicArtist(
+    val id: String, val name: String, val pictureUrl: String,
+    val albumCount: Int = 0
+)
+
+data class MusicAlbum(
+    val id: String, val title: String, val artist: String, val coverUrl: String,
+    val trackCount: Int = 0
+)
+
 data class MusicCollection(
     val id: String, val title: String, val subtitle: String, val coverUrl: String,
     val kind: CollectionKind
