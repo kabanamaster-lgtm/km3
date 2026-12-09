@@ -75,6 +75,7 @@ fun MediaScreen(kind: MediaKind) {
     var episodes by remember { mutableStateOf<List<MediaEpisode>>(emptyList()) }
     var selectedEpisode by remember { mutableStateOf<MediaEpisode?>(null) }
     var sourceResults by remember { mutableStateOf<List<AddonStreamResult>>(emptyList()) }
+    var sourceRequestId by remember { mutableStateOf("") }
     var playingCandidate by remember { mutableStateOf<StremioStreamCandidate?>(null) }
     var torrentPlayback by remember { mutableStateOf<Pair<Torrent, Long>?>(null) }
     var torrentLoading by remember { mutableStateOf(false) }
@@ -174,7 +175,7 @@ fun MediaScreen(kind: MediaKind) {
                 torrentError = ""
             }
             selectedSeason != null -> { selectedSeason = null; episodes = emptyList() }
-            selected != null -> { selected = null; detail = null }
+            selected != null -> { sourceRequestId = ""; selected = null; detail = null }
             searching -> { searching = false; query = ""; loadCategory(selectedCategory) }
         }
     }
@@ -305,10 +306,23 @@ fun MediaScreen(kind: MediaKind) {
                             sourceLoading = true
                             error = ""
                             val contentId = if (isSeries) "$imdbId:${selectedSeason}:${selectedEpisode?.number}" else imdbId!!
+                            sourceRequestId = contentId
                             scope.launch {
-                                sourceResults = addonRepository.findStreams(if (isSeries) "series" else "movie", contentId)
-                                sourceLoading = false
-                                if (sourceResults.all { it.candidates.isEmpty() }) error = "Nenhuma fonte devolvida pelos addons ativos. Verifica a configuração e tenta novamente."
+                                val completedResults = addonRepository.findStreams(
+                                    if (isSeries) "series" else "movie",
+                                    contentId
+                                ) { result ->
+                                    if (sourceRequestId == contentId && selected?.id == selectedMedia.id) {
+                                        sourceResults = sourceResults.filterNot { it.addonId == result.addonId } + result
+                                    }
+                                }
+                                if (sourceRequestId == contentId && selected?.id == selectedMedia.id) {
+                                    sourceResults = completedResults
+                                    sourceLoading = false
+                                    if (completedResults.all { it.candidates.isEmpty() }) {
+                                        error = "Nenhuma fonte devolvida pelos addons ativos. Verifica a configuração e tenta novamente."
+                                    }
+                                }
                             }
                         }
                         if (isSeries && selectedEpisode == null) {
