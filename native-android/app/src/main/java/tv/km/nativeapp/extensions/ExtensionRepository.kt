@@ -44,13 +44,13 @@ class ExtensionRepository(context: Context) {
             id = "opensubtitles", name = "OpenSubtitles", description = "Legendas de filmes e episódios. Serviço integrado e obrigatório.",
             type = ExtensionType.KM_PLUGIN, enabledByDefault = true, locked = true,
             endpoint = "https://opensubtitles-v3.strem.io",
-            status = "Integrado — pesquisa e reprodução ainda por ligar ao player"
+            status = "Integrado — pesquisa e faixa selecionada enviada ao Media3; validação em dispositivo pendente"
         ),
         ExtensionEntry(
             id = "torrentio", name = "Torrentio", description = "Addon Stremio para descoberta de fontes. Desligado por defeito.",
             type = ExtensionType.STREMIO_ADDON, enabledByDefault = false,
             endpoint = "https://torrentio.strem.fun",
-            status = "Pré-instalado — requer configuração e ativação"
+            status = "Pré-instalado — consulta manifest/streams; fontes magnet ainda necessitam de resolvedor torrent/debrid"
         )
     )
 
