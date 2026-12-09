@@ -95,7 +95,7 @@ class StremioAddonRepository(
                 val quality = Regex("(?i)(2160p|4k|1080p|720p|480p)").find(title)?.value?.uppercase() ?: "Desconhecida"
                 val fileName = row.optString("fileName").takeIf { it.isNotBlank() && it != "null" }
                 val fileIndex = row.optInt("fileIdx", -1)
-                val titleSeeders = Regex("(?i)(?:👤|seeders?\\s*[:=]?\\s*)(\\d+)").find(title)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+                val titleSeeders = Regex("(?i)(?:👤\\s*|seeders?\\s*[:=]?\\s*)(\\d+)").find(title)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
                 val seeders = row.optInt("seeders", titleSeeders).coerceAtLeast(0)
                 val torrentUri = when {
                     streamUrl?.startsWith("magnet:") == true -> streamUrl
