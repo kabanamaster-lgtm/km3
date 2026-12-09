@@ -70,6 +70,7 @@ fun MediaScreen(kind: MediaKind) {
     var tokenEditor by remember { mutableStateOf(!repository.configured()) }
 
     fun loadCategory(category: String) {
+        error = ""
         selectedCategory = category
         selected = null
         loading = true
@@ -83,6 +84,7 @@ fun MediaScreen(kind: MediaKind) {
     }
 
     fun openItem(item: MediaItem) {
+        error = ""
         selected = item
         detail = null
         selectedSeason = null
@@ -109,7 +111,7 @@ fun MediaScreen(kind: MediaKind) {
     }
     BackHandler(enabled = selected != null || searching) { back() }
 
-    LaunchedEffect(kind, selectedCategory, repository.configured()) {
+    LaunchedEffect(kind, repository.configured()) {
         if (repository.configured() && selected == null && !searching) loadCategory(selectedCategory)
     }
 
@@ -126,6 +128,7 @@ fun MediaScreen(kind: MediaKind) {
                 decorationBox = { inner -> if (query.isEmpty()) Text("Pesquisar ${if (isSeries) "séries" else "filmes"}", color = Color.Gray, fontSize = 14.sp); inner() }
             )
             MediaAction("PESQUISAR", enabled = query.isNotBlank()) {
+                error = ""
                 searching = true
                 selected = null
                 loading = true
