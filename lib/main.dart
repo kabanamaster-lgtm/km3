@@ -490,20 +490,33 @@ class _CardBtnState extends State<_CardBtn> {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 120),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(widget.radius),
-            border: Border.all(
-              color: _focus
-                  ? kBlueSoft.withOpacity(0.85)
-                  : (widget.active
-                      ? kBluePrimary
-                      : kBlueSoft.withOpacity(0.2)),
-              width: _focus ? 1.8 : (widget.active ? 1.8 : 1.0),
+        child: AnimatedScale(
+          scale: _focus ? 1.035 : 1.0,
+          duration: const Duration(milliseconds: 150),
+          curve: Curves.easeOutCubic,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 150),
+            curve: Curves.easeOutCubic,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(widget.radius),
+              border: Border.all(
+                color: _focus
+                    ? kBlueSoft.withOpacity(0.95)
+                    : (widget.active
+                        ? kBluePrimary
+                        : kBlueSoft.withOpacity(0.2)),
+                width: _focus ? 2.0 : (widget.active ? 1.8 : 1.0),
+              ),
+              boxShadow: _focus
+                  ? [BoxShadow(
+                      color: kBluePrimary.withOpacity(0.22),
+                      blurRadius: 16,
+                      spreadRadius: 1,
+                    )]
+                  : const [],
             ),
+            child: widget.child,
           ),
-          child: widget.child,
         ),
       ),
     );
@@ -8508,7 +8521,10 @@ Future<void> activateForTab() async {
       final playableChannels = <_KMTvChannel>[];
       var validatedCount = 0;
       while (validatedCount < candidates.length && playableChannels.isEmpty) {
-        final batchSize = radioMode ? 6 : 12;
+        // Validate a small first wave so the TV list becomes interactive
+        // as soon as the first working channels respond. Remaining sources
+        // continue in background batches after the first playable result.
+        final batchSize = radioMode ? 3 : 4;
         final batch = candidates.skip(validatedCount).take(batchSize).toList();
         if (batch.isEmpty) break;
         final checks = await Future.wait(batch.map(_isPlayableStream));
