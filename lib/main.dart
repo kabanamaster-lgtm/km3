@@ -8395,7 +8395,7 @@ Future<void> activateForTab() async {
     if (mounted) setState(() { _loading = true; _message = null; });
     try {
       // Atualizar apenas a lista M3U de canais de TV e rádios.
-      final playlistResponse = await _client.get(Uri.parse(_m3uUrl)).timeout(const Duration(seconds: 30));
+      final playlistResponse = await _client.get(Uri.parse(_m3uUrl)).timeout(const Duration(seconds: 10));
       if (playlistResponse.statusCode < 200 || playlistResponse.statusCode >= 300) throw Exception('M3U HTTP error');
       final channels = <_KMTvChannel>[];
       final radioSearchCatalog = <_KMTvChannel>[];
@@ -8548,7 +8548,7 @@ Future<void> activateForTab() async {
     final controller = VideoPlayerController.networkUrl(Uri.parse(_channels[index].url), videoPlayerOptions: VideoPlayerOptions(allowBackgroundPlayback: false));
     _player = controller;
     try {
-      await controller.initialize().timeout(const Duration(seconds: 35));
+      await controller.initialize().timeout(const Duration(seconds: 18));
       if (!mounted || _player != controller) { await controller.dispose(); return; }
       await controller.setVolume(_muted ? 0 : 1);
       await controller.play();
