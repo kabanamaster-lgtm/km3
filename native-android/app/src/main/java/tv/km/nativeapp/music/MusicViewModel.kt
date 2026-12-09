@@ -29,7 +29,7 @@ data class MusicUiState(
 )
 
 class MusicViewModel(
-    private val repository: DeezerMusicRepository,
+    private val repository: MusicCatalogRepository,
     private val lyricsRepository: LrclibRepository
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(MusicUiState(loading = true))
@@ -76,7 +76,7 @@ class MusicViewModel(
                 throw error
             } catch (error: Exception) {
                 mutableState.value = mutableState.value.copy(loading = false,
-                    error = error.message ?: "Falha na pesquisa Deezer.")
+                    error = error.message ?: "Falha na pesquisa musical.")
             }
         }
     }
