@@ -86,6 +86,7 @@ fun MediaScreen(kind: MediaKind) {
     var subtitleMatches by remember { mutableStateOf<List<OpenSubtitleMatch>>(emptyList()) }
     var selectedSubtitle by remember { mutableStateOf<OpenSubtitleMatch?>(null) }
     var subtitleLoading by remember { mutableStateOf(false) }
+    var subtitleRequestId by remember { mutableStateOf(0) }
     var subtitleWarning by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
@@ -141,12 +142,15 @@ fun MediaScreen(kind: MediaKind) {
         error = ""
         sourceRequestId = ""
         sourceLoading = false
+        subtitleRequestId += 1
+        subtitleLoading = false
         playingCandidate = null
         selected = item
         selectedEpisode = null
         sourceResults = emptyList()
         subtitleMatches = emptyList()
         selectedSubtitle = null
+        subtitleWarning = ""
         detail = null
         selectedSeason = null
         selectedEpisode = null
@@ -340,18 +344,31 @@ fun MediaScreen(kind: MediaKind) {
                             selectedSubtitle = null
                             subtitleWarning = ""
                             subtitleLoading = true
+                            val requestId = subtitleRequestId + 1
+                            subtitleRequestId = requestId
+                            val requestedMediaId = selectedMedia.id
+                            val requestedEpisodeId = selectedEpisode?.id
                             val subtitleId = if (isSeries) "$imdbId:${selectedSeason}:${selectedEpisode?.number}" else imdbId!!
                             val subtitleSource = sourceResults.flatMap { it.candidates }.firstOrNull()
                             val directUrl = subtitleSource?.takeIf { it.directlyPlayable }?.url
                             scope.launch {
-                                runCatching {
+                                val result = runCatching {
                                     subtitlesRepository.search(if (isSeries) "series" else "movie", subtitleId, directUrl, subtitleSource?.fileName)
-                                }.onSuccess {
-                                    subtitleMatches = it.subtitles
-                                    subtitleWarning = it.warning.orEmpty()
-                                    if (it.subtitles.isEmpty()) error = "O OpenSubtitles não devolveu legendas para este título/episódio."
-                                }.onFailure { error = it.message ?: "Falha na pesquisa OpenSubtitles." }
-                                subtitleLoading = false
+                                }
+                                val stillCurrent = subtitleRequestId == requestId &&
+                                    selected?.id == requestedMediaId && selectedEpisode?.id == requestedEpisodeId
+                                if (stillCurrent) {
+                                    result.onSuccess {
+                                        subtitleMatches = it.subtitles
+                                        subtitleWarning = it.warning.orEmpty()
+                                        // Prefer PT-PT, then PT-BR, then English. Other languages remain manual-only.
+                                        selectedSubtitle = it.subtitles.firstOrNull {
+                                            it.language != tv.km.nativeapp.extensions.SubtitleLanguage.OTHER
+                                        }
+                                        if (it.subtitles.isEmpty()) error = "O OpenSubtitles não devolveu legendas para este título/episódio."
+                                    }.onFailure { error = it.message ?: "Falha na pesquisa OpenSubtitles." }
+                                    subtitleLoading = false
+                                }
                             }
                         }
                     }
@@ -423,6 +440,12 @@ fun MediaScreen(kind: MediaKind) {
                                 MediaAction("T${season.number}  •  ${season.episodes} EP") {
                                     sourceRequestId = ""
                                     sourceLoading = false
+                                    subtitleRequestId += 1
+                                    subtitleLoading = false
+                                    subtitleMatches = emptyList()
+                                    selectedSubtitle = null
+                                    subtitleWarning = ""
+                                    selectedEpisode = null
                                     sourceResults = emptyList()
                                     selectedSeason = season.number
                                     loading = true
@@ -447,6 +470,11 @@ fun MediaScreen(kind: MediaKind) {
                                 .clickable {
                                     sourceRequestId = ""
                                     sourceLoading = false
+                                    subtitleRequestId += 1
+                                    subtitleLoading = false
+                                    subtitleMatches = emptyList()
+                                    selectedSubtitle = null
+                                    subtitleWarning = ""
                                     selectedEpisode = episode
                                     sourceResults = emptyList()
                                 }
