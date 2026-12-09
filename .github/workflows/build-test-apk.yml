@@ -1,9 +1,6 @@
 name: KM Android TEST APK
 
 on:
-  push:
-    branches:
-      - km-player-startup-fix-20261208
   workflow_dispatch:
 
 concurrency:
