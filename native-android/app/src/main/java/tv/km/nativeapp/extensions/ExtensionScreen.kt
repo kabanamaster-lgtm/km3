@@ -20,6 +20,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -27,6 +28,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -48,6 +51,8 @@ fun ExtensionScreen() {
     var p2pEnabled by remember {
         mutableStateOf(torrentPreferences.getBoolean("p2p_enabled", false))
     }
+    val p2pFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) { p2pFocusRequester.requestFocus() }
     val entries = remember(revision, repository) { repository.entries() }
     val kmPlugins = entries.filter { it.type == ExtensionType.KM_PLUGIN }
     val stremioAddons = entries.filter { it.type == ExtensionType.STREMIO_ADDON }
@@ -90,7 +95,8 @@ fun ExtensionScreen() {
                             p2pEnabled = enabled
                             if (!enabled) TorrentPlaybackController.stopAndPauseSession()
                         },
-                        modifier = Modifier.onFocusChanged { p2pSwitchFocused = it.isFocused }
+                        modifier = Modifier.focusRequester(p2pFocusRequester)
+                            .onFocusChanged { p2pSwitchFocused = it.isFocused }
                             .then(if (p2pSwitchFocused) Modifier.border(2.dp, Color.White, CircleShape) else Modifier)
                     )
                 }
