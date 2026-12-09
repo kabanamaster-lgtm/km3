@@ -96,7 +96,7 @@ fun KMNativeApp() {
             ) {
                 KMLogo()
                 Row(
-                    Modifier.weight(1f).horizontalScroll(rememberScrollState()).focusGroup(),
+                    Modifier.weight(1f).horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
