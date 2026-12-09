@@ -80,7 +80,13 @@ class OpenSubtitlesRepository {
         // valid IMDb/episode matches. Retry without the hash before declaring no results.
         var hashFallback = false
         val rows = if (hash != null) {
-            val hashedRows = runCatching { requestRows(includeHash = true) }.getOrNull()
+            val hashedRows = try {
+                requestRows(includeHash = true)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
             if (hashedRows == null || hashedRows.length() == 0) {
                 hashFallback = true
                 requestRows(includeHash = false)
