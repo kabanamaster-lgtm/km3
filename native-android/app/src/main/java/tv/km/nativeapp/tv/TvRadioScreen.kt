@@ -63,14 +63,26 @@ fun TvRadioScreen() {
     var message by remember { mutableStateOf<String?>(null) }
     var isPlaying by remember { mutableStateOf(false) }
     var fullscreen by remember { mutableStateOf(false) }
+    var videoFocused by remember { mutableStateOf(false) }
+    var wasFullscreen by remember { mutableStateOf(false) }
     val modeFocusRequester = remember { FocusRequester() }
+    val videoFocusRequester = remember { FocusRequester() }
     val radioFocusRequester = remember { FocusRequester() }
     val fullscreenBackFocusRequester = remember { FocusRequester() }
 
     LaunchedEffect(mode, fullscreen) {
-        if (fullscreen) fullscreenBackFocusRequester.requestFocus()
-        else if (mode == TvRadioMode.RADIO) radioFocusRequester.requestFocus()
-        else modeFocusRequester.requestFocus()
+        if (fullscreen) {
+            wasFullscreen = true
+            fullscreenBackFocusRequester.requestFocus()
+        } else if (mode == TvRadioMode.RADIO) {
+            radioFocusRequester.requestFocus()
+        } else if (wasFullscreen) {
+            // Return the remote focus to the video surface after leaving fullscreen.
+            videoFocusRequester.requestFocus()
+            wasFullscreen = false
+        } else {
+            modeFocusRequester.requestFocus()
+        }
     }
 
     DisposableEffect(player) {
@@ -145,7 +157,15 @@ fun TvRadioScreen() {
         } else {
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Column(Modifier.weight(1.65f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.Black)) {
+                    val videoShape = RoundedCornerShape(14.dp)
+                    Box(
+                        Modifier.weight(1f).fillMaxWidth().clip(videoShape).background(Color.Black)
+                            .then(if (videoFocused) Modifier.border(2.dp, Color.White, videoShape) else Modifier)
+                            .focusRequester(videoFocusRequester)
+                            .onFocusChanged { videoFocused = it.isFocused }
+                            .clickable { fullscreen = true }
+                            .focusable()
+                    ) {
                         AndroidView(
                             factory = { PlayerView(it).apply { this.player = player; useController = false } },
                             update = { it.player = player },
