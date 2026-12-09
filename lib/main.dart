@@ -7953,13 +7953,42 @@ class _KMTvScreenState extends State<KMTvScreen> {
       final playable = await _isPlayableStream(channel);
       if (!mounted) return;
       if (playable) {
-        final existing = _channels.indexWhere((item) => item.url == channel.url);
+        final existing = _channels.indexWhere((item) =>
+            item.url == channel.url ||
+            (channel.id.isNotEmpty && item.id == channel.id));
         if (existing >= 0) {
           index = existing;
-        } else {
-          if (_channels.length >= (radios ? 6 : 35)) {
-            _channels.removeLast();
+        } else if (radios) {
+          // Keep the six-station radio catalogue canonical and avoid showing
+          // two stream URLs for the same station.
+          final rank = _radioPopularityRank(channel);
+          const stationNames = <int, String>{
+            0: 'Comercial',
+            1: 'Mega Hits',
+            2: 'M80',
+            3: 'Antena 1',
+            4: 'Smooth FM',
+            5: 'Observador',
+          };
+          if (rank < 6) {
+            final sameStation = _channels.indexWhere(
+                (item) => _radioPopularityRank(item) == rank);
+            if (sameStation >= 0) {
+              index = sameStation;
+            } else {
+              _channels.add(_KMTvChannel(
+                name: stationNames[rank]!,
+                url: channel.url,
+                id: channel.id,
+                logo: channel.logo,
+                group: channel.group,
+              ));
+              index = _channels.length - 1;
+              widget.onStateChanged?.call();
+            }
           }
+        } else {
+          if (_channels.length >= 35) _channels.removeLast();
           _channels.add(channel);
           index = _channels.length - 1;
           widget.onStateChanged?.call();
