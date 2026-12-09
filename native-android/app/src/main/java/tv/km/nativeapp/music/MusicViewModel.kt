@@ -42,7 +42,7 @@ class MusicViewModel(
         viewModelScope.launch {
             mutableState.value = mutableState.value.copy(loading = true, error = null)
             try {
-                val chart = repository.portugalChart()
+                val chart = repository.portugalDiscovery()
                 val favorites = repository.favorites()
                 mutableState.value = mutableState.value.copy(chart = chart, favorites = favorites, loading = false, error = null)
             } catch (error: Exception) {
