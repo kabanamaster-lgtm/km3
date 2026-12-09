@@ -9112,14 +9112,32 @@ Future<void> activateForTab() async {
     return Focus(autofocus: !tv, onKeyEvent: (_, event) {
       if (event is KeyDownEvent) {
         final key = event.logicalKey;
+        if (key == LogicalKeyboardKey.mediaPlayPause) {
+          if (ready) unawaited(playing ? c!.pause() : c!.play());
+          return KeyEventResult.handled;
+        }
+        if (key == LogicalKeyboardKey.mediaPlay) {
+          if (ready && !playing) unawaited(c!.play());
+          return KeyEventResult.handled;
+        }
+        if (key == LogicalKeyboardKey.mediaPause ||
+            key == LogicalKeyboardKey.mediaStop) {
+          if (ready && playing) unawaited(c!.pause());
+          return KeyEventResult.handled;
+        }
+        if (key == LogicalKeyboardKey.mediaFastForward ||
+            key == LogicalKeyboardKey.mediaRewind) {
+          // Live TV streams do not expose a seekable timeline.
+          return KeyEventResult.handled;
+        }
         final confirm = key == LogicalKeyboardKey.select ||
             key == LogicalKeyboardKey.enter ||
             key == LogicalKeyboardKey.numpadEnter ||
             key == LogicalKeyboardKey.gameButtonA ||
             key == LogicalKeyboardKey.space;
         if (confirm) {
-          // OK no comando alterna do vídeo ampliado para a janela normal.
-          unawaited(_returnToChannels());
+          // OK mantém a emissão em fullscreen; é o botão Back que regressa
+          // à lista sem interromper a reprodução.
           return KeyEventResult.handled;
         }
         if (key == LogicalKeyboardKey.arrowRight ||
