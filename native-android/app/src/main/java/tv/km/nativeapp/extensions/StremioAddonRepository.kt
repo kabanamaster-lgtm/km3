@@ -113,8 +113,10 @@ class StremioAddonRepository(
                 StremioStreamCandidate(entry.id, entry.name, title, streamUrl, infoHash, quality, direct, torrentUri, fileIndex, fileName, seeders, externalUrl)
             }.distinctBy { it.url ?: it.torrentUri ?: it.infoHash ?: it.externalUrl }
                 .sortedWith(compareByDescending<StremioStreamCandidate> { it.directlyPlayable }
-                    .thenByDescending { it.seeders }
-                    .thenByDescending { qualityRank(it.quality) })
+                    // Prefer the requested 1080p profile, then 720p fallback.
+                    // 4K remains available but does not outrank a more compatible 1080p/720p source.
+                    .thenByDescending { qualityRank(it.quality) }
+                    .thenByDescending { it.seeders })
             AddonStreamResult(entry.id, entry.name, candidates)
         }
 
@@ -141,9 +143,9 @@ class StremioAddonRepository(
     }
 
     private fun qualityRank(value: String): Int = when (value) {
-        "2160P", "4K" -> 4
-        "1080P" -> 3
-        "720P" -> 2
+        "1080P" -> 4
+        "720P" -> 3
+        "2160P", "4K" -> 2
         "480P" -> 1
         else -> 0
     }
