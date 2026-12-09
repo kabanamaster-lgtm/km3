@@ -1883,6 +1883,19 @@ class _Action extends StatelessWidget {
   Widget build(BuildContext context) => Focus(
     autofocus: autofocus,
     canRequestFocus: !disabled,
+    onKeyEvent: (_, event) {
+      if (disabled || event is! KeyDownEvent) return KeyEventResult.ignored;
+      final key = event.logicalKey;
+      if (key == LogicalKeyboardKey.select ||
+          key == LogicalKeyboardKey.enter ||
+          key == LogicalKeyboardKey.numpadEnter ||
+          key == LogicalKeyboardKey.gameButtonA ||
+          key == LogicalKeyboardKey.space) {
+        onTap();
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    },
     child: Builder(builder: (context) {
       final focused = Focus.of(context).hasFocus;
       return AnimatedScale(
@@ -2913,7 +2926,9 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
 
   void _scheduleHide() {
     _hideTimer?.cancel();
-    if (!_playWhenReady || _starting || _switching) return;
+    // On Android TV, keep controls visible so remote focus never disappears
+    // while moving between seek, playback and option buttons.
+    if (widget.wideLayout || !_playWhenReady || _starting || _switching) return;
     _hideTimer = Timer(const Duration(seconds: 5), () {
       if (!mounted || !_playWhenReady || _starting || _switching) return;
       _playPauseFocusNode.unfocus();
