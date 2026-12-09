@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import tv.km.nativeapp.playback.MusicPlaybackState
 import tv.km.nativeapp.playback.MusicPlaybackController
 import tv.km.nativeapp.playback.ResolvedMusicQueueItem
 
@@ -34,7 +36,8 @@ data class MusicUiState(
     val error: String? = null,
     val playbackLoading: Boolean = false,
     val nowPlaying: MusicTrack? = null,
-    val playbackMessage: String? = null
+    val playbackMessage: String? = null,
+    val playback: MusicPlaybackState = MusicPlaybackState()
 )
 
 class MusicViewModel(
@@ -49,7 +52,22 @@ class MusicViewModel(
     private var queuePreparationJob: Job? = null
     private var playbackJob: Job? = null
 
-    init { refresh() }
+    init {
+        refresh()
+        viewModelScope.launch {
+            playbackController.state.collect { playback ->
+                mutableState.value = mutableState.value.copy(playback = playback)
+            }
+        }
+        viewModelScope.launch {
+            while (true) {
+                if (playbackController.state.value.queueSize > 0) {
+                    playbackController.refreshPosition()
+                }
+                delay(1000L)
+            }
+        }
+    }
 
     fun refresh() {
         viewModelScope.launch {
