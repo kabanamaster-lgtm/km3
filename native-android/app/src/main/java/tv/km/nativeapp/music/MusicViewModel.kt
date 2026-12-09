@@ -47,6 +47,7 @@ class MusicViewModel(
     val state: StateFlow<MusicUiState> = mutableState.asStateFlow()
     private var searchJob: Job? = null
     private var queuePreparationJob: Job? = null
+    private var playbackJob: Job? = null
 
     init { refresh() }
 
@@ -191,8 +192,9 @@ class MusicViewModel(
     }
 
     fun playTrack(track: MusicTrack, sourceQueue: List<MusicTrack> = listOf(track)) {
+        playbackJob?.cancel()
         queuePreparationJob?.cancel()
-        viewModelScope.launch {
+        playbackJob = viewModelScope.launch {
             mutableState.value = mutableState.value.copy(
                 playbackLoading = true, playbackMessage = "A preparar reprodução…", error = null
             )
@@ -211,9 +213,12 @@ class MusicViewModel(
                     playbackMessage = "A reproduzir • ${track.title}"
                 )
 
-                val followingTracks = sourceQueue
-                    .dropWhile { it.favoriteKey != track.favoriteKey }
-                    .drop(1).take(5)
+                val selectedIndex = sourceQueue.indexOfFirst { it.favoriteKey == track.favoriteKey }
+                val followingTracks = if (selectedIndex >= 0) {
+                    sourceQueue.drop(selectedIndex + 1).take(5)
+                } else {
+                    emptyList()
+                }
                 queuePreparationJob = viewModelScope.launch {
                     val followingItems = followingTracks.mapNotNull { candidate ->
                         runCatching {
