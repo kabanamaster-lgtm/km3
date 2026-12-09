@@ -25,14 +25,19 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.exoplayer.source.MergingMediaSource
+import androidx.media3.exoplayer.source.SingleSampleMediaSource
+import androidx.media3.datasource.DefaultDataSource
+import com.github.se_bastiaan.torrentstream.Torrent
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 
 @Composable
-fun NativeMediaPlayerScreen(url: String, title: String, subtitleUrl: String? = null, subtitleFormat: String? = null, subtitleLanguage: String? = null, onBack: () -> Unit) {
+fun NativeMediaPlayerScreen(url: String, title: String, subtitleUrl: String? = null, subtitleFormat: String? = null, subtitleLanguage: String? = null, torrent: Torrent? = null, torrentFileSize: Long = 0L, onBack: () -> Unit) {
     val context = LocalContext.current
     var playbackError by remember(url) { mutableStateOf("") }
-    val player = remember(url) {
+    val player = remember(url, torrent) {
         ExoPlayer.Builder(context).build().apply {
             val subtitleConfig = subtitleUrl?.let { address ->
                 val mime = when (subtitleFormat?.lowercase()) {
@@ -47,10 +52,34 @@ fun NativeMediaPlayerScreen(url: String, title: String, subtitleUrl: String? = n
                     .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
                     .build()
             }
-            val mediaItem = MediaItem.Builder().setUri(url).apply {
-                if (subtitleConfig != null) setSubtitleConfigurations(listOf(subtitleConfig))
-            }.build()
-            setMediaItem(mediaItem)
+            if (torrent != null) {
+                val file = torrent.videoFile
+                val mime = when (file.extension.lowercase()) {
+                    "mp4", "m4v" -> "video/mp4"
+                    "mkv" -> "video/x-matroska"
+                    "webm" -> "video/webm"
+                    "avi" -> "video/x-msvideo"
+                    "mov" -> "video/quicktime"
+                    "ts", "m2ts" -> "video/mp2t"
+                    else -> null
+                }
+                val item = MediaItem.Builder().setUri(Uri.parse("km-torrent://stream/\u0024{Uri.encode(file.name)}"))
+                    .apply { if (mime != null) setMimeType(mime) }.build()
+                val videoSource = ProgressiveMediaSource.Factory(
+                    TorrentMediaDataSource.Factory(torrent, torrentFileSize)
+                ).createMediaSource(item)
+                val combined = if (subtitleConfig != null) {
+                    val subtitleSource = SingleSampleMediaSource.Factory(DefaultDataSource.Factory(context))
+                        .createMediaSource(subtitleConfig, C.TIME_UNSET)
+                    MergingMediaSource(videoSource, subtitleSource)
+                } else videoSource
+                setMediaSource(combined)
+            } else {
+                val mediaItem = MediaItem.Builder().setUri(url).apply {
+                    if (subtitleConfig != null) setSubtitleConfigurations(listOf(subtitleConfig))
+                }.build()
+                setMediaItem(mediaItem)
+            }
             prepare()
             playWhenReady = true
             addListener(object : Player.Listener {
@@ -62,7 +91,10 @@ fun NativeMediaPlayerScreen(url: String, title: String, subtitleUrl: String? = n
     }
     BackHandler { onBack() }
     DisposableEffect(player) {
-        onDispose { player.release() }
+        onDispose {
+            player.release()
+            if (torrent != null) TorrentPlaybackController.stop()
+        }
     }
     Dialog(
         onDismissRequest = onBack,
