@@ -69,6 +69,7 @@ fun TvRadioScreen() {
     val videoFocusRequester = remember { FocusRequester() }
     val radioFocusRequester = remember { FocusRequester() }
     val fullscreenBackFocusRequester = remember { FocusRequester() }
+    val firstChannelFocusRequester = remember { FocusRequester() }
 
     LaunchedEffect(mode, fullscreen) {
         if (fullscreen) {
@@ -82,6 +83,14 @@ fun TvRadioScreen() {
             radioFocusRequester.requestFocus()
         } else {
             modeFocusRequester.requestFocus()
+        }
+    }
+
+    LaunchedEffect(mode, fullscreen, channels.size) {
+        // Once the channel list is available, put DPAD focus on its first
+        // actionable row so the remote can immediately browse the lineup.
+        if (!fullscreen && channels.isNotEmpty()) {
+            firstChannelFocusRequester.requestFocus()
         }
     }
 
@@ -209,7 +218,11 @@ fun TvRadioScreen() {
                     } else {
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             itemsIndexed(channels, key = { _, item -> item.id }) { index, channel ->
-                                ChannelRow(channel, selected == index) { playChannel(index) }
+                                ChannelRow(
+                                    channel = channel,
+                                    selected = selected == index,
+                                    focusRequester = if (index == 0) firstChannelFocusRequester else null
+                                ) { playChannel(index) }
                             }
                         }
                     }
@@ -238,13 +251,14 @@ private fun ModeButton(label: String, selected: Boolean, focusRequester: FocusRe
 }
 
 @Composable
-private fun ChannelRow(channel: LiveChannel, selected: Boolean, onClick: () -> Unit) {
+private fun ChannelRow(channel: LiveChannel, selected: Boolean, focusRequester: FocusRequester? = null, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(10.dp)
     Row(
         Modifier.fillMaxWidth().clip(shape)
             .background(if (selected) Color(0xFF351014) else Color(0xFF202020))
             .then(if (focused) Modifier.border(2.dp, Color.White, shape) else Modifier)
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick).focusable()
             .padding(horizontal = 10.dp, vertical = 8.dp),
