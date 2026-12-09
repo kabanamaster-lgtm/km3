@@ -1,6 +1,7 @@
 package tv.km.nativeapp.media
 
 import android.view.ViewGroup
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -19,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -27,12 +29,28 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 
 @Composable
-fun NativeMediaPlayerScreen(url: String, title: String, onBack: () -> Unit) {
+fun NativeMediaPlayerScreen(url: String, title: String, subtitleUrl: String? = null, subtitleFormat: String? = null, subtitleLanguage: String? = null, onBack: () -> Unit) {
     val context = LocalContext.current
     var playbackError by remember(url) { mutableStateOf("") }
     val player = remember(url) {
         ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(url))
+            val subtitleConfig = subtitleUrl?.let { address ->
+                val mime = when (subtitleFormat?.lowercase()) {
+                    "srt" -> "application/x-subrip"
+                    "vtt", "webvtt" -> "text/vtt"
+                    "ass", "ssa" -> "text/x-ssa"
+                    else -> "application/x-subrip"
+                }
+                MediaItem.SubtitleConfiguration.Builder(Uri.parse(address))
+                    .setMimeType(mime)
+                    .setLanguage(subtitleLanguage ?: "und")
+                    .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                    .build()
+            }
+            val mediaItem = MediaItem.Builder().setUri(url).apply {
+                if (subtitleConfig != null) setSubtitleConfigurations(listOf(subtitleConfig))
+            }.build()
+            setMediaItem(mediaItem)
             prepare()
             playWhenReady = true
             addListener(object : Player.Listener {
