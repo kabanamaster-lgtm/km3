@@ -17,6 +17,17 @@ data class MusicAlbum(
     val trackCount: Int = 0
 )
 
+enum class PlaylistProvenance { YOUTUBE_MUSIC_EDITORIAL, YOUTUBE_CHARTS, ARTIST_OFFICIAL, UNVERIFIED }
+
+data class MusicPlaylist(
+    val id: String,
+    val title: String,
+    val curator: String,
+    val coverUrl: String,
+    val trackCount: Int = 0,
+    val provenance: PlaylistProvenance = PlaylistProvenance.UNVERIFIED
+)
+
 data class MusicCollection(
     val id: String, val title: String, val subtitle: String, val coverUrl: String,
     val kind: CollectionKind
@@ -39,4 +50,6 @@ interface MusicCatalogRepository {
     suspend fun albumTracks(albumId: String): List<MusicTrack>
     suspend fun favorites(): List<MusicTrack>
     suspend fun toggleFavorite(track: MusicTrack): List<MusicTrack>
+    suspend fun searchPlaylists(query: String): List<MusicPlaylist> = emptyList()
+    suspend fun playlistTracks(playlistId: String): List<MusicTrack> = emptyList()
 }
