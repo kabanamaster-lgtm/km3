@@ -49,9 +49,14 @@ class TvRadioRepository(
         lines.forEach { raw ->
             val line = raw.trim()
             if (line.startsWith("#EXTINF", ignoreCase = true)) {
-                fun attr(key: String): String =
-                    Regex("""$key="([^"]*)""", RegexOption.IGNORE_CASE)
-                        .find(line)?.groupValues?.getOrNull(1).orEmpty()
+                fun attr(key: String): String {
+                    val marker = "$key=\\\""
+                    val start = line.indexOf(marker, ignoreCase = true)
+                    if (start < 0) return ""
+                    val valueStart = start + marker.length
+                    val end = line.indexOf('"', valueStart)
+                    return if (end >= valueStart) line.substring(valueStart, end) else ""
+                }
                 id = attr("tvg-id")
                 logo = attr("tvg-logo")
                 group = attr("group-title")
