@@ -5529,7 +5529,7 @@ class _HomeScreenState extends State<HomeScreen>
                       Text(t.artist,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: TextStyle(
                               color: Colors.white54, fontSize: tv ? 12.5 : 11)),
                     ],
                   ),
@@ -5946,7 +5946,7 @@ class _HomeScreenState extends State<HomeScreen>
             padding: const EdgeInsets.fromLTRB(3, 0, 3, 12),
             child: Row(
               children: [
-                const Expanded(
+                Expanded(
                   child: Text('EM DESTAQUE',
                     style: TextStyle(color: Colors.white70, fontSize: tv ? 13 : 11,
                       letterSpacing: 1.8, fontWeight: FontWeight.w900)),
@@ -6034,7 +6034,7 @@ class _HomeScreenState extends State<HomeScreen>
                                           Text(track.artist.toUpperCase(),
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
+                                            style: TextStyle(
                                               color: Colors.white70,
                                               fontSize: tv ? 12 : 9,
                                               letterSpacing: 1.1,
@@ -6043,7 +6043,7 @@ class _HomeScreenState extends State<HomeScreen>
                                           Text(track.title,
                                             maxLines: 2,
                                             overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
+                                            style: TextStyle(
                                               color: Colors.white,
                                               fontSize: tv ? 22 : 17,
                                               height: 1.05,
