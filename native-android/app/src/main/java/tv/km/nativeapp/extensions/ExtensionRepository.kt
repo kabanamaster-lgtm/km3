@@ -47,10 +47,16 @@ class ExtensionRepository(context: Context) {
             status = "Integrado — pesquisa e faixa selecionada enviada ao Media3; validação em dispositivo pendente"
         ),
         ExtensionEntry(
-            id = "torrentio", name = "Torrentio", description = "Addon Stremio para descoberta de fontes. Desligado por defeito.",
+            id = "torrentio", name = "Torrentio", description = "Addon Stremio para descoberta de fontes torrent. Desligado por defeito.",
             type = ExtensionType.STREMIO_ADDON, enabledByDefault = false,
             endpoint = "https://torrentio.strem.fun",
             status = "Pré-instalado — consulta manifest/streams e prepara reprodução magnet via motor torrent KM; validação em dispositivo pendente. Sem serviço debrid integrado."
+        ),
+        ExtensionEntry(
+            id = "watchhub", name = "WatchHub", description = "Addon oficial Stremio para descobrir onde filmes e séries estão disponíveis em serviços de streaming.",
+            type = ExtensionType.STREMIO_ADDON, enabledByDefault = false,
+            endpoint = "https://watchhub.strem.io",
+            status = "Pré-instalado — listado no diretório oficial Stremio; disponibilidade e compatibilidade de reprodução a validar."
         )
     )
 
