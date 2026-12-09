@@ -38,3 +38,33 @@ Shelf availability and ordering should be driven by returned catalog data and re
 - Preserve LRCLIB synced lyrics where matching is reliable; evaluate YouTube Music captions as an additional source only if licensing and synchronization behavior are acceptable.
 - Do not modify Movies, Series, TV or Radio as part of this music migration.
 - Do not package an APK until the full native app migration is complete and the user explicitly authorizes the final build.
+
+
+## Editorial authenticity and official YouTube Music playlists
+
+The user requires an end-to-end premium music experience, not a generic list of user-generated compilations.
+
+### Source trust policy
+- Prefer YouTube Music editorial/official destinations and shelves surfaced by the YouTube Music browse experience for the Portugal locale.
+- Do not treat a playlist as official merely because its title says "Official", "Hits", "New Releases", "80s" or "90s".
+- A playlist is eligible for the "official/editorial" shelves only when its origin/curator/channel metadata is verifiably YouTube Music, YouTube Charts, or a recognized official label/artist channel. Keep the provenance metadata with the playlist.
+- Exclude ordinary user-created playlists from editorial shelves. User-created playlists may appear only in a clearly separate community/user playlist area if that feature is later requested.
+- If official editorial provenance cannot be verified for a shelf, hide it or show a truthful fallback label; never fabricate official playlists or seed fixed playlist IDs as if they were current.
+
+### Dynamic refresh
+- Fetch editorial shelves and their continuation pages from YouTube Music at runtime; cache responses with bounded freshness and stale-while-revalidate behavior.
+- Refresh on app entry when stale, and provide pull/remote refresh; do not make a full network fetch block first paint.
+- Respect locale/region Portugal and surface actual availability. Editorial playlists, chart lists and release collections change over time; do not hardcode their contents.
+- Keep stable playlist IDs and provenance so saved items can be re-resolved when titles/artwork change.
+
+### Whole-app experience
+- Home: editorial shelves including New Releases, Pop Hits, current top hits, 80s, 90s, Rock, Dance/Electronic, Portuguese Hits and Chill, only when verified official/editorial data is available.
+- Search: rank tracks, artists, albums and official/editorial playlists; identify official artist/label sources and do not silently elevate user-made compilations.
+- Playlist detail: show source/curator, refreshed date, artwork, track list, play all, shuffle, queue and save.
+- Artist/album detail: official artist/album identity, releases, top tracks and related catalog navigation.
+- Library: local favorites and saved official playlists, with sync/refresh and graceful handling of removed content.
+- Player: queue continuity, artwork, synchronized lyrics, remote-friendly controls and clear current source.
+- Every list/detail surface must support D-pad focus, OK, Back and loading/error/empty states.
+
+### Licensing and reliability gate
+Do not vendor Mochy or InnertubeX GPL-3.0 source into KM. Before adding any GPL library dependency, make an explicit compatibility decision. Keep the catalog API behind an adapter so a separately licensed implementation can replace it. Verify the current upstream license and API contract before dependency integration.
