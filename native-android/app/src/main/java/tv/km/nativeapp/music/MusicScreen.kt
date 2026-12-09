@@ -79,6 +79,7 @@ fun MusicScreen(section: MusicSection, onTrackSelected: (MusicTrack) -> Unit) {
                 Text("Faixas", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 MusicTrackList(state.detailTracks, state.favorites, model, onTrackSelected, Modifier.weight(1f))
             }
+            state.error?.let { Text(it, color = Color(0xFFFF8A8A), fontSize = 12.sp) }
         } else {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             SectionButton("Início", activeSection == MusicSection.HOME) { activeSection = MusicSection.HOME }
