@@ -1654,7 +1654,7 @@ class KmMediaPoster extends StatelessWidget {
           errorWidget: (_, __, ___) => _fallback(),
         ) else _fallback(),
         Align(alignment: Alignment.bottomCenter, child: Container(height: landscape ? 58 : 70, decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Colors.black87])))),
-        Positioned(left: 7, right: 7, bottom: 8, child: Text(item.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontFamily: 'Arial', fontSize: tv ? 13 : 11, fontWeight: FontWeight.w800, shadows: [Shadow(color: Colors.black87, blurRadius: 1, offset: Offset(0, 0.5))]))),
+        Positioned(left: 7, right: 7, bottom: 8, child: Text(item.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.white, fontFamily: 'Arial', fontSize: tv ? 13 : 11, fontWeight: FontWeight.w800, shadows: const [Shadow(color: Colors.black87, blurRadius: 1, offset: Offset(0, 0.5))]))),
         if (item.rating > 0) Positioned(left: 7, top: 7, child: Container(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4), decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(7)), child: Text('★ ' + item.rating.toStringAsFixed(1), style: TextStyle(color: Colors.white, fontSize: tv ? 11 : 9)))),
         Positioned(right: 3, top: 2, child: Material(
           color: Colors.black.withOpacity(.62), shape: const CircleBorder(),
