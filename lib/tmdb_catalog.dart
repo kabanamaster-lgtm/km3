@@ -1793,8 +1793,8 @@ class _HeroState extends State<_Hero> {
                         mainAxisAlignment: MainAxisAlignment.center,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text('EM DESTAQUE', style: TextStyle(
-                            color: _accent, fontSize: 10,
+                          Text('EM DESTAQUE', style: TextStyle(
+                            color: _accent, fontSize: tv ? 13 : 10,
                             fontWeight: FontWeight.w900, letterSpacing: 1.4,
                           )),
                           const SizedBox(height: 8),
@@ -1815,7 +1815,7 @@ class _HeroState extends State<_Hero> {
                           const SizedBox(height: 10),
                           Text(item.overview, maxLines: tv ? 3 : 2,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(color: Colors.white70, fontSize: 11, height: 1.35)),
+                            style: TextStyle(color: Colors.white70, fontSize: tv ? 16 : 11, height: 1.4)),
                           const SizedBox(height: 14),
                           _Action(label: 'Ver detalhes', icon: Icons.play_arrow_rounded,
                             onTap: () => widget.onTap(item), autofocus: true),
@@ -1940,7 +1940,7 @@ class _Episode extends StatelessWidget {
                     style: TextStyle(
                       color: Colors.white,
                       fontWeight: FontWeight.w900,
-                      fontSize: tv ? 13 : 12,
+                      fontSize: tv ? 15 : 12,
                        height: 1.15,
                      ),
                   ),
@@ -1951,7 +1951,7 @@ class _Episode extends StatelessWidget {
                         : (e['overview'] ?? '').toString(),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white60, fontSize: 10, height: 1.2),
+                    style: TextStyle(color: Colors.white60, fontSize: tv ? 12 : 10, height: 1.3),
                   ),
                 ],
               ),
