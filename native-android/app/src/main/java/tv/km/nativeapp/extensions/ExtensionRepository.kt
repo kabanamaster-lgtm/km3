@@ -47,8 +47,8 @@ class ExtensionRepository(context: Context) {
             status = "Integrado — pesquisa e faixa selecionada enviada ao Media3; validação em dispositivo pendente"
         ),
         ExtensionEntry(
-            id = "torrentio", name = "Torrentio", description = "Addon Stremio para descoberta de fontes torrent. Desligado por defeito.",
-            type = ExtensionType.STREMIO_ADDON, enabledByDefault = false,
+            id = "torrentio", name = "Torrentio", description = "Addon Stremio para descoberta de fontes torrent. Ativo por defeito; reprodução P2P exige autorização.",
+            type = ExtensionType.STREMIO_ADDON, enabledByDefault = true,
             endpoint = "https://torrentio.strem.fun",
             status = "Pré-instalado — consulta manifest/streams e prepara reprodução magnet via motor torrent KM; validação em dispositivo pendente. Sem serviço debrid integrado."
         ),
