@@ -1338,7 +1338,7 @@ class _HomeScreenState extends State<HomeScreen>
           .timeout(const Duration(seconds: 5));
       final ranked = <MapEntry<int, KMTrack>>[];
       final queryCore = _normaliseVideoText(cleanQuery)
-          .replaceAll(RegExp(r'\\b(official|audio|video|music|song|songs|track|tracks)\\b'), ' ')
+          .replaceAll(RegExp(r'\b(official|audio|video|music|song|songs|track|tracks)\\b'), ' ')
           .replaceAll(RegExp(r'\s+'), ' ').trim();
       final wantedWords = queryCore.split(' ')
           .where((word) => word.length > 1).toSet();
@@ -1349,7 +1349,7 @@ class _HomeScreenState extends State<HomeScreen>
         final rawAuthor = v.author.trim();
         if (!_isAllowedMusicVideoDuration(v.duration) ||
             vid.length != 11 || rawTitle.isEmpty ||
-            RegExp(r'\\b(lyrics?|lyric video|karaoke|reaction|fan.?made|cover|nightcore|slowed|reverb|sped up|live concert|compilation|remix)\\b',
+            RegExp(r'\b(lyrics?|lyric video|karaoke|reaction|fan.?made|cover|nightcore|slowed|reverb|sped up|live concert|compilation|remix)\\b',
                 caseSensitive: false).hasMatch(rawTitle)) {
           order++;
           continue;
@@ -1366,12 +1366,12 @@ class _HomeScreenState extends State<HomeScreen>
         }
         final author = _normaliseVideoText(rawAuthor);
         final officialArtistChannel =
-            RegExp(r'\\b(official|vevo)\\b', caseSensitive: false).hasMatch(rawAuthor) ||
+            RegExp(r'\b(official|vevo)\\b', caseSensitive: false).hasMatch(rawAuthor) ||
             author.endsWith(' topic') ||
             (author.length > 3 && candidateTitle.contains(author));
         var score = (overlap * 100).round();
         if (officialArtistChannel) score += 45;
-        if (RegExp(r'\\b(official audio|official music video|audio oficial|video oficial)\\b',
+        if (RegExp(r'\b(official audio|official music video|audio oficial|video oficial)\\b',
             caseSensitive: false).hasMatch(rawTitle)) score += 25;
         final cover = v.thumbnails.highResUrl.isNotEmpty
             ? v.thumbnails.highResUrl
@@ -1700,7 +1700,7 @@ class _HomeScreenState extends State<HomeScreen>
                                       Text(
                                         urls[index] == KmStremioAddonSettings.hdhubManifest
                                             ? 'Integrado · 1.º'
-                                            : 'Opcional · 2.º',
+                                            : 'Integrado · 2.º',
                                         style: const TextStyle(color: Colors.greenAccent, fontSize: 10, fontWeight: FontWeight.w700),
                                       ),
                                       Switch(
