@@ -19,6 +19,9 @@ import tv.km.nativeapp.playback.ResolvedMusicQueueItem
 
 data class MusicUiState(
     val chart: List<MusicTrack> = emptyList(),
+    val discoveryArtists: List<MusicArtist> = emptyList(),
+    val newAlbums: List<MusicAlbum> = emptyList(),
+    val popularAlbums: List<MusicAlbum> = emptyList(),
     val searchResults: List<MusicTrack> = emptyList(),
     val artistResults: List<MusicArtist> = emptyList(),
     val albumResults: List<MusicAlbum> = emptyList(),
@@ -86,8 +89,44 @@ class MusicViewModel(
                     chart = chart, favorites = favorites, loading = false, error = null
                 )
                 launch {
-                    // Show the last known editorial rows immediately while the
-                    // repository refreshes them when the six-hour cache expires.
+                    // Fill the home screen with real YouTube Music catalogue entities.
+                    // Each shelf is published independently so one failed query does
+                    // not leave the entire TV home looking empty.
+                    val artists = try {
+                        repository.searchArtists("popular artists Portugal")
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                    if (artists.isNotEmpty()) {
+                        mutableState.value = mutableState.value.copy(discoveryArtists = artists.distinctBy { it.id }.take(12))
+                    }
+
+                    val freshAlbums = try {
+                        repository.searchAlbums("new albums Portugal")
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                    if (freshAlbums.isNotEmpty()) {
+                        mutableState.value = mutableState.value.copy(newAlbums = freshAlbums.distinctBy { it.id }.take(12))
+                    }
+
+                    val popularAlbums = try {
+                        repository.searchAlbums("popular albums Portugal")
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                    if (popularAlbums.isNotEmpty()) {
+                        mutableState.value = mutableState.value.copy(popularAlbums = popularAlbums.distinctBy { it.id }.take(12))
+                    }
+
+                    // Show cached editorial rows immediately, then refresh their
+                    // verified provenance-aware catalogue in the background.
                     val cachedEditorial = try {
                         repository.cachedEditorialPlaylists()
                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
