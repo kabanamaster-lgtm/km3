@@ -790,9 +790,23 @@ class _HomeScreenState extends State<HomeScreen>
       );
     });
     _boot();
+    unawaited(_detectTvDevice());
     Future.delayed(const Duration(seconds: 6), () {
       if (mounted) unawaited(_checkForUpdatesOnStartup());
     });
+  }
+
+  Future<void> _detectTvDevice() async {
+    try {
+      final detected = await _newPipeChannel
+          .invokeMethod<bool>('isTvDevice')
+          .timeout(const Duration(seconds: 4));
+      if (!mounted || detected == null || detected == _isTvDevice) return;
+      setState(() => _isTvDevice = detected);
+    } catch (_) {
+      // Keep the TV-first startup fallback if the native device probe is
+      // temporarily unavailable. The probe is retried on the next launch.
+    }
   }
 
   String _decodeHtmlEntities(String input) {
@@ -7353,8 +7367,11 @@ class _HomeScreenState extends State<HomeScreen>
 
   @override
   Widget build(BuildContext context) {
-    final tv = _isTvDevice;
     final mediaSize = MediaQuery.sizeOf(context);
+    // Wide tablets use the large-screen presentation, but remain touch-first:
+    // remote-only behavior continues to depend on the native TV detection.
+    final tv = _isTvDevice ||
+        (mediaSize.width >= 700 && mediaSize.width > mediaSize.height);
     final searchQuery = _searchCtrl.text.trim();
     final globalTvMatches = _tvScreenKey.currentState?.searchCatalog(searchQuery, radios: false) ?? const <_KMTvChannel>[];
     final globalRadioMatches = _tvScreenKey.currentState?.searchCatalog(searchQuery, radios: true) ?? const <_KMTvChannel>[];
