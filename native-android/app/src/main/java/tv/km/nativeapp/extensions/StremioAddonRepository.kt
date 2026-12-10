@@ -11,6 +11,9 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URLEncoder
 import java.net.URL
+import java.net.URI
+import java.net.InetAddress
+import java.security.MessageDigest
 
 data class StremioStreamCandidate(
     val addonId: String,
@@ -42,6 +45,82 @@ data class AddonStreamResult(
 class StremioAddonRepository(
     private val extensions: ExtensionRepository
 ) {
+    suspend fun installCustomAddon(rawAddress: String): ExtensionEntry = withContext(Dispatchers.IO) {
+        val supplied = rawAddress.trim()
+        require(supplied.startsWith("https://", ignoreCase = true)) {
+            "Por segurança, só são aceites addons com endereço HTTPS."
+        }
+        val parsed = URI(supplied)
+        val host = parsed.host?.takeIf { it.isNotBlank() }
+            ?: throw IllegalArgumentException("O endereço do addon não é válido.")
+        require(parsed.userInfo == null && parsed.port in listOf(-1, 443)) {
+            "O endereço do addon não pode incluir credenciais nem portas personalizadas."
+        }
+        require(!host.equals("localhost", true) && !host.endsWith(".local", true)) {
+            "O endereço aponta para uma rede local e não pode ser instalado."
+        }
+        val addresses = try { InetAddress.getAllByName(host) } catch (_: Exception) {
+            throw IllegalArgumentException("Não foi possível resolver o servidor do addon.")
+        }
+        require(addresses.isNotEmpty() && addresses.none {
+            it.isAnyLocalAddress || it.isLoopbackAddress || it.isLinkLocalAddress ||
+                it.isSiteLocalAddress || it.isMulticastAddress
+        }) { "O servidor do addon não pode apontar para uma rede privada ou local." }
+
+        val base = supplied.trimEnd('/')
+        val manifestUrl = if (base.endsWith("/manifest.json", true)) base else "$base/manifest.json"
+        val connection = (URL(manifestUrl).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 6000
+            readTimeout = 9000
+            instanceFollowRedirects = false
+            requestMethod = "GET"
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("User-Agent", "KM-Android/1.0")
+        }
+        val manifest = try {
+            val status = connection.responseCode
+            require(status in 200..299) {
+                if (status in 300..399) "O servidor redirecionou o manifest; introduz o endereço HTTPS final."
+                else "O servidor respondeu HTTP $status."
+            }
+            JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+        } finally {
+            connection.disconnect()
+        }
+
+        val addonId = manifest.optString("id").takeIf { it.isNotBlank() && it != "null" }
+            ?: throw IllegalArgumentException("O manifest não contém um ID de addon válido.")
+        val addonName = manifest.optString("name").takeIf { it.isNotBlank() && it != "null" }
+            ?: throw IllegalArgumentException("O manifest não contém o nome do addon.")
+        val types = manifest.optJSONArray("types")
+        require(types != null && (0 until types.length()).any {
+            types.optString(it) == "movie" || types.optString(it) == "series"
+        }) { "O addon não declara suporte a filmes ou séries." }
+        val resources = manifest.optJSONArray("resources")
+        require(resources != null && (0 until resources.length()).any { index ->
+            when (val resource = resources.opt(index)) {
+                is String -> resource == "stream"
+                is JSONObject -> resource.optString("name") == "stream"
+                else -> false
+            }
+        }) { "O manifest não declara o recurso stream." }
+
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(manifestUrl.toByteArray(Charsets.UTF_8))
+            .take(10).joinToString("") { "%02x".format(it) }
+        val entry = ExtensionEntry(
+            id = "custom_$digest",
+            name = addonName.take(80),
+            description = "Addon Stremio personalizado: $addonId",
+            type = ExtensionType.STREMIO_ADDON,
+            enabledByDefault = true,
+            endpoint = manifestUrl,
+            status = "Manifest validado — suporte a filmes/séries e streams confirmado."
+        )
+        extensions.addCustomAddon(entry)
+        entry
+    }
+
     suspend fun findStreams(
         kind: String,
         contentId: String,
