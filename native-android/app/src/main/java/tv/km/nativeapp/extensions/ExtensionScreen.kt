@@ -17,6 +17,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,6 +26,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -36,6 +39,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import tv.km.nativeapp.media.TorrentPlaybackController
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 private val extensionRed = Color(0xFFE50914)
 private val extensionPanel = Color(0xFF171717)
@@ -44,6 +49,11 @@ private val extensionPanel = Color(0xFF171717)
 fun ExtensionScreen() {
     val context = LocalContext.current
     val repository = remember(context) { ExtensionRepository(context) }
+    val addonRepository = remember(repository) { StremioAddonRepository(repository) }
+    val coroutineScope = rememberCoroutineScope()
+    var addonAddress by remember { mutableStateOf("") }
+    var addonInstallStatus by remember { mutableStateOf<String?>(null) }
+    var installingAddon by remember { mutableStateOf(false) }
     var revision by remember { mutableIntStateOf(0) }
     val torrentPreferences = remember(context) {
         context.getSharedPreferences("km_torrent_settings", android.content.Context.MODE_PRIVATE)
@@ -114,11 +124,65 @@ fun ExtensionScreen() {
             })
         }
         item { SectionTitle("ADDONS STREMIO") }
+        item {
+            Column(
+                Modifier.fillMaxWidth().background(extensionPanel, RoundedCornerShape(13.dp)).padding(15.dp),
+                verticalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
+                Text("Instalar addon Stremio", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Introduz o endereço HTTPS do addon ou do seu manifest.json. A KM verifica o manifest antes de o guardar.",
+                    color = Color.LightGray, fontSize = 12.sp
+                )
+                OutlinedTextField(
+                    value = addonAddress,
+                    onValueChange = { addonAddress = it; addonInstallStatus = null },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("https://...") }
+                )
+                Button(
+                    onClick = {
+                        if (!installingAddon) {
+                            installingAddon = true
+                            addonInstallStatus = "A validar manifest…"
+                            coroutineScope.launch {
+                                try {
+                                    val installed = addonRepository.installCustomAddon(addonAddress)
+                                    addonAddress = ""
+                                    addonInstallStatus = "Addon ${installed.name} instalado."
+                                    revision++
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (error: Exception) {
+                                    addonInstallStatus = error.message ?: "Não foi possível instalar o addon."
+                                } finally {
+                                    installingAddon = false
+                                }
+                            }
+                        }
+                    },
+                    enabled = addonAddress.isNotBlank() && !installingAddon
+                ) {
+                    Text(if (installingAddon) "A VALIDAR…" else "INSTALAR ADDON")
+                }
+                addonInstallStatus?.let { Text(it, color = Color.LightGray, fontSize = 11.sp) }
+            }
+        }
         items(stremioAddons, key = { it.id }) { entry ->
-            ExtensionCard(entry, onToggle = { enabled ->
-                repository.setEnabled(entry.id, enabled)
-                revision++
-            })
+            ExtensionCard(
+                entry,
+                onToggle = { enabled ->
+                    repository.setEnabled(entry.id, enabled)
+                    revision++
+                },
+                onRemove = if (entry.id.startsWith("custom_")) {
+                    {
+                        repository.removeCustomAddon(entry.id)
+                        revision++
+                    }
+                } else null
+            )
         }
         item {
             Text(
@@ -135,7 +199,7 @@ private fun SectionTitle(value: String) {
 }
 
 @Composable
-private fun ExtensionCard(entry: ExtensionEntry, onToggle: (Boolean) -> Unit) {
+private fun ExtensionCard(entry: ExtensionEntry, onToggle: (Boolean) -> Unit, onRemove: (() -> Unit)? = null) {
     val enabled = entry.enabledByDefault
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -164,12 +228,17 @@ private fun ExtensionCard(entry: ExtensionEntry, onToggle: (Boolean) -> Unit) {
                 Text("FIXO", color = Color.Gray, fontSize = 9.sp, fontWeight = FontWeight.Bold)
             } else {
                 var switchFocused by remember(entry.id) { mutableStateOf(false) }
-                Switch(
-                    checked = enabled,
-                    onCheckedChange = onToggle,
-                    modifier = Modifier.onFocusChanged { switchFocused = it.isFocused }
-                        .then(if (switchFocused) Modifier.border(2.dp, Color.White, CircleShape) else Modifier)
-                )
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Switch(
+                        checked = enabled,
+                        onCheckedChange = onToggle,
+                        modifier = Modifier.onFocusChanged { switchFocused = it.isFocused }
+                            .then(if (switchFocused) Modifier.border(2.dp, Color.White, CircleShape) else Modifier)
+                    )
+                    if (onRemove != null) {
+                        Button(onClick = onRemove) { Text("REMOVER", fontSize = 9.sp) }
+                    }
+                }
             }
         }
     }
