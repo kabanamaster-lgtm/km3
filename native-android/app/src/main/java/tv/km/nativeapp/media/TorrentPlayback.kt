@@ -148,11 +148,17 @@ class TorrentMediaDataSource(
 
     override fun open(dataSpec: DataSpec): Long {
         currentUri = dataSpec.uri
+        if (dataSpec.position < 0L) {
+            throw IOException("A posição pedida no torrent é inválida.")
+        }
         val actualLength = totalLength.takeIf { it > 0L }
             ?: torrent.videoFile.length().takeIf { it > 0L }
             ?: C.LENGTH_UNSET.toLong()
+        if (actualLength != C.LENGTH_UNSET.toLong() && dataSpec.position > actualLength) {
+            throw IOException("A posição pedida ultrapassa o fim do ficheiro torrent.")
+        }
         val available = if (actualLength != C.LENGTH_UNSET.toLong()) {
-            (actualLength - dataSpec.position).coerceAtLeast(0L)
+            actualLength - dataSpec.position
         } else C.LENGTH_UNSET.toLong()
         bytesRemaining = when {
             dataSpec.length != C.LENGTH_UNSET.toLong() && available != C.LENGTH_UNSET.toLong() ->
@@ -162,20 +168,28 @@ class TorrentMediaDataSource(
         }
 
         val source = torrent.videoStream
-        if (available == C.LENGTH_UNSET.toLong() || available > 0L) {
-            torrent.setInterestedBytes(dataSpec.position)
-        }
-        var skipRemaining = dataSpec.position
-        while (skipRemaining > 0L) {
-            val skipped = source.skip(skipRemaining)
-            if (skipped > 0L) skipRemaining -= skipped
-            else {
-                if (source.read() < 0) break
-                skipRemaining--
+        try {
+            if (available == C.LENGTH_UNSET.toLong() || available > 0L) {
+                torrent.setInterestedBytes(dataSpec.position)
             }
+            var skipRemaining = dataSpec.position
+            while (skipRemaining > 0L) {
+                val skipped = source.skip(skipRemaining)
+                if (skipped > 0L) {
+                    skipRemaining -= skipped
+                } else {
+                    if (source.read() < 0) {
+                        throw IOException("O stream torrent terminou antes da posição pedida.")
+                    }
+                    skipRemaining--
+                }
+            }
+            input = source
+            return bytesRemaining
+        } catch (failure: Exception) {
+            runCatching { source.close() }
+            throw failure
         }
-        input = source
-        return bytesRemaining
     }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
