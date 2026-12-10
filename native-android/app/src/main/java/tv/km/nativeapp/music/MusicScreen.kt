@@ -213,7 +213,7 @@ fun MusicScreen(section: MusicSection, model: MusicViewModel, onTrackSelected: (
                         }
                     }
                     if (state.loading || (state.chart.isEmpty() && state.editorialPlaylists.isEmpty() &&
-                            state.newAlbums.isEmpty() && state.discoveryArtists.isEmpty())) {
+                            state.newAlbums.isEmpty() && state.popularAlbums.isEmpty() && state.discoveryArtists.isEmpty())) {
                         item {
                             Box(Modifier.fillMaxWidth().height(100.dp), contentAlignment = Alignment.Center) {
                                 CircularProgressIndicator(color = MusicRed)
