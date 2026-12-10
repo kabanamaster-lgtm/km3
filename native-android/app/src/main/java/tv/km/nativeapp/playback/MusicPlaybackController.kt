@@ -157,6 +157,14 @@ class MusicPlaybackController(context: Context) {
         return true
     }
 
+    fun stopAndClear() {
+        controller?.let { active ->
+            active.stop()
+            active.clearMediaItems()
+        }
+        publish(null)
+    }
+
     fun play() { controller?.play(); publish() }
     fun pause() { controller?.pause(); publish() }
     fun togglePlayPause() {
