@@ -2607,7 +2607,7 @@ class _HomeScreenState extends State<HomeScreen>
     if (items.isEmpty) return const SizedBox.shrink();
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       const SizedBox(height: 18),
-      Text(title, style: TextStyle(color: Colors.white, fontSize: tv ? 19 : 16.5, fontWeight: FontWeight.w800)),
+      Text(title, style: TextStyle(color: Colors.white, fontSize: tv ? 21 : 16.5, fontWeight: FontWeight.w800)),
       const SizedBox(height: 9),
       SizedBox(height: tv ? 86 : 76, child: ListView.separated(
         scrollDirection: Axis.horizontal, itemCount: items.length,
@@ -5090,8 +5090,8 @@ class _HomeScreenState extends State<HomeScreen>
     bool autofocusFirst = false,
     FocusNode? firstItemFocusNode,
   }) {
-    final w = tv ? 186.0 : 142.0;
-    final art = tv ? 166.0 : 124.0;
+    final w = tv ? 218.0 : 142.0;
+    final art = tv ? 196.0 : 124.0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
