@@ -167,10 +167,19 @@ class MusicViewModel(
         searchJob = viewModelScope.launch {
             mutableState.value = mutableState.value.copy(loading = true, error = null)
             try {
-                val tracks = async { repository.searchTracks(query) }
-                val artists = async { repository.searchArtists(query) }
-                val albums = async { repository.searchAlbums(query) }
-                val playlists = async { repository.searchPlaylists(query) }
+                // A temporary failure in one YouTube Music search resource must
+                // not discard successful tracks, artists, albums or playlists.
+                suspend fun <T> partialSearch(request: suspend () -> T, empty: T): T = try {
+                    request()
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    empty
+                }
+                val tracks = async { partialSearch({ repository.searchTracks(query) }, emptyList()) }
+                val artists = async { partialSearch({ repository.searchArtists(query) }, emptyList()) }
+                val albums = async { partialSearch({ repository.searchAlbums(query) }, emptyList()) }
+                val playlists = async { partialSearch({ repository.searchPlaylists(query) }, emptyList()) }
                 mutableState.value = mutableState.value.copy(
                     searchResults = tracks.await(),
                     artistResults = artists.await(),
