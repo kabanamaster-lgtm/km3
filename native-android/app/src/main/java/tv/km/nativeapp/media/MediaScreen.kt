@@ -114,19 +114,19 @@ fun MediaScreen(kind: MediaKind) {
             (context.resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK) ==
             Configuration.UI_MODE_TYPE_TELEVISION
     }
-    val isTablet = remember(context) {
-        context.resources.configuration.smallestScreenWidthDp >= 600
+    val isPhone = remember(context) {
+        context.resources.configuration.smallestScreenWidthDp < 600
     }
-    androidx.compose.runtime.DisposableEffect(isPlayerOpen, isTelevision, isTablet) {
+    androidx.compose.runtime.DisposableEffect(isPlayerOpen, isTelevision, isPhone) {
         val activity = context as? Activity
         val previousOrientation = activity?.requestedOrientation
-        // KM targets Android TV and landscape tablets. Phones are not forced
-        // into landscape, and Android TV keeps the orientation chosen by the device.
-        if (isPlayerOpen && !isTelevision && isTablet) {
+        // Only a phone rotates for a movie/series player. Android TV and
+        // landscape tablets retain the orientation selected by the device.
+        if (isPlayerOpen && !isTelevision && isPhone) {
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         }
         onDispose {
-            if (isPlayerOpen && !isTelevision && isTablet && previousOrientation != null) {
+            if (isPlayerOpen && !isTelevision && isPhone && previousOrientation != null) {
                 activity?.requestedOrientation = previousOrientation
             }
         }
