@@ -24,6 +24,7 @@ class YouTubeMusicRepository(context: Context) : MusicCatalogRepository {
 
     override suspend fun searchTracks(query: String): List<MusicTrack> = withContext(Dispatchers.IO) {
         parseSearch(search(query), ResultKind.SONG).tracks
+            .sortedByDescending { trackQualityScore(it.title, it.artist) }
     }
 
     override suspend fun searchArtists(query: String): List<MusicArtist> = withContext(Dispatchers.IO) {
@@ -247,14 +248,29 @@ class YouTubeMusicRepository(context: Context) : MusicCatalogRepository {
         val metadata = subtitle.lowercase(Locale.ROOT)
         val titleText = title.lowercase(Locale.ROOT)
         val excludedMetadata = listOf(
-            "karaoke", "podcast", "full movie", "full episode",
-            "fan made", "fan-made", "tribute band", "reaction video"
+            "karaoke", "podcast", "full movie", "full episode", "movie clip",
+            "film clip", "fan made", "fan-made", "tribute band", "reaction video",
+            "cover by", "slowed", "nightcore"
         )
         if (excludedMetadata.any(metadata::contains)) return true
-        if (titleText.startsWith("karaoke ") || titleText.startsWith("podcast ")) return true
+        if (excludedMetadata.any(titleText::contains)) return true
+        // Reject live/fan performances from ordinary song search. Match whole
+        // words to avoid false positives in artist or song names.
+        if (Regex("\\b(live|cover|reaction|karaoke)\\b").containsMatchIn(titleText)) return true
         // Very long search results are usually mixes, performances or non-song uploads.
         // Unknown durations are retained rather than guessed.
         return durationSeconds > 10 * 60
+    }
+
+    private fun trackQualityScore(title: String, artist: String): Int {
+        val metadata = "$title $artist".lowercase(Locale.ROOT)
+        return when {
+            "official audio" in metadata -> 5
+            " - topic" in metadata || "topic" == artist.trim().lowercase(Locale.ROOT) -> 4
+            "official artist channel" in metadata -> 4
+            "official lyrics" in metadata || "lyrics" in metadata -> 2
+            else -> 0
+        }
     }
 
     private fun parsePlaylists(root: JSONObject): List<MusicPlaylist> {
