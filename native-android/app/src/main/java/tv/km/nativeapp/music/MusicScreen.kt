@@ -37,21 +37,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 
 private val MusicRed = Color(0xFFE50914)
 private val MusicSurface = Color(0xFF171717)
 
 @Composable
-fun MusicScreen(section: MusicSection, onTrackSelected: (MusicTrack) -> Unit) {
-    val context = LocalContext.current
-    val model: MusicViewModel = viewModel(factory = remember(context) { MusicViewModel.Factory(context) })
+fun MusicScreen(section: MusicSection, model: MusicViewModel, onTrackSelected: (MusicTrack) -> Unit) {
     val state by model.state.collectAsStateWithLifecycle()
     var activeSection by remember(section) { mutableStateOf(section) }
     var searchCategory by remember { mutableStateOf("Músicas") }
