@@ -2861,8 +2861,6 @@ class _HomeScreenState extends State<HomeScreen>
         ]);
         if (!mounted || requestId != _searchRequestId) return;
 
-        if (!mounted || requestId != _searchRequestId) return;
-
         final mergedTracks = <KMTrack>[];
         final seenTracks = <String>{};
         for (final t in [...localTracks, ...(res[0] as List<KMTrack>), ...(res[1] as List<KMTrack>)]) {
@@ -3680,7 +3678,6 @@ class _HomeScreenState extends State<HomeScreen>
     _relatedQueuePreparing = true;
     try {
       final artist = track.artist.trim();
-      final category = track.category.trim();
       final queries = <String>[
         if (artist.isNotEmpty) '$artist songs',
         if (artist.isNotEmpty) '$artist similar artists music',
