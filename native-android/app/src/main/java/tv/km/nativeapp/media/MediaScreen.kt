@@ -196,8 +196,9 @@ fun MediaScreen(kind: MediaKind) {
         }
     }
 
-    fun loadHomeCatalog() {
-        if (!repository.configured() || catalogShelves.isNotEmpty()) return
+    fun loadHomeCatalog(force: Boolean = false) {
+        if (!repository.configured() || (!force && catalogShelves.isNotEmpty())) return
+        if (force) catalogShelves = emptyMap()
         loading = true
         error = ""
         scope.launch {
@@ -721,7 +722,12 @@ fun MediaScreen(kind: MediaKind) {
                         }
                     }
                 }
-                if (error.isNotBlank()) Text(error, color = Color(0xFFFF7B86), fontSize = 12.sp)
+                if (error.isNotBlank()) {
+                    Text(error, color = Color(0xFFFF7B86), fontSize = 12.sp)
+                    MediaAction("TENTAR CARREGAR CATEGORIAS NOVAMENTE", enabled = !loading) {
+                        loadHomeCatalog(force = true)
+                    }
+                }
             }
         }
         if (repository.configured() && selected == null) {
