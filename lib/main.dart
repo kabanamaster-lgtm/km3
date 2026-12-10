@@ -5547,7 +5547,7 @@ class _HomeScreenState extends State<HomeScreen>
                     style: TextStyle(color: Colors.white,
                       fontSize: tv ? 25 : 22, fontWeight: FontWeight.w900)),
                   const SizedBox(height: 4),
-                  const Text('Seleção global, novidades e descobertas',
+                  const Text('Descobre música, álbuns, artistas e playlists',
                     style: TextStyle(color: Colors.white54, fontSize: 11)),
                 ],
               )),
@@ -5566,25 +5566,41 @@ class _HomeScreenState extends State<HomeScreen>
             ],
           ),
         ),
-        if (_worldArtists.isNotEmpty) ...[
+        if (_portugalAlbums.isNotEmpty) ...[
           const SizedBox(height: 27),
-          collectionRow('Artistas populares no mundo', _worldArtists, artists: true),
+          collectionRow('Álbuns em destaque · Portugal', _portugalAlbums, albums: true),
         ],
-        if (_worldAlbums.isNotEmpty) ...[
+        if (_portugalArtists.isNotEmpty) ...[
           const SizedBox(height: 27),
-          collectionRow('Álbuns mais ouvidos no mundo', _worldAlbums, albums: true),
+          collectionRow('Artistas portugueses e populares', _portugalArtists, artists: true),
         ],
-        if (_worldPlaylists.isNotEmpty) ...[
+        if (_portugalPlaylists.isNotEmpty) ...[
           const SizedBox(height: 27),
-          collectionRow('Playlists em destaque · Mundo', _worldPlaylists),
+          collectionRow('Playlists · Portugal', _portugalPlaylists),
         ],
         if (_newReleaseAlbums.isNotEmpty) ...[
           const SizedBox(height: 27),
-          collectionRow('Lançamentos recentes', _newReleaseAlbums, albums: true),
+          collectionRow('Novos álbuns e lançamentos', _newReleaseAlbums, albums: true),
+        ],
+        if (_worldAlbums.isNotEmpty) ...[
+          const SizedBox(height: 27),
+          collectionRow('Álbuns populares no mundo', _worldAlbums, albums: true),
+        ],
+        if (_worldArtists.isNotEmpty) ...[
+          const SizedBox(height: 27),
+          collectionRow('Artistas em destaque', _worldArtists, artists: true),
+        ],
+        if (_worldPlaylists.isNotEmpty) ...[
+          const SizedBox(height: 27),
+          collectionRow('Playlists para descobrir', _worldPlaylists),
         ],
         if (_worldTracks.isNotEmpty) ...[
           const SizedBox(height: 27),
-          trackRow('Top mundial · Músicas', _worldTracks, 'Top mundial · YouTube Music'),
+          trackRow('Êxitos globais · Músicas', _worldTracks, 'Êxitos globais · YouTube Music'),
+        ],
+        if (_portugalTracks.isNotEmpty) ...[
+          const SizedBox(height: 27),
+          trackRow('Mais ouvidas · Portugal', _portugalTracks, 'Mais ouvidas · Portugal'),
         ],
         if (!hasContent)
           Padding(
