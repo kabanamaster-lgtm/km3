@@ -827,6 +827,7 @@ class _HomeScreenState extends State<HomeScreen>
   Future<void> _boot() async {
     final s = await _cache.read();
     final hasCachedData = s.isNotEmpty;
+    final hasYoutubeMusicCatalog = s['musicCatalogSource'] == 'youtube-music-v1';
     if (hasCachedData && mounted) {
       setState(() {
         _favTracks
@@ -887,46 +888,48 @@ class _HomeScreenState extends State<HomeScreen>
         // mantidos para evitar voltar a pesquisar o mesmo tema no YouTube.
         _streamCache.clear();
         _streamCacheAt.clear();
-        _featuredPlaylists = ((s['playlists'] as List?) ?? [])
-            .whereType<Map>()
-            .map((e) => KMCollectionItem.fromJson(e))
-            .toList();
-        _featuredArtists = ((s['artists'] as List?) ?? [])
-            .whereType<Map>()
-            .map((e) => KMCollectionItem.fromJson(e))
-            .toList();
-        _featuredAlbums = ((s['chartAlbums'] as List?) ?? [])
-            .whereType<Map>()
-            .map((e) => KMCollectionItem.fromJson(e))
-            .toList();
-        _portugalTracks = ((s['portugalTrending'] as List?) ?? [])
-            .whereType<Map>()
-            .map((e) => KMTrack.fromJson(e))
-            .toList();
-        _trendingTracks = ((s['trending'] as List?) ?? [])
-            .whereType<Map>()
-            .map((e) => KMTrack.fromJson(e))
-            .toList();
-        _worldTracks = ((s['worldTracks'] as List?) ?? [])
-            .whereType<Map>().map((e) => KMTrack.fromJson(e)).toList();
-        _portugalArtists = ((s['portugalArtists'] as List?) ?? [])
-            .whereType<Map>().map((e) => KMCollectionItem.fromJson(e)).toList();
-        _worldArtists = ((s['worldArtists'] as List?) ?? [])
-            .whereType<Map>().map((e) => KMCollectionItem.fromJson(e)).toList();
-        _portugalAlbums = ((s['portugalAlbums'] as List?) ?? [])
-            .whereType<Map>().map((e) => KMCollectionItem.fromJson(e)).toList();
-        _worldAlbums = ((s['worldAlbums'] as List?) ?? [])
-            .whereType<Map>().map((e) => KMCollectionItem.fromJson(e)).toList();
-        _portugalPlaylists = ((s['portugalPlaylists'] as List?) ?? [])
-            .whereType<Map>().map((e) => KMCollectionItem.fromJson(e)).toList();
-        _worldPlaylists = ((s['worldPlaylists'] as List?) ?? [])
-            .whereType<Map>().map((e) => KMCollectionItem.fromJson(e)).toList();
-        _newReleaseAlbums = ((s['newReleaseAlbums'] as List?) ?? [])
-            .whereType<Map>().map((e) => KMCollectionItem.fromJson(e)).toList();
-        _blocks = ((s['blocks'] as List?) ?? [])
-            .whereType<Map>()
-            .map((e) => KMTopicBlock.fromJson(e))
-            .toList();
+        if (hasYoutubeMusicCatalog) {
+          _featuredPlaylists = ((s['playlists'] as List?) ?? [])
+              .whereType<Map>()
+              .map((e) => KMCollectionItem.fromJson(e))
+              .toList();
+          _featuredArtists = ((s['artists'] as List?) ?? [])
+              .whereType<Map>()
+              .map((e) => KMCollectionItem.fromJson(e))
+              .toList();
+          _featuredAlbums = ((s['chartAlbums'] as List?) ?? [])
+              .whereType<Map>()
+              .map((e) => KMCollectionItem.fromJson(e))
+              .toList();
+          _portugalTracks = ((s['portugalTrending'] as List?) ?? [])
+              .whereType<Map>()
+              .map((e) => KMTrack.fromJson(e))
+              .toList();
+          _trendingTracks = ((s['trending'] as List?) ?? [])
+              .whereType<Map>()
+              .map((e) => KMTrack.fromJson(e))
+              .toList();
+          _worldTracks = ((s['worldTracks'] as List?) ?? [])
+              .whereType<Map>().map((e) => KMTrack.fromJson(e)).toList();
+          _portugalArtists = ((s['portugalArtists'] as List?) ?? [])
+              .whereType<Map>().map((e) => KMCollectionItem.fromJson(e)).toList();
+          _worldArtists = ((s['worldArtists'] as List?) ?? [])
+              .whereType<Map>().map((e) => KMCollectionItem.fromJson(e)).toList();
+          _portugalAlbums = ((s['portugalAlbums'] as List?) ?? [])
+              .whereType<Map>().map((e) => KMCollectionItem.fromJson(e)).toList();
+          _worldAlbums = ((s['worldAlbums'] as List?) ?? [])
+              .whereType<Map>().map((e) => KMCollectionItem.fromJson(e)).toList();
+          _portugalPlaylists = ((s['portugalPlaylists'] as List?) ?? [])
+              .whereType<Map>().map((e) => KMCollectionItem.fromJson(e)).toList();
+          _worldPlaylists = ((s['worldPlaylists'] as List?) ?? [])
+              .whereType<Map>().map((e) => KMCollectionItem.fromJson(e)).toList();
+          _newReleaseAlbums = ((s['newReleaseAlbums'] as List?) ?? [])
+              .whereType<Map>().map((e) => KMCollectionItem.fromJson(e)).toList();
+          _blocks = ((s['blocks'] as List?) ?? [])
+              .whereType<Map>()
+              .map((e) => KMTopicBlock.fromJson(e))
+              .toList();
+        }
         _homeBlocks = ((s['homeBlocks'] as List?) ?? [])
             .whereType<Map>()
             .map((e) => KMTopicBlock.fromJson(e))
@@ -1281,6 +1284,10 @@ class _HomeScreenState extends State<HomeScreen>
       }
     } catch (_) {}
 
+    // YoutubeExplode só consegue fornecer playlists; nunca classificar
+    // resultados de playlists como se fossem álbuns ou artistas.
+    if (type != KMCollectionType.playlist) return [];
+
     final suffix = type == KMCollectionType.artist
         ? 'artist'
         : (type == KMCollectionType.album ? 'album' : 'playlist');
@@ -1448,6 +1455,7 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _saveCatalog() => _cache.write({
+        'musicCatalogSource': 'youtube-music-v1',
         'playlists': _featuredPlaylists.map((e) => e.toJson()).toList(),
         'artists': _featuredArtists.map((e) => e.toJson()).toList(),
         'chartAlbums': _featuredAlbums.map((e) => e.toJson()).toList(),
