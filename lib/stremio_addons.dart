@@ -69,7 +69,7 @@ class KmStremioAddonSettings {
     }).map((url) {
       final enabled = explicitlyEnabled != null
           ? explicitlyEnabled!.contains(url)
-          : !disabled.contains(url) && url != torrentioManifest;
+          : !disabled.contains(url);
       return KmStremioAddonEntry(url: url, enabled: enabled);
     }).toList();
   }
@@ -97,7 +97,7 @@ class KmStremioAddonSettings {
     final seen = <String>{hdhubManifest, torrentioManifest};
     final entries = <KmStremioAddonEntry>[
       KmStremioAddonEntry(url: hdhubManifest, enabled: previous[hdhubManifest] ?? true),
-      KmStremioAddonEntry(url: torrentioManifest, enabled: previous[torrentioManifest] ?? false),
+      KmStremioAddonEntry(url: torrentioManifest, enabled: previous[torrentioManifest] ?? true),
       ...urls.map((value) => value.trim())
           .where((url) {
             final host = Uri.tryParse(url)?.host.toLowerCase() ?? '';
