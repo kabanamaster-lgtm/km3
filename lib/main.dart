@@ -1386,137 +1386,7 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
-  // O catálogo musical é obtido exclusivamente através do YouTube Music.
-  // Não existe dependência ativa de Deezer nesta experiência.
-    Future<Map<String, dynamic>?> _deezerGet(
-    String path, {Map<String, String>? query}) async {
-    try {
-      final uri = Uri.https('api.deezer.com', '/$path', query);
-      final response = await http.get(uri, headers: const {
-        'Accept': 'application/json',
-        'User-Agent': 'KM Music/1.0',
-      }).timeout(const Duration(seconds: 15));
-      if (response.statusCode != 200) return null;
-      final decoded = json.decode(response.body);
-      if (decoded is Map<String, dynamic> && decoded['error'] == null) {
-        return decoded;
-      }
-    } catch (_) {}
-    return null;
-  }
-
-  List<KMTrack> _mapDeezerTracks(List rows, String category) {
-    final out = <KMTrack>[];
-    for (final raw in rows) {
-      if (raw is! Map || raw['readable'] == false) continue;
-      final artist = (raw['artist'] as Map?) ?? const {};
-      final album = (raw['album'] as Map?) ?? const {};
-      final title = '${raw['title'] ?? ''}'.trim();
-      if (title.isEmpty) continue;
-      out.add(KMTrack(
-        title: title,
-        artist: '${artist['name'] ?? 'Deezer'}',
-        coverUrl: '${album['cover_xl'] ?? album['cover_big'] ?? album['cover_medium'] ?? ''}',
-        category: category,
-      ));
-    }
-    return out;
-  }
-
-  List<KMCollectionItem> _mapDeezerCollections(List rows, KMCollectionType type) {
-    final out = <KMCollectionItem>[];
-    for (final raw in rows) {
-      if (raw is! Map) continue;
-      final id = '${raw['id'] ?? ''}';
-      final title = '${raw['title'] ?? raw['name'] ?? ''}'.trim();
-      if (id.isEmpty || title.isEmpty) continue;
-      final artist = (raw['artist'] as Map?) ?? const {};
-      final user = (raw['user'] as Map?) ?? const {};
-      final cover = '${raw['picture_xl'] ?? raw['picture_big'] ?? raw['picture_medium'] ?? raw['cover_xl'] ?? raw['cover_big'] ?? raw['cover_medium'] ?? raw['cover'] ?? ''}';
-      final subtitle = type == KMCollectionType.artist
-          ? '${raw['nb_fan'] ?? ''} fãs'
-          : type == KMCollectionType.album
-              ? '${artist['name'] ?? ''}'
-              : '${user['name'] ?? 'Deezer'}';
-      final tracklist = type == KMCollectionType.artist
-          ? 'https://api.deezer.com/artist/$id/top'
-          : type == KMCollectionType.album
-              ? 'https://api.deezer.com/album/$id/tracks'
-              : '${raw['tracklist'] ?? 'https://api.deezer.com/playlist/$id/tracks'}';
-      out.add(KMCollectionItem(
-        id: id, title: title, subtitle: subtitle, coverUrl: cover,
-        type: type, tracklistUrl: tracklist,
-      ));
-    }
-    return out;
-  }
-
-  Future<List<KMCollectionItem>> _searchDeezerAlbums(
-      String query, {int limit = 12}) async {
-    final data = await _deezerGet('search/album',
-        query: {'q': query, 'limit': '$limit'});
-    return _mapDeezerCollections(
-        (data?['data'] as List?) ?? const [], KMCollectionType.album);
-  }
-
-  Future<List<KMCollectionItem>> _searchDeezerArtists(
-      String query, {int limit = 12}) async {
-    final data = await _deezerGet('search/artist',
-        query: {'q': query, 'limit': '$limit'});
-    return _mapDeezerCollections(
-        (data?['data'] as List?) ?? const [], KMCollectionType.artist);
-  }
-
-  Future<List<KMCollectionItem>> _searchDeezerPlaylists(
-    String query, {int limit = 8}) async {
-    final data = await _deezerGet('search/playlist',
-        query: {'q': query, 'limit': '$limit'});
-    final rows = (data?['data'] as List?) ?? const [];
-    final out = <KMCollectionItem>[];
-    for (final raw in rows) {
-      if (raw is! Map) continue;
-      final id = '${raw['id'] ?? ''}';
-      final title = '${raw['title'] ?? ''}'.trim();
-      if (id.isEmpty || title.isEmpty) continue;
-      final creator = (raw['user'] as Map?) ?? const {};
-      final cover = '${raw['picture_xl'] ?? raw['picture_big'] ?? raw['picture_medium'] ?? ''}';
-      final tracklist = '${raw['tracklist'] ?? 'https://api.deezer.com/playlist/$id/tracks'}';
-      out.add(KMCollectionItem(
-        id: id,
-        title: title,
-        subtitle: '${creator['name'] ?? 'Deezer'}',
-        coverUrl: cover,
-        type: KMCollectionType.playlist,
-        tracklistUrl: tracklist,
-      ));
-    }
-    return out;
-  }
-
-  Future<List<KMTrack>> _fetchDeezerCollectionTracks(
-    KMCollectionItem item, {int limit = 40}) async {
-    final path = item.type == KMCollectionType.artist
-        ? 'artist/${item.id}/top'
-        : item.type == KMCollectionType.album
-            ? 'album/${item.id}/tracks'
-            : 'playlist/${item.id}/tracks';
-    final data = await _deezerGet(path, query: {'limit': '$limit'});
-    final sourceTracks = _mapDeezerTracks(
-        (data?['data'] as List?) ?? const [], item.title);
-    // A resposta /album/{id}/tracks nem sempre inclui o objeto album
-    // em cada faixa; usar a capa da coleção como fallback.
-    final tracks = sourceTracks.map((track) => KMTrack(
-      title: track.title,
-      artist: track.artist,
-      coverUrl: track.coverUrl.isNotEmpty ? track.coverUrl : item.coverUrl,
-      category: track.category,
-      youtubeVideoId: track.youtubeVideoId,
-    )).toList();
-    // A pesquisa do YouTube começa apenas quando o utilizador escolhe uma faixa.
-    return tracks;
-  }
-
-
+  // O catálogo musical, a pesquisa e as coleções são obtidos exclusivamente através do YouTube Music.
 
   Future<void> _fetchCharts({bool save = true}) async {
     if (_refreshing) return;
@@ -2879,7 +2749,7 @@ class _HomeScreenState extends State<HomeScreen>
       ],
       if (_searchPlaylists.isNotEmpty) ...[
         const SizedBox(height: 18),
-        _carouselItems(title: 'Playlists Deezer', items: _searchPlaylists,
+        _carouselItems(title: 'Playlists YouTube Music', items: _searchPlaylists,
           tv: tv, favAlbum: true),
       ],
     ],
@@ -3144,8 +3014,8 @@ class _HomeScreenState extends State<HomeScreen>
 
   Future<List<String>> _findMatchingVideoIdsWithNewPipe(
       KMTrack track, {bool broadSearch = true}) async {
-    // Deezer fornece os metadados fiáveis da faixa; usar artista + título
-    // para pesquisar no YouTube pelo NewPipe, como na versão que funcionava.
+    // Os metadados da faixa vêm do YouTube Music; pesquisar artista + título
+    // no NewPipe para resolver o vídeo oficial quando necessário.
     final artist = _cleanQuery(track.artist);
     final title = _cleanQuery(track.title);
     if (artist.isEmpty || title.isEmpty) return <String>[];
@@ -6039,7 +5909,7 @@ class _HomeScreenState extends State<HomeScreen>
                                               height: 1.05,
                                               fontWeight: FontWeight.w900)),
                                           const SizedBox(height: 5),
-                                          Text('Mento · seleção Deezer',
+                                          Text('YouTube Music · seleção',
                                             style: TextStyle(
                                               color: Colors.white.withOpacity(0.72),
                                               fontSize: tv ? 12 : 9)),
