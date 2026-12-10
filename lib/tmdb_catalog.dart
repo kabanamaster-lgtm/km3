@@ -2322,7 +2322,7 @@ class _KmMediaPlayerScreenState extends State<KmMediaPlayerScreen> {
       return;
     }
     if (_bufferingTimer != null || _sourcePromptShown) return;
-    _bufferingTimer = Timer(const Duration(seconds: 12), () {
+    _bufferingTimer = Timer(const Duration(seconds: 20), () {
       _bufferingTimer = null;
       if (!mounted || !_buffering || _sourcePromptShown || _switching) return;
       _sourcePromptShown = true;
