@@ -308,7 +308,7 @@ class KmTmdbService {
     'romance': ('10749', '10749'),
     'ficção-científica': ('878', '10765'), 'ficção científica': ('878', '10765'),
     'science-fiction': ('878', '10765'), 'sci-fi': ('878', '10765'),
-    'documentários': ('99', '99'), 'mistério': ('9648', '9648'),
+    'documentários': ('99', '99'),
     'thriller': ('53', '53'), 'suspense': ('53', '53'),
     'guerra': ('10752', '10752'), 'war': ('10752', '10752'),
     'western': ('37', '37'),
