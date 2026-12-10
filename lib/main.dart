@@ -1173,6 +1173,131 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
+  Future<List<KMTrack>> _fetchYtMusicBrowseTracks(
+    String browseId,
+    String collectionTitle, {
+    int limit = 40,
+  }) async {
+    final id = browseId.trim();
+    if (id.isEmpty) return [];
+    try {
+      final response = await http.post(
+        Uri.parse('https://music.youtube.com/youtubei/v1/browse?prettyPrint=false'),
+        headers: const {
+          'Content-Type': 'application/json',
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36',
+          'Origin': 'https://music.youtube.com',
+          'Referer': 'https://music.youtube.com/',
+        },
+        body: json.encode({
+          'context': {'client': {
+            'clientName': 'WEB_REMIX',
+            'clientVersion': '1.20240101.01.00',
+            'hl': 'pt',
+            'gl': 'PT',
+          }},
+          'browseId': id,
+        }),
+      ).timeout(const Duration(seconds: 7));
+      if (response.statusCode != 200) return [];
+      final decoded = json.decode(response.body);
+      final tracks = <KMTrack>[];
+      final seen = <String>{};
+
+      String textRuns(dynamic value) {
+        if (value is! Map) return '';
+        final runs = value['runs'];
+        if (runs is! List) return '';
+        return runs.map((run) => run is Map ? '${run['text'] ?? ''}' : '').join().trim();
+      }
+
+      void walk(dynamic node) {
+        if (tracks.length >= limit) return;
+        if (node is Map) {
+          final renderer = node['musicResponsiveListItemRenderer'];
+          if (renderer is Map) {
+            final playlistData = renderer['playlistItemData'];
+            final playlistVideoId = playlistData is Map
+                ? (playlistData['videoId']?.toString() ?? '') : '';
+            final nav = renderer['navigationEndpoint'];
+            final watch = nav is Map ? nav['watchEndpoint'] : null;
+            final endpointId = watch is Map
+                ? (watch['videoId']?.toString() ?? '') : '';
+            final overlay = renderer['overlay'];
+            final overlayRenderer = overlay is Map
+                ? overlay['musicItemThumbnailOverlayRenderer'] : null;
+            final overlayContent = overlayRenderer is Map
+                ? overlayRenderer['content'] : null;
+            final playButton = overlayContent is Map
+                ? overlayContent['musicPlayButtonRenderer'] : null;
+            final playEndpoint = playButton is Map
+                ? playButton['playNavigationEndpoint'] : null;
+            final playWatch = playEndpoint is Map
+                ? playEndpoint['watchEndpoint'] : null;
+            final playId = playWatch is Map
+                ? (playWatch['videoId']?.toString() ?? '') : '';
+            final videoId = [playlistVideoId, endpointId, playId]
+                .firstWhere((value) => value.length == 11, orElse: () => '');
+            final columns = renderer['flexColumns'];
+            String title = '';
+            String artist = '';
+            if (columns is List && columns.isNotEmpty) {
+              final first = columns.first;
+              final firstRenderer = first is Map
+                  ? first['musicResponsiveListItemRenderer'] : null;
+              final firstFlex = firstRenderer is Map
+                  ? firstRenderer['text'] : null;
+              title = textRuns(firstFlex);
+              if (columns.length > 1) {
+                final second = columns[1];
+                final secondRenderer = second is Map
+                    ? second['musicResponsiveListItemRenderer'] : null;
+                final secondFlex = secondRenderer is Map
+                    ? secondRenderer['text'] : null;
+                artist = textRuns(secondFlex);
+              }
+            }
+            final thumbnail = renderer['thumbnail'];
+            final musicThumb = thumbnail is Map
+                ? thumbnail['musicThumbnailRenderer'] : null;
+            final thumbData = musicThumb is Map ? musicThumb['thumbnail'] : null;
+            final thumbs = thumbData is Map ? thumbData['thumbnails'] : null;
+            String cover = '';
+            if (thumbs is List && thumbs.isNotEmpty) {
+              final last = thumbs.last;
+              if (last is Map) cover = last['url']?.toString() ?? '';
+            }
+            if (videoId.length == 11 && title.isNotEmpty && seen.add(videoId) &&
+                !RegExp(r'\\b(karaoke|reaction|fan.?made|tribute|podcast)\\b',
+                    caseSensitive: false).hasMatch(title)) {
+              tracks.add(KMTrack(
+                title: _cleanVideoTitle(title),
+                artist: artist.isNotEmpty ? _cleanVideoTitle(artist) : collectionTitle,
+                coverUrl: cover,
+                category: collectionTitle,
+                youtubeVideoId: videoId,
+              ));
+            }
+          }
+          for (final value in node.values) {
+            if (tracks.length >= limit) break;
+            walk(value);
+          }
+        } else if (node is List) {
+          for (final value in node) {
+            if (tracks.length >= limit) break;
+            walk(value);
+          }
+        }
+      }
+
+      walk(decoded);
+      return tracks;
+    } catch (_) {
+      return [];
+    }
+  }
+
   Future<List<KMCollectionItem>> _searchYtMusicCollections(
     String query,
     KMCollectionType type, {
@@ -2501,6 +2626,9 @@ class _HomeScreenState extends State<HomeScreen>
       if (item.type == KMCollectionType.playlist &&
           item.id.startsWith('PL')) {
         tracks = await _fetchYtPlaylistTracks(item.id, item.title, limit: 40);
+      } else {
+        tracks = await _fetchYtMusicBrowseTracks(
+          item.id, item.title, limit: 40);
       }
       if (tracks.isEmpty) {
         final query = item.type == KMCollectionType.artist
