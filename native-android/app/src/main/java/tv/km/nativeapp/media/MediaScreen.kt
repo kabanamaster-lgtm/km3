@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.github.se_bastiaan.torrentstream.Torrent
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import tv.km.nativeapp.extensions.ExtensionRepository
@@ -183,7 +184,7 @@ fun MediaScreen(kind: MediaKind) {
         loading = true
         error = ""
         scope.launch {
-            runCatching { repository.catalogue(kind, category) }
+            runCatchingNonCancellation { repository.catalogue(kind, category) }
                 .onSuccess { rows = it }
                 .onFailure { error = it.message ?: "Não foi possível carregar o catálogo." }
             loading = false
@@ -210,11 +211,11 @@ fun MediaScreen(kind: MediaKind) {
         seasons = emptyList()
         loading = true
         scope.launch {
-            runCatching { repository.details(item) }
+            runCatchingNonCancellation { repository.details(item) }
                 .onSuccess { detail = it }
                 .onFailure { error = it.message ?: "Falha ao carregar detalhes." }
             if (item.kind == MediaKind.SERIES) {
-                runCatching { repository.seasons(item.id) }.onSuccess { seasons = it }
+                runCatchingNonCancellation { repository.seasons(item.id) }.onSuccess { seasons = it }
             }
             loading = false
         }
@@ -226,7 +227,7 @@ fun MediaScreen(kind: MediaKind) {
         preparedSubtitleUrl = null
         subtitleLoading = true
         scope.launch {
-            val result = runCatching {
+            val result = runCatchingNonCancellation {
                 subtitlesRepository.downloadForPlayback(match, context.cacheDir)
             }
             if (subtitleRequestId == requestId && selectedSubtitle?.id == match.id) {
@@ -266,7 +267,7 @@ fun MediaScreen(kind: MediaKind) {
         error = ""
         subtitleLoading = true
         scope.launch {
-            val result = runCatching {
+            val result = runCatchingNonCancellation {
                 subtitlesRepository.search(if (isSeries) "series" else "movie", subtitleId, directUrl, filename)
             }
             val stillCurrent = subtitleRequestId == requestId &&
@@ -366,7 +367,7 @@ fun MediaScreen(kind: MediaKind) {
                 selected = null
                 loading = true
                 scope.launch {
-                    runCatching { repository.search(kind, query) }
+                    runCatchingNonCancellation { repository.search(kind, query) }
                         .onSuccess { rows = it }
                         .onFailure { error = it.message ?: "Erro na pesquisa." }
                     loading = false
@@ -454,7 +455,7 @@ fun MediaScreen(kind: MediaKind) {
                         MediaAction("VOLTAR") { back() }
                         MediaAction("VER TRAILER") {
                             scope.launch {
-                                val key = runCatching { repository.trailer(selectedMedia) }.getOrNull()
+                                val key = runCatchingNonCancellation { repository.trailer(selectedMedia) }.getOrNull()
                                 if (key != null) context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=$key")))
                                 else error = "Não foi encontrado um trailer oficial no YouTube."
                             }
@@ -592,7 +593,7 @@ fun MediaScreen(kind: MediaKind) {
                                     selectedSeason = season.number
                                     loading = true
                                     scope.launch {
-                                        runCatching { repository.episodes(selectedMedia.id, season.number) }
+                                        runCatchingNonCancellation { repository.episodes(selectedMedia.id, season.number) }
                                             .onSuccess { episodes = it }
                                             .onFailure { error = it.message ?: "Falha ao carregar episódios." }
                                         loading = false
@@ -726,4 +727,13 @@ private fun MediaAction(label: String, enabled: Boolean = true, active: Boolean 
     ) {
         Text(label, color = if (enabled) Color.White else Color.Gray, fontSize = 11.sp, fontWeight = FontWeight.Bold)
     }
+}
+
+
+private suspend fun <T> runCatchingNonCancellation(block: suspend () -> T): Result<T> = try {
+    Result.success(block())
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (failure: Exception) {
+    Result.failure(failure)
 }
