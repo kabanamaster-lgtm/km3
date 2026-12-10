@@ -40,6 +40,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -90,6 +92,18 @@ fun MediaScreen(kind: MediaKind) {
     var sourceRequestId by remember { mutableStateOf("") }
     var playingCandidate by remember { mutableStateOf<StremioStreamCandidate?>(null) }
     val isPlayerOpen = playingCandidate != null
+    val sourceFocusRequester = remember { FocusRequester() }
+    var playerWasOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(isPlayerOpen, selected?.id) {
+        if (isPlayerOpen) {
+            playerWasOpen = true
+        } else if (playerWasOpen && selected != null) {
+            // Wait for the detail screen to be composed again before restoring DPAD focus.
+            delay(80)
+            sourceFocusRequester.requestFocus()
+            playerWasOpen = false
+        }
+    }
     val isTelevision = remember(context) {
         context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||
             (context.resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK) ==
@@ -465,7 +479,8 @@ fun MediaScreen(kind: MediaKind) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         MediaAction(
                             "PROCURAR FONTES",
-                            enabled = imdbId != null && (!isSeries || selectedEpisode != null)
+                            enabled = imdbId != null && (!isSeries || selectedEpisode != null),
+                            focusRequester = sourceFocusRequester
                         ) {
                             sourceResults = emptyList()
                             sourceLoading = true
@@ -715,10 +730,11 @@ private fun MediaPoster(item: MediaItem, onClick: () -> Unit) {
 }
 
 @Composable
-private fun MediaAction(label: String, enabled: Boolean = true, active: Boolean = false, onClick: () -> Unit) {
+private fun MediaAction(label: String, enabled: Boolean = true, active: Boolean = false, focusRequester: FocusRequester? = null, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     Box(
-        Modifier.onFocusChanged { focused = it.isFocused }
+        Modifier.then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .onFocusChanged { focused = it.isFocused }
             .background(if (active) Color(0xFF421019) else mediaPanel, RoundedCornerShape(9.dp))
             .then(if (focused) Modifier.border(2.dp, Color.White, RoundedCornerShape(9.dp)) else Modifier)
             .clickable(enabled = enabled, onClick = onClick).focusable()
