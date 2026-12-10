@@ -952,6 +952,7 @@ class _HomeScreenState extends State<HomeScreen>
         _fetchCharts(save: false).timeout(
           const Duration(seconds: 25), onTimeout: () {}),
         _loadSpotlightPlaylist(),
+        _fetchHome(),
       ]);
       if (!mounted) return;
       setState(() {
@@ -5519,6 +5520,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   Widget _homeView(bool tv) {
     final hasContent = _portugalTracks.isNotEmpty || _worldTracks.isNotEmpty ||
+        _homeBlocks.isNotEmpty || _homeAlbums.isNotEmpty || _newReleaseVideos.isNotEmpty ||
         _portugalArtists.isNotEmpty || _worldArtists.isNotEmpty ||
         _portugalAlbums.isNotEmpty || _worldAlbums.isNotEmpty ||
         _portugalPlaylists.isNotEmpty || _worldPlaylists.isNotEmpty ||
@@ -5563,6 +5565,19 @@ class _HomeScreenState extends State<HomeScreen>
             ],
           ),
         ),
+        if (_homeAlbums.isNotEmpty) ...[
+          const SizedBox(height: 27),
+          collectionRow('Álbuns e descobertas YouTube Music', _homeAlbums, albums: true),
+        ],
+        if (_homeBlocks.isNotEmpty) ...[
+          const SizedBox(height: 27),
+          collectionRow('Mixes e playlists para ti',
+            _homeBlocks.expand((block) => block.collections).toList()),
+        ],
+        if (_newReleaseVideos.isNotEmpty) ...[
+          const SizedBox(height: 27),
+          trackRow('Novidades musicais', _newReleaseVideos, 'Novidades YouTube Music'),
+        ],
         if (_portugalAlbums.isNotEmpty) ...[
           const SizedBox(height: 27),
           collectionRow('Álbuns em destaque · Portugal', _portugalAlbums, albums: true),
