@@ -66,7 +66,14 @@ class YouTubeMusicRepository(context: Context) : MusicCatalogRepository {
             "YouTube Music 90s Hits", "YouTube Music Dance Electronic",
             "YouTube Music Portugal")
         val fresh = queries.flatMap { query ->
-            runCatching { parsePlaylists(search(query)) }.getOrDefault(emptyList())
+            try {
+                parsePlaylists(search(query))
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Keep usable cached editorial shelves when one query fails.
+                emptyList()
+            }
         }.filter {
             it.provenance == PlaylistProvenance.YOUTUBE_MUSIC_EDITORIAL ||
                 it.provenance == PlaylistProvenance.YOUTUBE_CHARTS

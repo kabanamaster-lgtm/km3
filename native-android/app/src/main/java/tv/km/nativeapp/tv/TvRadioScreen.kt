@@ -71,26 +71,21 @@ fun TvRadioScreen() {
     val fullscreenBackFocusRequester = remember { FocusRequester() }
     val firstChannelFocusRequester = remember { FocusRequester() }
 
-    LaunchedEffect(mode, fullscreen) {
-        if (fullscreen) {
-            wasFullscreen = true
-            fullscreenBackFocusRequester.requestFocus()
-        } else if (wasFullscreen) {
-            // Restore focus to the video surface after leaving fullscreen in either TV or Radio mode.
-            videoFocusRequester.requestFocus()
-            wasFullscreen = false
-        } else if (mode == TvRadioMode.RADIO) {
-            radioFocusRequester.requestFocus()
-        } else {
-            modeFocusRequester.requestFocus()
-        }
-    }
-
     LaunchedEffect(mode, fullscreen, channels.size) {
-        // Once the channel list is available, put DPAD focus on its first
-        // actionable row so the remote can immediately browse the lineup.
-        if (!fullscreen && channels.isNotEmpty()) {
-            firstChannelFocusRequester.requestFocus()
+        // Keep focus requests serialized. Separate effects could race and leave
+        // DPAD focus on the mode tab instead of the channel list (or video).
+        when {
+            fullscreen -> {
+                wasFullscreen = true
+                fullscreenBackFocusRequester.requestFocus()
+            }
+            wasFullscreen -> {
+                videoFocusRequester.requestFocus()
+                wasFullscreen = false
+            }
+            channels.isNotEmpty() -> firstChannelFocusRequester.requestFocus()
+            mode == TvRadioMode.RADIO -> radioFocusRequester.requestFocus()
+            else -> modeFocusRequester.requestFocus()
         }
     }
 
@@ -147,6 +142,8 @@ fun TvRadioScreen() {
                     }
                 }
             }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (error: Exception) {
             message = error.message ?: "Não foi possível carregar a lista de canais."
         } finally {
