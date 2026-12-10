@@ -1,6 +1,8 @@
 package tv.km.nativeapp.extensions
 
 import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
 
 enum class ExtensionType { KM_PLUGIN, STREMIO_ADDON }
 
@@ -66,12 +68,54 @@ class ExtensionRepository(context: Context) {
         )
     )
 
-    fun entries(): List<ExtensionEntry> = definitions.map { entry ->
+    private fun customEntries(): List<ExtensionEntry> {
+        val stored = prefs.getString("custom_stremio_addons", "[]") ?: "[]"
+        return runCatching {
+            val array = JSONArray(stored)
+            (0 until array.length()).mapNotNull { index ->
+                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                val id = item.optString("id").takeIf { it.startsWith("custom_") } ?: return@mapNotNull null
+                val endpoint = item.optString("endpoint").takeIf { it.startsWith("https://") } ?: return@mapNotNull null
+                ExtensionEntry(
+                    id = id,
+                    name = item.optString("name").ifBlank { "Addon personalizado" },
+                    description = "Addon Stremio instalado pelo utilizador.",
+                    type = ExtensionType.STREMIO_ADDON,
+                    enabledByDefault = prefs.getBoolean("enabled:$id", true),
+                    endpoint = endpoint,
+                    status = "Addon personalizado — manifest validado na instalação."
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun entries(): List<ExtensionEntry> = (definitions + customEntries()).map { entry ->
         entry.copy(enabledByDefault = prefs.getBoolean("enabled:${entry.id}", entry.enabledByDefault))
     }
 
+    fun addCustomAddon(entry: ExtensionEntry) {
+        require(entry.type == ExtensionType.STREMIO_ADDON && !entry.locked)
+        require(entry.id.startsWith("custom_") && entry.endpoint?.startsWith("https://") == true)
+        val updated = customEntries().filterNot { it.id == entry.id } + entry
+        val array = JSONArray()
+        updated.forEach { addon ->
+            array.put(JSONObject().put("id", addon.id).put("name", addon.name).put("endpoint", addon.endpoint))
+        }
+        prefs.edit().putString("custom_stremio_addons", array.toString())
+            .putBoolean("enabled:${entry.id}", true).apply()
+    }
+
+    fun removeCustomAddon(id: String) {
+        if (!id.startsWith("custom_")) return
+        val array = JSONArray()
+        customEntries().filterNot { it.id == id }.forEach { addon ->
+            array.put(JSONObject().put("id", addon.id).put("name", addon.name).put("endpoint", addon.endpoint))
+        }
+        prefs.edit().putString("custom_stremio_addons", array.toString()).remove("enabled:$id").apply()
+    }
+
     fun setEnabled(id: String, enabled: Boolean) {
-        val entry = definitions.firstOrNull { it.id == id } ?: return
+        val entry = entries().firstOrNull { it.id == id } ?: return
         if (entry.locked) return
         prefs.edit().putBoolean("enabled:$id", enabled).apply()
     }
