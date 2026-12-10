@@ -717,7 +717,9 @@ class _HomeScreenState extends State<HomeScreen>
   bool _relatedQueuePrepared = false;
   bool _dragging = false;
   bool _minimized = false;
-  bool _isTvDevice = true;
+  // Touch-first until the native Android probe confirms Leanback/TV mode.
+  // Wide tablets still receive the large-screen layout without remote-only behavior.
+  bool _isTvDevice = false;
   String _lastMiniPlayer = 'music';
   bool _playerControlsVisible = false;
   Timer? _playerControlsHideTimer;
@@ -804,8 +806,8 @@ class _HomeScreenState extends State<HomeScreen>
       if (!mounted || detected == null || detected == _isTvDevice) return;
       setState(() => _isTvDevice = detected);
     } catch (_) {
-      // Keep the TV-first startup fallback if the native device probe is
-      // temporarily unavailable. The probe is retried on the next launch.
+      // Keep touch-first behavior when the native probe is unavailable.
+      // The next app launch will retry the Android TV capability check.
     }
   }
 
