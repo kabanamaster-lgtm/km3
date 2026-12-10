@@ -7954,7 +7954,14 @@ class _KMTvScreenState extends State<KMTvScreen> {
       final name = channel.name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
       return name == 'megahits' || name == 'megahitsfm' || name.startsWith('megahits');
     });
-    await _playChannel(megaHits >= 0 ? megaHits : 0);
+    if (megaHits < 0) {
+      if (mounted) {
+        setState(() => _message =
+            'A Mega Hits não está disponível neste momento. Escolhe outra estação da lista.');
+      }
+      return;
+    }
+    await _playChannel(megaHits);
   }
   Future<void> showTv() async {
     await _switchCatalogMode(false);
