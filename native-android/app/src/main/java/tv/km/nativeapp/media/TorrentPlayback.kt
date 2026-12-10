@@ -197,8 +197,26 @@ class TorrentMediaDataSource(
         if (bytesRemaining == 0L) return C.RESULT_END_OF_INPUT
         val source = input ?: throw IOException("A ligação ao torrent não está aberta.")
         val requested = if (bytesRemaining > 0L) minOf(length.toLong(), bytesRemaining).toInt() else length
-        val count = source.read(buffer, offset, requested)
-        if (count < 0) return C.RESULT_END_OF_INPUT
+        var count = source.read(buffer, offset, requested)
+        if (count < 0) {
+            if (bytesRemaining > 0L) {
+                throw IOException("O stream torrent terminou antes de entregar todos os bytes do ficheiro.")
+            }
+            return C.RESULT_END_OF_INPUT
+        }
+        // InputStream implementations should not return zero for a positive request,
+        // but handle it defensively to avoid a zero-progress Media3 read loop.
+        if (count == 0) {
+            val single = source.read()
+            if (single < 0) {
+                if (bytesRemaining > 0L) {
+                    throw IOException("O stream torrent terminou antes de entregar todos os bytes do ficheiro.")
+                }
+                return C.RESULT_END_OF_INPUT
+            }
+            buffer[offset] = single.toByte()
+            count = 1
+        }
         if (bytesRemaining != C.LENGTH_UNSET.toLong()) bytesRemaining -= count
         return count
     }
