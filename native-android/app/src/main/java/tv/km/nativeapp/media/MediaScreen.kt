@@ -51,6 +51,11 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.github.se_bastiaan.torrentstream.Torrent
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import tv.km.nativeapp.extensions.ExtensionRepository
@@ -82,6 +87,7 @@ fun MediaScreen(kind: MediaKind) {
         else listOf("Em destaque", "A estrear", "A ver agora", "Mais populares", "Mais bem classificados", "Netflix", "Max", "Prime Video", "Disney+", "Apple TV+", "SkyShowtime", "Filmin")
     var selectedCategory by remember { mutableStateOf(categories.first()) }
     var rows by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
+    var catalogShelves by remember { mutableStateOf<Map<String, List<MediaItem>>>(emptyMap()) }
     var selected by remember { mutableStateOf<MediaItem?>(null) }
     var detail by remember { mutableStateOf<org.json.JSONObject?>(null) }
     var seasons by remember { mutableStateOf<List<MediaSeason>>(emptyList()) }
@@ -196,11 +202,40 @@ fun MediaScreen(kind: MediaKind) {
         selectedCategory = category
         selected = null
         loading = true
-        error = ""
         scope.launch {
             runCatchingNonCancellation { repository.catalogue(kind, category) }
-                .onSuccess { rows = it }
+                .onSuccess {
+                    rows = it
+                    catalogShelves = catalogShelves + (category to it)
+                }
                 .onFailure { error = it.message ?: "Não foi possível carregar o catálogo." }
+            loading = false
+        }
+    }
+
+    fun loadHomeCatalog() {
+        if (!repository.configured() || catalogShelves.isNotEmpty()) return
+        loading = true
+        error = ""
+        scope.launch {
+            val semaphore = Semaphore(3)
+            coroutineScope {
+                categories.map { category ->
+                    async {
+                        semaphore.withPermit {
+                            runCatchingNonCancellation { repository.catalogue(kind, category) }
+                                .onSuccess { result ->
+                                    if (result.isNotEmpty()) {
+                                        catalogShelves = catalogShelves + (category to result)
+                                    }
+                                }
+                                .onFailure { failure ->
+                                    if (error.isBlank()) error = failure.message ?: "Não foi possível carregar uma categoria."
+                                }
+                        }
+                    }
+                }.awaitAll()
+            }
             loading = false
         }
     }
@@ -662,28 +697,51 @@ fun MediaScreen(kind: MediaKind) {
                 }
             }
         } else {
-            if (!searching) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(categories) { category ->
-                    MediaAction(category.uppercase(), active = selectedCategory == category) { loadCategory(category) }
-                }
-            } else {
+            if (searching) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("RESULTADOS DA PESQUISA", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.weight(1f))
-                    MediaAction("VOLTAR ÀS CATEGORIAS") { searching = false; query = ""; loadCategory(selectedCategory) }
+                    MediaAction("VOLTAR AO CATÁLOGO") { searching = false; query = ""; loadHomeCatalog() }
                 }
-            }
-            if (loading) CircularProgressIndicator(color = mediaRed, modifier = Modifier.size(28.dp))
-            if (error.isNotBlank()) Text(error, color = Color(0xFFFF7B86), fontSize = 13.sp)
-            if (rows.isEmpty() && !loading && error.isBlank()) Text("Ainda não há títulos para apresentar.", color = Color.Gray)
-            LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(rows, key = { "${it.kind}:${it.id}" }) { media ->
-                    MediaPoster(media) { openItem(media) }
+                if (loading) CircularProgressIndicator(color = mediaRed, modifier = Modifier.size(28.dp))
+                if (error.isNotBlank()) Text(error, color = Color(0xFFFF7B86), fontSize = 13.sp)
+                if (rows.isEmpty() && !loading && error.isBlank()) Text("Não foram encontrados títulos.", color = Color.Gray)
+                LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(rows, key = { "${it.kind}:${it.id}" }) { media ->
+                        MediaPoster(media) { openItem(media) }
+                    }
                 }
+            } else {
+                if (loading && catalogShelves.isEmpty()) {
+                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = mediaRed)
+                    }
+                } else {
+                    LazyColumn(
+                        Modifier.weight(1f).fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(20.dp)
+                    ) {
+                        categories.forEach { category ->
+                            val shelf = catalogShelves[category].orEmpty()
+                            if (shelf.isNotEmpty()) {
+                                item(key = "category-${kind.name}-$category") {
+                                    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                                        Text(category, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(13.dp)) {
+                                            items(shelf, key = { "${it.kind}:${it.id}" }) { media ->
+                                                MediaPoster(media) { openItem(media) }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if (error.isNotBlank()) Text(error, color = Color(0xFFFF7B86), fontSize = 12.sp)
             }
         }
         if (repository.configured() && selected == null) {
-            Spacer(Modifier.weight(1f))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 MediaAction("CONFIGURAR TMDb") { tokenEditor = true; token = repository.credential() }
             }
