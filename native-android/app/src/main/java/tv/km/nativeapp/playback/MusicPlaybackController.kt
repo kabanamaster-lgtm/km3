@@ -120,6 +120,9 @@ class MusicPlaybackController(context: Context) {
                 }, executor)
                 continuation.invokeOnCancellation { future.cancel(false) }
             }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            controllerFuture = null
+            throw cancelled
         } catch (error: Exception) {
             controllerFuture = null
             false
