@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -341,7 +342,8 @@ private fun HomeArtworkCard(
         AsyncImage(
             model = imageUrl,
             contentDescription = title,
-            modifier = Modifier.size(132.dp).clip(shape)
+            modifier = Modifier.size(132.dp).clip(shape),
+            contentScale = ContentScale.Crop
         )
         Text(title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
         Text(subtitle, color = Color.LightGray, fontSize = 11.sp, maxLines = 1)
