@@ -51,6 +51,7 @@ class MusicViewModel(
     private var searchJob: Job? = null
     private var queuePreparationJob: Job? = null
     private var playbackJob: Job? = null
+    private var playbackGeneration = 0L
     private var detailJob: Job? = null
 
     init {
@@ -233,6 +234,7 @@ class MusicViewModel(
     }
 
     fun playTrack(track: MusicTrack, sourceQueue: List<MusicTrack> = listOf(track)) {
+        val generation = ++playbackGeneration
         playbackJob?.cancel()
         queuePreparationJob?.cancel()
         playbackJob = viewModelScope.launch {
@@ -272,10 +274,13 @@ class MusicViewModel(
                 )
                 val resolvedTrack = playingTrack
                     ?: throw IllegalStateException("Não foi possível selecionar uma faixa reproduzível.")
+                if (generation != playbackGeneration) return@launch
                 check(playbackController.connect()) { "Não foi possível iniciar o serviço de reprodução." }
+                if (generation != playbackGeneration) return@launch
                 check(playbackController.playQueue(listOf(resolvedItem))) {
                     "O leitor não aceitou esta faixa."
                 }
+                if (generation != playbackGeneration) return@launch
                 mutableState.value = mutableState.value.copy(
                     playbackLoading = false,
                     nowPlaying = resolvedTrack,
@@ -298,6 +303,7 @@ class MusicViewModel(
                     // trigger upstream throttling. Append each completed batch
                     // so playback never waits for the entire look-ahead window.
                     followingTracks.chunked(3).forEach { batch ->
+                        if (generation != playbackGeneration) return@launch
                         val followingItems = coroutineScope {
                             batch.map { candidate ->
                                 async {
@@ -315,6 +321,7 @@ class MusicViewModel(
                                 }
                             }.awaitAll().filterNotNull()
                         }
+                        if (generation != playbackGeneration) return@launch
                         if (followingItems.isNotEmpty()) {
                             playbackController.addQueueItems(followingItems)
                         }
@@ -323,6 +330,7 @@ class MusicViewModel(
             } catch (error: kotlinx.coroutines.CancellationException) {
                 throw error
             } catch (error: Exception) {
+                if (generation != playbackGeneration) return@launch
                 mutableState.value = mutableState.value.copy(
                     playbackLoading = false,
                     playbackMessage = error.message ?: "Não foi possível reproduzir esta faixa."
