@@ -254,9 +254,10 @@ class YouTubeMusicRepository(context: Context) : MusicCatalogRepository {
         )
         if (excludedMetadata.any(metadata::contains)) return true
         if (excludedMetadata.any(titleText::contains)) return true
-        // Reject live/fan performances from ordinary song search. Match whole
-        // words to avoid false positives in artist or song names.
-        if (Regex("\\b(live|cover|reaction|karaoke)\\b").containsMatchIn(titleText)) return true
+        // Reject live/fan performances whether the marker appears in the title
+        // or in the secondary metadata returned by YouTube Music.
+        val searchableMetadata = "$titleText $metadata"
+        if (Regex("\\b(live|cover|reaction|karaoke)\\b").containsMatchIn(searchableMetadata)) return true
         // Very long search results are usually mixes, performances or non-song uploads.
         // Unknown durations are retained rather than guessed.
         return durationSeconds > 10 * 60
