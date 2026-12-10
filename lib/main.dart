@@ -1244,17 +1244,17 @@ class _HomeScreenState extends State<HomeScreen>
             if (columns is List && columns.isNotEmpty) {
               final first = columns.first;
               final firstRenderer = first is Map
-                  ? first['musicResponsiveListItemRenderer'] : null;
-              final firstFlex = firstRenderer is Map
+                  ? first['musicResponsiveListItemFlexColumnRenderer'] : null;
+              final firstText = firstRenderer is Map
                   ? firstRenderer['text'] : null;
-              title = textRuns(firstFlex);
+              title = textRuns(firstText);
               if (columns.length > 1) {
                 final second = columns[1];
                 final secondRenderer = second is Map
-                    ? second['musicResponsiveListItemRenderer'] : null;
-                final secondFlex = secondRenderer is Map
+                    ? second['musicResponsiveListItemFlexColumnRenderer'] : null;
+                final secondText = secondRenderer is Map
                     ? secondRenderer['text'] : null;
-                artist = textRuns(secondFlex);
+                artist = textRuns(secondText);
               }
             }
             final thumbnail = renderer['thumbnail'];
