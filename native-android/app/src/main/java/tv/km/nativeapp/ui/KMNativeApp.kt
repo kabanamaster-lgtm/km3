@@ -67,7 +67,6 @@ private enum class Destination(val label: String) {
 @Composable
 fun KMNativeApp() {
     var destination by remember { mutableStateOf(Destination.MUSIC) }
-    var nowSelected by remember { mutableStateOf("Nenhuma música selecionada") }
     val configuration = LocalConfiguration.current
     val isTelevision = (configuration.uiMode and Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_TELEVISION
     val isLargeLandscape = configuration.screenWidthDp >= 900
@@ -164,11 +163,11 @@ fun KMNativeApp() {
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         when (destination) {
                             Destination.MUSIC ->
-                                MusicScreen(MusicSection.HOME) { track -> nowSelected = "${track.title} — ${track.artist}" }
+                                MusicScreen(MusicSection.HOME) { }
                             Destination.SEARCH ->
-                                MusicScreen(MusicSection.SEARCH) { track -> nowSelected = "${track.title} — ${track.artist}" }
+                                MusicScreen(MusicSection.SEARCH) { }
                             Destination.LIBRARY ->
-                                MusicScreen(MusicSection.LIBRARY) { track -> nowSelected = "${track.title} — ${track.artist}" }
+                                MusicScreen(MusicSection.LIBRARY) { }
                             Destination.MOVIES -> MediaScreen(MediaKind.MOVIE)
                             Destination.SERIES -> MediaScreen(MediaKind.SERIES)
                             Destination.TV -> TvRadioScreen()
@@ -178,30 +177,6 @@ fun KMNativeApp() {
                 }
             }
 
-            Row(
-                Modifier.fillMaxWidth()
-                    .background(Color(0xFF171717), RoundedCornerShape(14.dp))
-                    .padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("Seleção atual", color = Color.Gray, fontSize = 11.sp)
-                    Text(
-                        nowSelected,
-                        color = Color.White,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1
-                    )
-                }
-                Box(
-                    Modifier.size(34.dp).background(Color(0xFF101010), RoundedCornerShape(11.dp))
-                        .border(1.dp, Color(0xFF484848), RoundedCornerShape(11.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("KM", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Black)
-                }
-            }
         }
     }
 }
