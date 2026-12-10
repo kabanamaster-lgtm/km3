@@ -799,16 +799,29 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _detectTvDevice() async {
-    try {
-      final detected = await _newPipeChannel
-          .invokeMethod<bool>('isTvDevice')
-          .timeout(const Duration(seconds: 4));
-      if (!mounted || detected == null || detected == _isTvDevice) return;
-      setState(() => _isTvDevice = detected);
-    } catch (_) {
-      // Keep touch-first behavior when the native probe is unavailable.
-      // The next app launch will retry the Android TV capability check.
+    // A transient MethodChannel startup race must not leave an Android TV
+    // permanently in touch mode until the next app launch.
+    for (var attempt = 0; attempt < 3; attempt++) {
+      try {
+        final detected = await _newPipeChannel
+            .invokeMethod<bool>('isTvDevice')
+            .timeout(const Duration(seconds: 3));
+        if (!mounted) return;
+        if (detected != null) {
+          if (detected != _isTvDevice) {
+            setState(() => _isTvDevice = detected);
+          }
+          return;
+        }
+      } catch (_) {
+        // Retry briefly while the native Flutter channel finishes starting.
+      }
+      if (attempt < 2) {
+        await Future<void>.delayed(const Duration(milliseconds: 700));
+      }
     }
+    // If native detection remains unavailable, keep the safe touch-first
+    // fallback; wide tablets still retain their large-screen layout.
   }
 
   String _decodeHtmlEntities(String input) {
