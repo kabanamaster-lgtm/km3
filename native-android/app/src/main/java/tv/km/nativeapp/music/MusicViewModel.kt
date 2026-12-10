@@ -108,6 +108,8 @@ class MusicViewModel(
                         mutableState.value = mutableState.value.copy(editorialPlaylists = editorial)
                     }
                 }
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
             } catch (error: Exception) {
                 mutableState.value = mutableState.value.copy(loading = false, error = error.message ?: "Não foi possível carregar a música.")
             }
