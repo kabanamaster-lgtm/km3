@@ -378,6 +378,19 @@ class MusicViewModel(
         }
     }
 
+    fun stopPlayback() {
+        playbackGeneration++
+        playbackJob?.cancel()
+        queuePreparationJob?.cancel()
+        playbackController.stopAndClear()
+        mutableState.value = mutableState.value.copy(
+            playbackLoading = false,
+            nowPlaying = null,
+            playbackMessage = null,
+            playback = MusicPlaybackState()
+        )
+    }
+
     fun togglePlayback() = playbackController.togglePlayPause()
 
     fun skipNext() = playbackController.skipNext()
