@@ -614,8 +614,7 @@ class _HomeScreenState extends State<HomeScreen>
   static const MethodChannel _playerEventsChannel = MethodChannel('km.player/events');
   // LRCLIB fornece letras sincronizadas sem chave de API.
 
-  // Charts carregados dos endpoints oficiais /chart da API pública Deezer.
-  // O ID 174 identifica Portugal na API do Deezer.
+  // Catálogo musical, pesquisa e coleções fornecidos pelo YouTube Music.
 
   // Aba Música: playlists do YouTube Music por pesquisa
   static const _homeSections = [
@@ -997,25 +996,29 @@ class _HomeScreenState extends State<HomeScreen>
 
   Future<void> _loadSpotlightPlaylist() async {
     try {
-      final data = await _deezerGet('playlist/3155776842');
-      if (data == null || !mounted) return;
-      final creator = (data['creator'] as Map?) ?? const {};
-      final playlist = KMCollectionItem(
-        id: '3155776842',
-        title: '${data['title'] ?? 'Playlist em destaque'}',
-        subtitle: '${creator['name'] ?? 'Deezer'}',
-        coverUrl: '${data['picture_xl'] ?? data['picture_big'] ?? data['picture_medium'] ?? ''}',
+      final playlists = await _searchYtMusicCollections(
+        'YouTube Music Portugal hits mix', KMCollectionType.playlist, limit: 4);
+      final playlist = playlists.isNotEmpty ? playlists.first : null;
+      var tracks = <KMTrack>[];
+      if (playlist != null && playlist.id.startsWith('PL')) {
+        tracks = await _fetchYtPlaylistTracks(playlist.id, playlist.title, limit: 10);
+      }
+      if (tracks.isEmpty) {
+        tracks = await _searchYtMusicTracks(
+          'hits Portugal official audio music', limit: 10, strictSearch: false);
+      }
+      if (!mounted || tracks.isEmpty) return;
+      final selected = playlist ?? KMCollectionItem(
+        id: 'km-ytmusic-featured',
+        title: 'Destaques YouTube Music',
+        subtitle: 'Seleção musical',
+        coverUrl: tracks.first.coverUrl,
         type: KMCollectionType.playlist,
-        tracklistUrl: 'https://api.deezer.com/playlist/3155776842/tracks',
       );
-      final tracks = await _fetchDeezerCollectionTracks(playlist, limit: 10);
-      if (!mounted) return;
-      final readyTracks = tracks.take(10).toList();
       setState(() {
-        _spotlightPlaylist = playlist;
-        _spotlightTracks = readyTracks;
+        _spotlightPlaylist = selected;
+        _spotlightTracks = tracks.take(10).toList();
       });
-      // Não procurar vídeos antes de o utilizador escolher uma faixa.
     } catch (_) {}
   }
 
@@ -1383,7 +1386,9 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
-  Future<Map<String, dynamic>?> _deezerGet(
+  // O catálogo musical é obtido exclusivamente através do YouTube Music.
+  // Não existe dependência ativa de Deezer nesta experiência.
+    Future<Map<String, dynamic>?> _deezerGet(
     String path, {Map<String, String>? query}) async {
     try {
       final uri = Uri.https('api.deezer.com', '/$path', query);
@@ -1511,40 +1516,34 @@ class _HomeScreenState extends State<HomeScreen>
     return tracks;
   }
 
+
+
   Future<void> _fetchCharts({bool save = true}) async {
     if (_refreshing) return;
     if (mounted) setState(() => _refreshing = true);
     try {
-      // Deezer: 84 = Portugal; 0 = chart global.
-      final responses = await Future.wait([
-        _deezerGet('chart/84/tracks', query: {'limit': '50'}),
-        _deezerGet('chart/84/albums', query: {'limit': '30'}),
-        _deezerGet('chart/84/artists', query: {'limit': '30'}),
-        _deezerGet('chart/84/playlists', query: {'limit': '30'}),
-        _deezerGet('chart/0/tracks', query: {'limit': '50'}),
-        _deezerGet('chart/0/albums', query: {'limit': '30'}),
-        _deezerGet('chart/0/artists', query: {'limit': '30'}),
-        _deezerGet('chart/0/playlists', query: {'limit': '30'}),
-        _deezerGet('editorial/0/releases', query: {'limit': '30'}),
+      // Separar Portugal e catálogo global. A pesquisa é feita no YouTube Music;
+      // álbuns, artistas e playlists mantêm as respetivas capas e páginas.
+      final results = await Future.wait<dynamic>([
+        _searchYtMusicTracks('hits Portugal música oficial', limit: 30),
+        _searchYtMusicCollections('álbuns populares Portugal', KMCollectionType.album, limit: 18),
+        _searchYtMusicCollections('artistas populares Portugal', KMCollectionType.artist, limit: 18),
+        _searchYtMusicCollections('playlists populares Portugal', KMCollectionType.playlist, limit: 18),
+        _searchYtMusicTracks('global top hits official audio', limit: 30),
+        _searchYtMusicCollections('top global albums new releases', KMCollectionType.album, limit: 18),
+        _searchYtMusicCollections('popular global music artists', KMCollectionType.artist, limit: 18),
+        _searchYtMusicCollections('global hits music playlists', KMCollectionType.playlist, limit: 18),
+        _searchYtMusicCollections('new music albums 2026', KMCollectionType.album, limit: 18),
       ]);
-      final ptTracks = _mapDeezerTracks(
-        (responses[0]?['data'] as List?) ?? const [], 'Top Portugal');
-      final ptAlbums = _mapDeezerCollections(
-        (responses[1]?['data'] as List?) ?? const [], KMCollectionType.album);
-      final ptArtists = _mapDeezerCollections(
-        (responses[2]?['data'] as List?) ?? const [], KMCollectionType.artist);
-      final ptPlaylists = _mapDeezerCollections(
-        (responses[3]?['data'] as List?) ?? const [], KMCollectionType.playlist);
-      final worldTracks = _mapDeezerTracks(
-        (responses[4]?['data'] as List?) ?? const [], 'Top mundial');
-      final worldAlbums = _mapDeezerCollections(
-        (responses[5]?['data'] as List?) ?? const [], KMCollectionType.album);
-      final worldArtists = _mapDeezerCollections(
-        (responses[6]?['data'] as List?) ?? const [], KMCollectionType.artist);
-      final worldPlaylists = _mapDeezerCollections(
-        (responses[7]?['data'] as List?) ?? const [], KMCollectionType.playlist);
-      final releases = _mapDeezerCollections(
-        (responses[8]?['data'] as List?) ?? const [], KMCollectionType.album);
+      final ptTracks = results[0] as List<KMTrack>;
+      final ptAlbums = results[1] as List<KMCollectionItem>;
+      final ptArtists = results[2] as List<KMCollectionItem>;
+      final ptPlaylists = results[3] as List<KMCollectionItem>;
+      final worldTracks = results[4] as List<KMTrack>;
+      final worldAlbums = results[5] as List<KMCollectionItem>;
+      final worldArtists = results[6] as List<KMCollectionItem>;
+      final worldPlaylists = results[7] as List<KMCollectionItem>;
+      final releases = results[8] as List<KMCollectionItem>;
       if (mounted) {
         setState(() {
           if (ptTracks.isNotEmpty) _portugalTracks = ptTracks;
@@ -1556,24 +1555,22 @@ class _HomeScreenState extends State<HomeScreen>
           if (worldArtists.isNotEmpty) _worldArtists = worldArtists;
           if (worldPlaylists.isNotEmpty) _worldPlaylists = worldPlaylists;
           if (releases.isNotEmpty) _newReleaseAlbums = releases;
-          // Mantém aliases usados por outras partes da app.
-          if (worldTracks.isNotEmpty) _trendingTracks = worldTracks;
-          if (worldAlbums.isNotEmpty) _featuredAlbums = worldAlbums;
-          if (worldArtists.isNotEmpty) _featuredArtists = worldArtists;
-          if (worldPlaylists.isNotEmpty) _featuredPlaylists = worldPlaylists;
-          _portugalTracks = ptTracks.isNotEmpty ? ptTracks : _portugalTracks;
+          _trendingTracks = worldTracks.isNotEmpty ? worldTracks : _trendingTracks;
+          _featuredAlbums = worldAlbums.isNotEmpty ? worldAlbums : _featuredAlbums;
+          _featuredArtists = worldArtists.isNotEmpty ? worldArtists : _featuredArtists;
+          _featuredPlaylists = worldPlaylists.isNotEmpty ? worldPlaylists : _featuredPlaylists;
           _blocks = [
             if (ptTracks.isNotEmpty) KMTopicBlock(
-              id: 'deezer-portugal', name: 'Top Portugal',
-              tracks: ptTracks, collections: const []),
+              id: 'ytmusic-portugal', name: 'Destaques Portugal',
+              tracks: ptTracks, collections: ptPlaylists),
             if (worldTracks.isNotEmpty) KMTopicBlock(
-              id: 'deezer-world', name: 'Top mundial',
-              tracks: worldTracks, collections: const []),
+              id: 'ytmusic-global', name: 'Êxitos globais',
+              tracks: worldTracks, collections: worldPlaylists),
           ];
           _refreshing = false;
         });
       }
-            if (save) await _saveCatalog();
+      if (save) await _saveCatalog();
     } catch (_) {
       if (mounted) setState(() => _refreshing = false);
     }
@@ -2613,28 +2610,24 @@ class _HomeScreenState extends State<HomeScreen>
   Future<void> _openCollection(KMCollectionItem item) async {
     var tracks = <KMTrack>[];
     try {
-      // As playlists da aba Charts vêm do Deezer; carregar a tracklist real.
-      if (item.tracklistUrl != null &&
-          item.tracklistUrl!.contains('api.deezer.com')) {
-        tracks = await _fetchDeezerCollectionTracks(item, limit: 40);
-      } else if (item.id.trim().isNotEmpty && !item.id.startsWith('MPREb')) {
-        tracks = await _fetchYtPlaylistTracks(item.id, item.title, limit: 20);
+      // YouTube Music album/artist browse IDs não são playlist IDs.
+      // Para playlists PL, carregar a lista original; nos restantes casos,
+      // procurar as faixas pela coleção sem recorrer a um catálogo externo.
+      if (item.type == KMCollectionType.playlist &&
+          item.id.startsWith('PL')) {
+        tracks = await _fetchYtPlaylistTracks(item.id, item.title, limit: 40);
       }
       if (tracks.isEmpty) {
-        final sub = item.subtitle
-            .replaceAll(
-                RegExp(r'(Álbum|Album|Single|EP|Playlist)\s*[•·]\s*',
-                    caseSensitive: false),
-                '')
-            .replaceAll(RegExp(r'\s*[•·]\s*\d{4}$'), '')
-            .trim();
-        tracks = await _searchYtMusicTracks('${item.title} $sub', limit: 15);
+        final query = item.type == KMCollectionType.artist
+            ? '${item.title} official audio songs'
+            : '${item.title} ${item.subtitle} official audio';
+        tracks = await _searchYtMusicTracks(query, limit: 24);
       }
     } catch (_) {}
     if (tracks.isEmpty) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Não foi possível carregar as músicas desta playlist. Tenta novamente.'),
+          content: Text('Não foi possível carregar as músicas desta coleção. Tenta novamente.'),
         ));
       }
       return;
@@ -2993,11 +2986,11 @@ class _HomeScreenState extends State<HomeScreen>
           _searchYtMusicTracks('$musicSearch official audio', limit: 14, strictSearch: true),
           _searchYtMusicTracks('$musicSearch official music video', limit: 14, strictSearch: true),
           _searchYtMusicCollections(musicQuery, KMCollectionType.album, limit: 12),
-          _searchDeezerAlbums(musicQuery, limit: 12),
           _searchYtMusicCollections(musicQuery, KMCollectionType.artist, limit: 12),
-          _searchDeezerArtists(musicQuery, limit: 12),
-          _searchDeezerPlaylists(musicQuery, limit: 10),
+          _searchYtMusicCollections(musicQuery, KMCollectionType.playlist, limit: 10),
         ]);
+        if (!mounted || requestId != _searchRequestId) return;
+
         if (!mounted || requestId != _searchRequestId) return;
 
         final mergedTracks = <KMTrack>[];
@@ -3014,7 +3007,6 @@ class _HomeScreenState extends State<HomeScreen>
         for (final c in [
           ...localCollections,
           ...(res[2] as List<KMCollectionItem>),
-          ...(res[3] as List<KMCollectionItem>),
         ]) {
           final key = c.favKey.trim();
           if (key.isNotEmpty && seenCols.add(key)) {
@@ -3024,7 +3016,7 @@ class _HomeScreenState extends State<HomeScreen>
 
         final mergedPlaylists = <KMCollectionItem>[];
         final seenPlaylists = <String>{};
-        for (final playlist in (res[6] as List<KMCollectionItem>)) {
+        for (final playlist in (res[4] as List<KMCollectionItem>)) {
           final key = playlist.favKey.trim();
           if (key.isNotEmpty && seenPlaylists.add(key)) mergedPlaylists.add(playlist);
         }
@@ -3033,8 +3025,7 @@ class _HomeScreenState extends State<HomeScreen>
         final seenArtists = <String>{};
         for (final artist in [
           ...localArtists,
-          ...(res[4] as List<KMCollectionItem>),
-          ...(res[5] as List<KMCollectionItem>),
+          ...(res[3] as List<KMCollectionItem>),
         ]) {
           final key = artist.favKey.trim();
           if (key.isNotEmpty && seenArtists.add(key)) mergedArtists.add(artist);
@@ -3821,38 +3812,24 @@ class _HomeScreenState extends State<HomeScreen>
       final artist = track.artist.trim();
       final category = track.category.trim();
       final queries = <String>[
-        if (artist.isNotEmpty) 'artist:"$artist"',
-        if (artist.isNotEmpty && category.isNotEmpty) '$artist $category',
-        if (artist.isNotEmpty) artist,
+        if (artist.isNotEmpty) '$artist songs',
+        if (artist.isNotEmpty) '$artist similar artists music',
+        if (artist.isNotEmpty) '${track.title} ${track.artist} similar songs',
       ];
       final seen = <String>{for (final queued in _queue) queued.favKey};
       seen.add(track.favKey);
       final related = <KMTrack>[];
       for (final query in queries) {
-        final data = await _deezerGet('search', query: {'q': query, 'limit': '30'});
+        final matches = await _searchYtMusicTracks(query, limit: 18, strictSearch: false);
         if (!mounted || seq != _playSeq) return;
-        final matches = _mapDeezerTracks((data?['data'] as List?) ?? const [], 'Relacionadas · $artist');
         for (final item in matches) {
           if (seen.add(item.favKey)) related.add(item);
         }
         if (related.length >= 12) break;
       }
       if (!mounted || seq != _playSeq) return;
-      if (related.length < 6) {
-        final fallbackQueries = <String>[
-          if (artist.isNotEmpty) '$artist',
-          if (artist.isNotEmpty) '${track.title} $artist',
-        ];
-        for (final query in fallbackQueries) {
-          final fallback = await _searchYtMusicTracks(query,
-              limit: 18, strictSearch: false);
-          if (!mounted || seq != _playSeq) return;
-          for (final item in fallback) {
-            if (seen.add(item.favKey)) related.add(item);
-          }
-          if (related.length >= 12) break;
-        }
-      }
+      
+
       final sameArtist = related.where((item) =>
         item.artist.toLowerCase().trim() == artist.toLowerCase()).toList();
       final otherRelated = related.where((item) =>
@@ -5737,7 +5714,7 @@ class _HomeScreenState extends State<HomeScreen>
         ],
         if (_worldTracks.isNotEmpty) ...[
           const SizedBox(height: 27),
-          trackRow('Top mundial · Músicas', _worldTracks, 'Top mundial · Deezer'),
+          trackRow('Top mundial · Músicas', _worldTracks, 'Top mundial · YouTube Music'),
         ],
         if (!hasContent)
           Padding(
@@ -5745,7 +5722,7 @@ class _HomeScreenState extends State<HomeScreen>
             child: Center(child: Column(children: [
               const CircularProgressIndicator(color: kBluePrimary),
               const SizedBox(height: 12),
-              const Text('A carregar os tops e novidades do Deezer...',
+              const Text('A carregar álbuns, artistas e novidades do YouTube Music...',
                 style: TextStyle(color: Colors.white54, fontSize: 12)),
               const SizedBox(height: 12),
               TextButton(onPressed: () {
@@ -5879,7 +5856,7 @@ class _HomeScreenState extends State<HomeScreen>
                                               fontSize: 23, height: 1.05,
                                               fontWeight: FontWeight.w900)),
                                           const SizedBox(height: 5),
-                                          Text('Mento · seleção Deezer',
+                                          Text('YouTube Music · seleção',
                                             style: TextStyle(color: Colors.white.withOpacity(0.68),
                                               fontSize: 11)),
                                         ],
