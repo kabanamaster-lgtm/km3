@@ -930,14 +930,20 @@ class _HomeScreenState extends State<HomeScreen>
               .map((e) => KMTopicBlock.fromJson(e))
               .toList();
         }
-        _homeBlocks = ((s['homeBlocks'] as List?) ?? [])
-            .whereType<Map>()
-            .map((e) => KMTopicBlock.fromJson(e))
-            .toList();
-        _homeAlbums = ((s['homeAlbums'] as List?) ?? [])
-            .whereType<Map>()
-            .map((e) => KMCollectionItem.fromJson(e))
-            .toList();
+        if (hasYoutubeMusicCatalog) {
+          _homeBlocks = ((s['homeBlocks'] as List?) ?? [])
+              .whereType<Map>()
+              .map((e) => KMTopicBlock.fromJson(e))
+              .toList();
+          _homeAlbums = ((s['homeAlbums'] as List?) ?? [])
+              .whereType<Map>()
+              .map((e) => KMCollectionItem.fromJson(e))
+              .toList();
+        } else {
+          _homeBlocks = [];
+          _homeAlbums = [];
+          _newReleaseVideos = [];
+        }
         _loading = false;
       });
     }
