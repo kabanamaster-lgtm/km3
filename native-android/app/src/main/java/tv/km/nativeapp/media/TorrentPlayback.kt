@@ -86,7 +86,11 @@ object TorrentPlaybackController {
                     selectedSize = storage.fileSize(chosen)
                     torrent.startDownload()
                 } catch (error: Exception) {
-                    onError(error.message ?: "Não foi possível preparar o ficheiro torrent.")
+                    // A preparation failure must not leave the torrent session downloading
+                    // in the background after the UI has switched to its recovery state.
+                    val message = error.message ?: "Não foi possível preparar o ficheiro torrent."
+                    stop()
+                    onError(message)
                 }
             }
 
@@ -99,7 +103,10 @@ object TorrentPlaybackController {
 
             override fun onStreamError(torrent: Torrent?, error: Exception) {
                 if (generation != activeGeneration) return
-                onError(error.message ?: "A fonte torrent falhou.")
+                val message = error.message ?: "A fonte torrent falhou."
+                // Stop the failed stream and detach its listener before exposing recovery.
+                stop()
+                onError(message)
             }
 
             override fun onStreamProgress(torrent: Torrent, status: StreamStatus) = Unit
