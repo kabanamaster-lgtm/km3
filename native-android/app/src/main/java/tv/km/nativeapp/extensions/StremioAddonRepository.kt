@@ -53,8 +53,9 @@ class StremioAddonRepository(
         val parsed = URI(supplied)
         val host = parsed.host?.takeIf { it.isNotBlank() }
             ?: throw IllegalArgumentException("O endereço do addon não é válido.")
-        require(parsed.userInfo == null && parsed.port in listOf(-1, 443)) {
-            "O endereço do addon não pode incluir credenciais nem portas personalizadas."
+        require(parsed.userInfo == null && parsed.port in listOf(-1, 443) &&
+            parsed.rawQuery == null && parsed.rawFragment == null) {
+            "O endereço do addon não pode incluir credenciais, parâmetros, fragmentos ou portas personalizadas."
         }
         require(!host.equals("localhost", true) && !host.endsWith(".local", true)) {
             "O endereço aponta para uma rede local e não pode ser instalado."
@@ -100,10 +101,15 @@ class StremioAddonRepository(
         require(resources != null && (0 until resources.length()).any { index ->
             when (val resource = resources.opt(index)) {
                 is String -> resource == "stream"
-                is JSONObject -> resource.optString("name") == "stream"
+                is JSONObject -> resource.optString("name") == "stream" &&
+                    (resource.optJSONArray("types")?.let { supportedTypes ->
+                        (0 until supportedTypes.length()).any {
+                            supportedTypes.optString(it) == "movie" || supportedTypes.optString(it) == "series"
+                        }
+                    } ?: true)
                 else -> false
             }
-        }) { "O manifest não declara o recurso stream." }
+        }) { "O manifest não declara o recurso stream para filmes ou séries." }
 
         val digest = MessageDigest.getInstance("SHA-256")
             .digest(manifestUrl.toByteArray(Charsets.UTF_8))
