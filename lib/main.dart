@@ -1268,7 +1268,7 @@ class _HomeScreenState extends State<HomeScreen>
               if (last is Map) cover = last['url']?.toString() ?? '';
             }
             if (videoId.length == 11 && title.isNotEmpty && seen.add(videoId) &&
-                !RegExp(r'\\b(karaoke|reaction|fan.?made|tribute|podcast)\\b',
+                !RegExp(r'\b(karaoke|reaction|fan.?made|tribute|podcast)\b',
                     caseSensitive: false).hasMatch(title)) {
               tracks.add(KMTrack(
                 title: _cleanVideoTitle(title),
