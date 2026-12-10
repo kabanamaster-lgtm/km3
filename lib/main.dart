@@ -8473,6 +8473,10 @@ Future<void> activateForTab() async {
       if (additions.isNotEmpty) {
         setState(() {
           _channels.addAll(additions);
+          if (radioMode) {
+            _channels.sort((a, b) =>
+                _radioPopularityRank(a).compareTo(_radioPopularityRank(b)));
+          }
           if (_channels.length > displayLimit) {
             _channels.removeRange(displayLimit, _channels.length);
           }
@@ -8559,7 +8563,11 @@ Future<void> activateForTab() async {
         }
         validatedCount += batch.length;
       }
-      if (radioMode) _canonicalizeRadioChannels(playableChannels);
+      if (radioMode) {
+        _canonicalizeRadioChannels(playableChannels);
+        playableChannels.sort((a, b) =>
+            _radioPopularityRank(a).compareTo(_radioPopularityRank(b)));
+      }
       if (playableChannels.length > displayLimit) {
         playableChannels.removeRange(displayLimit, playableChannels.length);
       }
