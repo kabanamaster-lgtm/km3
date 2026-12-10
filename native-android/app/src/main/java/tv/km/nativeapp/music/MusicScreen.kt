@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -155,27 +156,74 @@ fun MusicScreen(section: MusicSection, onTrackSelected: (MusicTrack) -> Unit) {
 
         when (activeSection) {
             MusicSection.HOME -> {
-                Column(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-                        .background(Color(0xFF251014)).padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                LazyColumn(
+                    Modifier.weight(1f).fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(18.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(Modifier.size(28.dp).background(Color(0xFF0D0D0D), RoundedCornerShape(9.dp))
-                            .border(1.dp, Color(0xFF5A252B), RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) {
-                            Text("KM", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Black)
+                    item {
+                        Column(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                                .background(Color(0xFF251014)).padding(horizontal = 22.dp, vertical = 18.dp),
+                            verticalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            Text("KM MUSIC  /  YOUTUBE MUSIC", color = Color(0xFFFF9AA0),
+                                fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 1.8.sp)
+                            Text("A tua música, em grande.", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+                            Text("Álbuns, artistas, playlists e descobertas para o grande ecrã.",
+                                color = Color.LightGray, fontSize = 13.sp)
                         }
-                        Text("A TUA MÚSICA", color = Color(0xFFFF9AA0), fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 1.8.sp)
                     }
-                    Text("A música merece o centro do palco.", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-                    Text("Descobre, pesquisa e guarda os teus artistas e álbuns favoritos numa experiência criada para o grande ecrã.", color = Color.LightGray, fontSize = 14.sp)
+                    if (state.editorialPlaylists.isNotEmpty()) {
+                        item {
+                            MusicHomeShelf("Playlists para ti") {
+                                PlaylistHomeShelf(state.editorialPlaylists, model::openPlaylist)
+                            }
+                        }
+                    }
+                    if (state.newAlbums.isNotEmpty()) {
+                        item {
+                            MusicHomeShelf("Novos álbuns") {
+                                AlbumHomeShelf(state.newAlbums, model::openAlbum)
+                            }
+                        }
+                    }
+                    if (state.popularAlbums.isNotEmpty()) {
+                        item {
+                            MusicHomeShelf("Álbuns populares") {
+                                AlbumHomeShelf(state.popularAlbums, model::openAlbum)
+                            }
+                        }
+                    }
+                    if (state.discoveryArtists.isNotEmpty()) {
+                        item {
+                            MusicHomeShelf("Artistas em destaque") {
+                                ArtistHomeShelf(state.discoveryArtists, model::openArtist)
+                            }
+                        }
+                    }
+                    if (state.chart.isNotEmpty()) {
+                        item {
+                            MusicHomeShelf("Êxitos em Portugal") {
+                                TrackHomeShelf(state.chart, model, onTrackSelected)
+                            }
+                        }
+                    }
+                    if (state.favorites.isNotEmpty()) {
+                        item {
+                            MusicHomeShelf("A tua biblioteca") {
+                                TrackHomeShelf(state.favorites, model, onTrackSelected)
+                            }
+                        }
+                    }
+                    if (state.loading || (state.chart.isEmpty() && state.editorialPlaylists.isEmpty() &&
+                            state.newAlbums.isEmpty() && state.discoveryArtists.isEmpty())) {
+                        item {
+                            Box(Modifier.fillMaxWidth().height(100.dp), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(color = MusicRed)
+                            }
+                        }
+                    }
                 }
-                if (state.editorialPlaylists.isNotEmpty()) {
-                    Text("Playlists oficiais e editoriais", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    PlaylistResultList(state.editorialPlaylists, model::openPlaylist, Modifier.height(132.dp))
-                }
-                Text("Descobrir em Portugal", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                MusicTrackList(state.chart, state.favorites, model, onTrackSelected, Modifier.weight(1f))
             }
             MusicSection.SEARCH -> {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -220,6 +268,83 @@ fun MusicScreen(section: MusicSection, onTrackSelected: (MusicTrack) -> Unit) {
         }
         state.error?.let { Text(it, color = Color(0xFFFF8A8A), fontSize = 12.sp) }
         }
+    }
+}
+
+@Composable
+private fun MusicHomeShelf(title: String, content: @Composable () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        content()
+    }
+}
+
+@Composable
+private fun PlaylistHomeShelf(items: List<MusicPlaylist>, onClick: (MusicPlaylist) -> Unit) {
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        items(items.take(14), key = { "home-playlist-${it.id}" }) { playlist ->
+            HomeArtworkCard(playlist.title, playlist.curator, playlist.coverUrl, false) { onClick(playlist) }
+        }
+    }
+}
+
+@Composable
+private fun AlbumHomeShelf(items: List<MusicAlbum>, onClick: (MusicAlbum) -> Unit) {
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        items(items.take(14), key = { "home-album-${it.id}" }) { album ->
+            HomeArtworkCard(album.title, album.artist, album.coverUrl, false) { onClick(album) }
+        }
+    }
+}
+
+@Composable
+private fun ArtistHomeShelf(items: List<MusicArtist>, onClick: (MusicArtist) -> Unit) {
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        items(items.take(14), key = { "home-artist-${it.id}" }) { artist ->
+            HomeArtworkCard(artist.name, "${artist.albumCount} álbuns", artist.pictureUrl, true) { onClick(artist) }
+        }
+    }
+}
+
+@Composable
+private fun TrackHomeShelf(items: List<MusicTrack>, model: MusicViewModel, onTrackSelected: (MusicTrack) -> Unit) {
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        items(items.take(16), key = { "home-track-${it.favoriteKey}" }) { track ->
+            HomeArtworkCard(track.title, track.artist, track.coverUrl, false) {
+                model.playTrack(track, items)
+                onTrackSelected(track)
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeArtworkCard(
+    title: String,
+    subtitle: String,
+    imageUrl: String,
+    circular: Boolean,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = if (circular) RoundedCornerShape(50) else RoundedCornerShape(12.dp)
+    Column(
+        Modifier.width(148.dp).clip(RoundedCornerShape(14.dp))
+            .background(if (focused) Color(0xFF292929) else MusicSurface)
+            .then(if (focused) Modifier.border(2.dp, Color.White, RoundedCornerShape(14.dp)) else Modifier)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onClick)
+            .focusable()
+            .padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        AsyncImage(
+            model = imageUrl,
+            contentDescription = title,
+            modifier = Modifier.size(132.dp).clip(shape)
+        )
+        Text(title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
+        Text(subtitle, color = Color.LightGray, fontSize = 11.sp, maxLines = 1)
     }
 }
 
