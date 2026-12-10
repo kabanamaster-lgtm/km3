@@ -72,7 +72,7 @@ fun TvRadioScreen() {
     val firstChannelFocusRequester = remember { FocusRequester() }
     val retryFocusRequester = remember { FocusRequester() }
 
-    LaunchedEffect(mode, fullscreen, channels.size, message, loading, selected) {
+    LaunchedEffect(mode, fullscreen, channels.size) {
         // Keep focus requests serialized. Separate effects could race and leave
         // DPAD focus on the mode tab instead of the channel list (or video).
         when {
@@ -88,6 +88,12 @@ fun TvRadioScreen() {
             channels.isNotEmpty() -> firstChannelFocusRequester.requestFocus()
             mode == TvRadioMode.RADIO -> radioFocusRequester.requestFocus()
             else -> modeFocusRequester.requestFocus()
+        }
+    }
+
+    LaunchedEffect(message, loading, selected) {
+        if (message != null && !loading && selected >= 0) {
+            retryFocusRequester.requestFocus()
         }
     }
 
