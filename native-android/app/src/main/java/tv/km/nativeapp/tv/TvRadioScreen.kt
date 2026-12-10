@@ -190,8 +190,18 @@ fun TvRadioScreen() {
                         )
                         if (loading) CircularProgressIndicator(Modifier.align(Alignment.Center), color = TvRed)
                         if (message != null) {
-                            Text(message.orEmpty(), Modifier.align(Alignment.Center).padding(22.dp),
-                                color = Color.White, fontSize = 13.sp)
+                            Column(
+                                Modifier.align(Alignment.Center).padding(22.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(message.orEmpty(), color = Color.White, fontSize = 13.sp)
+                                if (!loading && selected >= 0) {
+                                    ModeButton("TENTAR NOVAMENTE", false) {
+                                        playChannel(selected)
+                                    }
+                                }
+                            }
                         }
                     }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
