@@ -1,6 +1,6 @@
 name: KM Experimental Validation
 # Re-run validation after the latest playback and subtitle fixes.
-# Checks the development branch only; this workflow never builds an APK.
+# Checks the development branch and packages a debug test APK for the native Compose branch.
 # Includes Flutter tests and native Kotlin/Java compilation for the latest branch head, including feature work.
 on:
   push:
@@ -109,7 +109,7 @@ jobs:
 
   native-compose-compile:
     if: github.ref == 'refs/heads/km-native-tv-compose-20261209'
-    name: Native Compose compile check (no APK packaging)
+    name: Native Compose compile and debug test APK
     runs-on: ubuntu-latest
     steps:
       - name: Checkout migration branch
@@ -125,6 +125,13 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-      - name: Compile native Compose Kotlin and Java sources without APK packaging
+      - name: Compile native Compose and package debug test APK
         working-directory: native-android
-        run: gradle --no-daemon :app:testDebugUnitTest :app:compileDebugKotlin :app:compileDebugJavaWithJavac :app:compileReleaseKotlin :app:compileReleaseJavaWithJavac
+        run: gradle --no-daemon :app:testDebugUnitTest :app:compileDebugKotlin :app:compileDebugJavaWithJavac :app:compileReleaseKotlin :app:compileReleaseJavaWithJavac :app:assembleDebug
+      - name: Publish installable test APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: km-native-tv-test-${{ github.sha }}
+          path: native-android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
