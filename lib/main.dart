@@ -565,11 +565,9 @@ Widget _tvExitBtn(VoidCallback onTap) => _CardBtn(
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  // KM is now a TV-first application: keep every route in landscape.
-  SystemChrome.setPreferredOrientations(const [
-    DeviceOrientation.landscapeLeft,
-    DeviceOrientation.landscapeRight,
-  ]);
+  // Android TV remains landscape through the device's native orientation.
+  // Phones and tablets may use portrait outside media playback; movie/series
+  // players request landscape only for their own playback route.
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
   runApp(const KMApp());
 }
