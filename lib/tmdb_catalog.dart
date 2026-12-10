@@ -238,19 +238,27 @@ class KmTmdbService {
       'Filmin': '63',
     };
     final provider = providers[category];
+    final genreIds = _genreIds[category.toLowerCase().trim()];
     String path;
     Map<String, String> params = {'region': 'PT'};
-    if (category == 'Trending Movies' || category == 'Trending Series' || category == 'Mais Vistas Atualmente') {
+    if (category == 'Em tendência' || category == 'Trending Movies' || category == 'Trending Series' || category == 'Mais Vistas Atualmente') {
       path = '/trending/' + type + '/week';
-    } else if (category == 'A passar agora') {
+    } else if (category == 'A passar agora' || category == 'No ar') {
       path = kind == KmMediaKind.movie ? '/movie/now_playing' : '/tv/on_the_air';
-    } else if (category == 'A estrear') {
+    } else if (category == 'Estreias' || category == 'Novas séries' || category == 'A estrear') {
       path = kind == KmMediaKind.movie ? '/movie/upcoming' : '/tv/on_the_air';
+    } else if (genreIds != null) {
+      path = '/discover/' + type;
+      params.addAll({
+        'with_genres': kind == KmMediaKind.movie ? genreIds.$1 : genreIds.$2,
+        'sort_by': 'popularity.desc',
+        'vote_count.gte': '10',
+      });
     } else if (category == 'Mais vistos' || category == 'Populares') {
       path = '/' + type + '/popular';
-    } else if (category == 'Mais Bem Classificados') {
+    } else if (category == 'Mais bem classificados' || category == 'Mais Bem Classificados') {
       path = '/' + type + '/top_rated';
-    } else if (category == 'Mais Vistas Streaming' || provider != null) {
+    } else if (category == 'Mais vistos em streaming' || category == 'Mais Vistas Streaming' || provider != null) {
       path = '/discover/' + type;
       params.addAll({
         'watch_region': 'PT',
@@ -298,8 +306,9 @@ class KmTmdbService {
     'terror': ('27', '10765'), 'horror': ('27', '10765'),
     'mistério': ('9648', '9648'), 'mystery': ('9648', '9648'),
     'romance': ('10749', '10749'),
-    'ficção-científica': ('878', '10765'),
+    'ficção-científica': ('878', '10765'), 'ficção científica': ('878', '10765'),
     'science-fiction': ('878', '10765'), 'sci-fi': ('878', '10765'),
+    'documentários': ('99', '99'), 'mistério': ('9648', '9648'),
     'thriller': ('53', '53'), 'suspense': ('53', '53'),
     'guerra': ('10752', '10752'), 'war': ('10752', '10752'),
     'western': ('37', '37'),
@@ -394,8 +403,8 @@ class _KmMediaHubScreenState extends State<KmMediaHubScreen> {
   bool _loading = true, _searching = false;
   String? _error;
   List<String> get _categories => widget.kind == KmMediaKind.movie
-      ? const ['Trending Movies', 'Populares', 'Mais Vistas Streaming', 'Netflix', 'Prime Video', 'Max', 'Disney+', 'Mais Bem Classificados', 'A passar agora', 'A estrear', 'Apple TV+', 'SkyShowtime', 'Filmin']
-      : const ['Trending Series', 'Populares', 'Mais Vistas Streaming', 'Netflix', 'Prime Video', 'Max', 'Disney+', 'Mais Bem Classificados', 'A passar agora', 'A estrear', 'Apple TV+', 'SkyShowtime', 'Filmin'];
+      ? const ['Em tendência', 'Populares', 'Mais vistos em streaming', 'Netflix', 'Prime Video', 'Max', 'Disney+', 'Mais bem classificados', 'A passar agora', 'Estreias', 'Apple TV+', 'SkyShowtime', 'Filmin', 'Ação', 'Comédia', 'Drama', 'Crime', 'Ficção científica', 'Terror', 'Animação', 'Romance']
+      : const ['Em tendência', 'Populares', 'Mais vistos em streaming', 'Netflix', 'Prime Video', 'Max', 'Disney+', 'Mais bem classificados', 'No ar', 'Novas séries', 'Apple TV+', 'SkyShowtime', 'Filmin', 'Ação', 'Comédia', 'Drama', 'Crime', 'Ficção científica', 'Mistério', 'Animação', 'Romance'];
   String get _label => widget.kind == KmMediaKind.movie ? 'Filmes' : 'Séries';
 
   @override
