@@ -85,7 +85,6 @@ fun MediaScreen(kind: MediaKind) {
     val isSeries = kind == MediaKind.SERIES
     val categories = if (isSeries) listOf("Em destaque", "Mais populares", "Mais bem classificados", "A ver agora", "Netflix", "Max", "Prime Video", "Disney+", "Apple TV+", "SkyShowtime", "Filmin")
         else listOf("Em destaque", "A estrear", "A ver agora", "Mais populares", "Mais bem classificados", "Netflix", "Max", "Prime Video", "Disney+", "Apple TV+", "SkyShowtime", "Filmin")
-    var selectedCategory by remember { mutableStateOf(categories.first()) }
     var rows by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
     var catalogShelves by remember { mutableStateOf<Map<String, List<MediaItem>>>(emptyMap()) }
     var selected by remember { mutableStateOf<MediaItem?>(null) }
@@ -194,22 +193,6 @@ fun MediaScreen(kind: MediaKind) {
                 torrentLoading = false
                 torrentError = "A fonte torrent não ficou pronta em 20 segundos. Escolhe outra fonte ou tenta novamente."
             }
-        }
-    }
-
-    fun loadCategory(category: String) {
-        error = ""
-        selectedCategory = category
-        selected = null
-        loading = true
-        scope.launch {
-            runCatchingNonCancellation { repository.catalogue(kind, category) }
-                .onSuccess {
-                    rows = it
-                    catalogShelves = catalogShelves + (category to it)
-                }
-                .onFailure { error = it.message ?: "Não foi possível carregar o catálogo." }
-            loading = false
         }
     }
 
@@ -385,13 +368,13 @@ fun MediaScreen(kind: MediaKind) {
                 subtitleMatches = emptyList()
                 selectedSubtitle = null
             }
-            searching -> { searching = false; query = ""; loadCategory(selectedCategory) }
+            searching -> { searching = false; query = ""; loadHomeCatalog() }
         }
     }
     BackHandler(enabled = selected != null || searching) { back() }
 
     LaunchedEffect(kind, repository.configured()) {
-        if (repository.configured() && selected == null && !searching) loadCategory(selectedCategory)
+        if (repository.configured() && selected == null && !searching) loadHomeCatalog()
     }
 
     Column(Modifier.fillMaxSize().background(mediaBlack), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -436,7 +419,7 @@ fun MediaScreen(kind: MediaKind) {
                     MediaAction("GUARDAR E LIGAR", enabled = token.isNotBlank()) {
                         repository.saveCredential(token)
                         tokenEditor = false
-                        loadCategory(selectedCategory)
+                        loadHomeCatalog()
                     }
                     if (repository.configured()) MediaAction("CANCELAR") { tokenEditor = false }
                 }
