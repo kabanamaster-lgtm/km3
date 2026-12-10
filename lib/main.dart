@@ -7410,7 +7410,7 @@ class _HomeScreenState extends State<HomeScreen>
                   children: [
                     _mobileNavItem(Icons.music_note_rounded, 'Música', 0),
                     _mobileNavItem(Icons.search_rounded, 'Pesquisa', 1),
-                    _mobileNavItem(Icons.live_tv_rounded, 'TV', 3),
+                    _mobileNavItem(Icons.live_tv_rounded, 'TV/Rádio', 3),
                     if (showFilmSeriesTabs) ...[
                       _mobileNavItem(Icons.movie_rounded, 'Filmes', 5),
                       _mobileNavItem(Icons.tv_rounded, 'Séries', 6),
@@ -7447,7 +7447,7 @@ class _HomeScreenState extends State<HomeScreen>
                                   alignment: Alignment.center,
                                   child: Row(mainAxisSize: MainAxisSize.min, children: [
                                     for (final item in const [
-                                      ('Música', 0), ('TV', 3),
+                                      ('Música', 0), ('TV / Rádio', 3),
                                       ('Filmes', 5), ('Séries', 6), ('Favoritos', 7),
                                     ])
                                       Padding(
@@ -8809,7 +8809,7 @@ Future<void> activateForTab() async {
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
         ),
         icon: Icon(radios ? Icons.radio_rounded : Icons.live_tv_rounded, size: tv ? 21 : 18),
-        label: Text(radios ? 'Rádios' : 'Canais',
+        label: Text(radios ? 'Rádio' : 'Televisão',
           style: TextStyle(fontWeight: FontWeight.w800, fontSize: tv ? 15 : 13)),
       );
     }
@@ -8879,7 +8879,7 @@ Future<void> activateForTab() async {
                               children: [
                                 Padding(
                                   padding: const EdgeInsets.only(bottom: 10),
-                                  child: Text(_isRadio ? 'RÁDIOS' : 'CANAIS', style: TextStyle(
+                                  child: Text(_isRadio ? 'RÁDIO' : 'TELEVISÃO', style: TextStyle(
                                     color: Colors.white70, fontSize: 12,
                                     fontWeight: FontWeight.w900, letterSpacing: 1.2)),
                                 ),
