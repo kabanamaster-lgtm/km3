@@ -443,6 +443,12 @@ fun MediaScreen(kind: MediaKind) {
                 Column(Modifier.fillMaxSize().background(mediaBlack), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                     if (torrentLoading) CircularProgressIndicator(color = mediaRed)
                     Text(if (torrentLoading) "A preparar fonte torrent…" else torrentError.ifBlank { "A preparar reprodução…" }, color = Color.White, fontSize = 14.sp)
+                    val failedTorrent = playingCandidate
+                    if (!torrentLoading && torrentError.isNotBlank() && failedTorrent != null) {
+                        MediaAction("TENTAR NOVAMENTE") {
+                            startTorrent(failedTorrent)
+                        }
+                    }
                     MediaAction("ESCOLHER OUTRA FONTE") {
                         TorrentPlaybackController.stop()
                         torrentLoading = false
