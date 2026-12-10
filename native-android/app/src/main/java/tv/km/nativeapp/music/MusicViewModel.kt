@@ -165,28 +165,45 @@ class MusicViewModel(
         if (query.isEmpty()) return
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
-            mutableState.value = mutableState.value.copy(loading = true, error = null)
+            mutableState.value = mutableState.value.copy(
+                loading = true, error = null,
+                searchResults = emptyList(), artistResults = emptyList(),
+                albumResults = emptyList(), playlistResults = emptyList()
+            )
             try {
-                // A temporary failure in one YouTube Music search resource must
-                // not discard successful tracks, artists, albums or playlists.
-                suspend fun <T> partialSearch(request: suspend () -> T, empty: T): T = try {
-                    request()
+                // Preserve successful categories, but distinguish a genuine
+                // empty search from a complete upstream/network failure.
+                suspend fun <T> partialSearch(request: suspend () -> T, empty: T): Pair<T, Boolean> = try {
+                    request() to true
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
-                    empty
+                    empty to false
                 }
                 val tracks = async { partialSearch({ repository.searchTracks(query) }, emptyList()) }
                 val artists = async { partialSearch({ repository.searchArtists(query) }, emptyList()) }
                 val albums = async { partialSearch({ repository.searchAlbums(query) }, emptyList()) }
                 val playlists = async { partialSearch({ repository.searchPlaylists(query) }, emptyList()) }
+                val trackResult = tracks.await()
+                val artistResult = artists.await()
+                val albumResult = albums.await()
+                val playlistResult = playlists.await()
+                val successfulSources = listOf(
+                    trackResult.second, artistResult.second,
+                    albumResult.second, playlistResult.second
+                ).count { it }
+                val searchError = when {
+                    successfulSources == 0 -> "Não foi possível contactar o YouTube Music. Verifica a ligação e tenta novamente."
+                    successfulSources < 4 -> "Algumas categorias não responderam. Os resultados disponíveis foram mantidos."
+                    else -> null
+                }
                 mutableState.value = mutableState.value.copy(
-                    searchResults = tracks.await(),
-                    artistResults = artists.await(),
-                    albumResults = albums.await(),
-                    playlistResults = playlists.await(),
+                    searchResults = trackResult.first,
+                    artistResults = artistResult.first,
+                    albumResults = albumResult.first,
+                    playlistResults = playlistResult.first,
                     loading = false,
-                    error = null
+                    error = searchError
                 )
             } catch (error: kotlinx.coroutines.CancellationException) {
                 throw error
