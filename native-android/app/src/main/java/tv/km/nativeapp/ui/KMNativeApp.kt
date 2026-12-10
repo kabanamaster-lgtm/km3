@@ -35,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -99,11 +100,14 @@ fun KMNativeApp() {
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    primaryDestinations.forEach { item ->
+                    primaryDestinations.forEachIndexed { index, item ->
                         TopNavigationItem(
                             label = item.label,
                             selected = destination == item,
                             focusRequester = focusRequesters.getValue(item),
+                            previousFocusRequester = primaryDestinations.getOrNull(index - 1)?.let(focusRequesters::getValue),
+                            nextFocusRequester = primaryDestinations.getOrNull(index + 1)?.let(focusRequesters::getValue)
+                                ?: focusRequesters.getValue(Destination.SEARCH),
                             onClick = { destination = item }
                         )
                     }
@@ -112,6 +116,8 @@ fun KMNativeApp() {
                     label = "Pesquisar",
                     selected = destination == Destination.SEARCH,
                     focusRequester = focusRequesters.getValue(Destination.SEARCH),
+                    previousFocusRequester = focusRequesters.getValue(Destination.TV),
+                    nextFocusRequester = focusRequesters.getValue(Destination.SETTINGS),
                     onClick = { destination = Destination.SEARCH },
                     compact = true
                 )
@@ -119,6 +125,7 @@ fun KMNativeApp() {
                     label = "Definições",
                     selected = destination == Destination.SETTINGS,
                     focusRequester = focusRequesters.getValue(Destination.SETTINGS),
+                    previousFocusRequester = focusRequesters.getValue(Destination.SEARCH),
                     onClick = { destination = Destination.SETTINGS },
                     compact = true
                 )
@@ -228,6 +235,8 @@ private fun TopNavigationItem(
     label: String,
     selected: Boolean,
     focusRequester: FocusRequester,
+    previousFocusRequester: FocusRequester? = null,
+    nextFocusRequester: FocusRequester? = null,
     onClick: () -> Unit,
     compact: Boolean = false
 ) {
@@ -240,6 +249,10 @@ private fun TopNavigationItem(
             .background(if (selected) Color(0xFF351014) else Color.Transparent, shape)
             .then(if (focused) Modifier.border(2.dp, Color.White, shape) else Modifier)
             .focusRequester(focusRequester)
+            .focusProperties {
+                previousFocusRequester?.let { left = it }
+                nextFocusRequester?.let { right = it }
+            }
             .onFocusChanged { focused = it.isFocused }
             .semantics {
                 contentDescription = label
