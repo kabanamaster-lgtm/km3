@@ -240,21 +240,53 @@ class MusicViewModel(
                 playbackLoading = true, playbackMessage = "A preparar reprodução…", error = null
             )
             try {
-                // Start the selected song as soon as its stream is ready. Upcoming
-                // tracks are resolved afterwards and appended without delaying audio.
-                val firstItem = ResolvedMusicQueueItem(
-                    streamResolver.resolve(track), track.title, track.artist, track.coverUrl
+                // If the selected result has no playable stream, try the next
+                // few tracks from the same list instead of leaving playback stuck.
+                // The first valid stream starts immediately; the rest are resolved
+                // afterwards so queue preparation never delays the first audio.
+                val requestedIndex = sourceQueue.indexOfFirst { it.favoriteKey == track.favoriteKey }
+                val candidates = if (requestedIndex >= 0) {
+                    sourceQueue.drop(requestedIndex).take(4)
+                } else {
+                    listOf(track)
+                }
+                var playingTrack: MusicTrack? = null
+                var firstItem: ResolvedMusicQueueItem? = null
+                var lastResolveError: Exception? = null
+                for (candidate in candidates) {
+                    try {
+                        firstItem = ResolvedMusicQueueItem(
+                            streamResolver.resolve(candidate), candidate.title,
+                            candidate.artist, candidate.coverUrl
+                        )
+                        playingTrack = candidate
+                        break
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        lastResolveError = error
+                    }
+                }
+                val resolvedItem = firstItem ?: throw IllegalStateException(
+                    lastResolveError?.message ?: "Não foi possível obter um stream para esta faixa."
                 )
+                val resolvedTrack = playingTrack
+                    ?: throw IllegalStateException("Não foi possível selecionar uma faixa reproduzível.")
                 check(playbackController.connect()) { "Não foi possível iniciar o serviço de reprodução." }
-                check(playbackController.playQueue(listOf(firstItem))) {
+                check(playbackController.playQueue(listOf(resolvedItem))) {
                     "O leitor não aceitou esta faixa."
                 }
                 mutableState.value = mutableState.value.copy(
-                    playbackLoading = false, nowPlaying = track,
-                    playbackMessage = "A reproduzir • ${track.title}"
+                    playbackLoading = false,
+                    nowPlaying = resolvedTrack,
+                    playbackMessage = if (resolvedTrack.favoriteKey == track.favoriteKey) {
+                        "A reproduzir • ${resolvedTrack.title}"
+                    } else {
+                        "Faixa indisponível; a reproduzir • ${resolvedTrack.title}"
+                    }
                 )
 
-                val selectedIndex = sourceQueue.indexOfFirst { it.favoriteKey == track.favoriteKey }
+                val selectedIndex = sourceQueue.indexOfFirst { it.favoriteKey == resolvedTrack.favoriteKey }
                 val followingTracks = if (selectedIndex >= 0) {
                     sourceQueue.drop(selectedIndex + 1).take(5)
                 } else {
