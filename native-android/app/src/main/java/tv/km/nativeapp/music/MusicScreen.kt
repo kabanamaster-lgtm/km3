@@ -141,7 +141,7 @@ fun MusicScreen(section: MusicSection, model: MusicViewModel, onTrackSelected: (
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            SectionButton("Início", activeSection == MusicSection.HOME) { activeSection = MusicSection.HOME }
+            SectionButton("Música", activeSection == MusicSection.HOME) { activeSection = MusicSection.HOME }
             SectionButton("Pesquisar", activeSection == MusicSection.SEARCH) { activeSection = MusicSection.SEARCH }
             SectionButton("Favoritos", activeSection == MusicSection.LIBRARY) { activeSection = MusicSection.LIBRARY }
             Spacer(Modifier.weight(1f))
