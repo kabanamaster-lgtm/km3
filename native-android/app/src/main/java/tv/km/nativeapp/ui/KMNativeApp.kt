@@ -40,6 +40,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -48,11 +49,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import tv.km.nativeapp.music.MusicScreen
+import tv.km.nativeapp.music.MusicViewModel
 import tv.km.nativeapp.music.MusicSection
 import tv.km.nativeapp.media.MediaKind
 import tv.km.nativeapp.media.MediaScreen
 import tv.km.nativeapp.tv.TvRadioScreen
 import tv.km.nativeapp.extensions.ExtensionScreen
+import androidx.lifecycle.viewmodel.compose.viewModel
 
 private enum class Destination(val label: String) {
     MUSIC("Música"),
@@ -66,6 +69,10 @@ private enum class Destination(val label: String) {
 
 @Composable
 fun KMNativeApp() {
+    val context = LocalContext.current
+    val musicModel: MusicViewModel = viewModel(
+        factory = remember(context) { MusicViewModel.Factory(context) }
+    )
     var destination by remember { mutableStateOf(Destination.MUSIC) }
     val configuration = LocalConfiguration.current
     val isTelevision = (configuration.uiMode and Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_TELEVISION
@@ -81,6 +88,13 @@ fun KMNativeApp() {
     )
 
     LaunchedEffect(Unit) { focusRequesters.getValue(Destination.MUSIC).requestFocus() }
+    LaunchedEffect(destination) {
+        if (destination == Destination.TV) {
+            // Live TV/radio takes audio focus away from the music player.
+            // Stop and clear the queue so no hidden mini-player keeps playing.
+            musicModel.stopPlayback()
+        }
+    }
     BackHandler(enabled = destination != Destination.MUSIC) { destination = Destination.MUSIC }
 
     Surface(Modifier.fillMaxSize(), color = Color(0xFF080808)) {
@@ -163,11 +177,11 @@ fun KMNativeApp() {
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         when (destination) {
                             Destination.MUSIC ->
-                                MusicScreen(MusicSection.HOME) { }
+                                MusicScreen(MusicSection.HOME, musicModel) { }
                             Destination.SEARCH ->
-                                MusicScreen(MusicSection.SEARCH) { }
+                                MusicScreen(MusicSection.SEARCH, musicModel) { }
                             Destination.LIBRARY ->
-                                MusicScreen(MusicSection.LIBRARY) { }
+                                MusicScreen(MusicSection.LIBRARY, musicModel) { }
                             Destination.MOVIES -> MediaScreen(MediaKind.MOVIE)
                             Destination.SERIES -> MediaScreen(MediaKind.SERIES)
                             Destination.TV -> TvRadioScreen()
